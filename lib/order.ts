@@ -21,6 +21,8 @@ export type Field = {
   sleeve?: SleeveType;
   /** may be left empty */
   optional?: boolean;
+  /** a real photo of this measurement (public/guide/<key>.jpg) */
+  photo?: boolean;
   en: string;
   ml: string;
   start: { en: string; ml: string };
@@ -39,6 +41,7 @@ const twice = (v: number) => v * 2;
 export const SHIRT_FIELDS: Field[] = [
   {
     key: "chestQ",
+    photo: true,
     garment: "Shirt",
     en: "Chest",
     ml: "നെഞ്ച്",
@@ -51,6 +54,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "stomachQ",
+    photo: true,
     garment: "Shirt",
     en: "Stomach",
     ml: "വയർ",
@@ -63,6 +67,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "waistQ",
+    photo: true,
     garment: "Shirt",
     en: "Waist",
     ml: "അര",
@@ -75,12 +80,13 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "lenShoulder",
+    photo: true,
     garment: "Shirt",
     en: "Length",
     ml: "നീളം",
-    start: { en: "Shoulder seam (sleeve join)", ml: "തോളും കൈയും ചേരുന്ന സ്റ്റിച്ചിംഗ്" },
+    start: { en: "Top of the shoulder, next to the collar", ml: "കോളറിനോട് ചേർന്ന് തോളിന്റെ മുകൾഭാഗം" },
     end: { en: "Bottom hem", ml: "ഷർട്ടിന്റെ താഴത്തെ അറ്റം" },
-    how: "തോളും സ്ലീവും ചേരുന്ന സ്റ്റിച്ചിംഗ് പോയിന്റിൽ നിന്ന് ഷർട്ടിന്റെ താഴത്തെ അറ്റം വരെ നേരെ അളക്കുക.",
+    how: "ഷർട്ട് നിരപ്പായി വിരിക്കുക. കോളറിനോട് ചേർന്ന് തോളിന്റെ മുകൾഭാഗത്തുനിന്ന് ഷർട്ടിന്റെ താഴത്തെ അറ്റം വരെ നേരെ അളക്കുക. ഷർട്ടിന് ഈ ഒരു നീളം മതി.",
     diagram: "shirtFront",
     range: [20, 40],
   },
@@ -94,6 +100,18 @@ export const SHIRT_FIELDS: Field[] = [
     how: "ഷർട്ടിന്റെ പിൻഭാഗം മുകളിലാക്കി നിരപ്പായി വയ്ക്കുക. ഇടത് ഷോൾഡർ സീം മുതൽ വലത് ഷോൾഡർ സീം വരെ നേരെ അളക്കുക.",
     diagram: "shirtBack",
     range: [12, 26],
+  },
+  {
+    key: "backW",
+    garment: "Shirt",
+    photo: true,
+    en: "Back width",
+    ml: "പിൻഭാഗം വീതി",
+    start: { en: "Back — one side seam", ml: "പിൻഭാഗം — ഒരു വശത്തെ സ്റ്റിച്ചിംഗ്" },
+    end: { en: "Other side seam", ml: "മറുവശത്തെ സ്റ്റിച്ചിംഗ്" },
+    how: "ഷർട്ടിന്റെ പിൻഭാഗം മുകളിലാക്കി നിരപ്പായി വയ്ക്കുക. അരയുടെ നിരപ്പിൽ ഒരു വശത്തെ സ്റ്റിച്ചിംഗ് മുതൽ മറുവശം വരെ മുഴുവൻ വീതി അളക്കുക.",
+    diagram: "shirtBack",
+    range: [16, 34],
   },
   {
     key: "sleeveFull",
@@ -122,6 +140,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "sleeveHalf",
+    photo: true,
     garment: "Shirt",
     sleeve: "half",
     en: "Half sleeve length",
@@ -134,6 +153,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "halfEndW",
+    photo: true,
     garment: "Shirt",
     sleeve: "half",
     en: "Half sleeve end width",
@@ -158,6 +178,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "collar",
+    photo: true,
     garment: "Shirt",
     en: "Collar",
     ml: "കോളർ",
@@ -169,6 +190,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "neckRound",
+    photo: true,
     garment: "Shirt",
     optional: true,
     en: "Neck round (optional)",

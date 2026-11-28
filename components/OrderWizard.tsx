@@ -372,9 +372,7 @@ export function OrderWizard() {
                   const err = tried ? bad(f) : v != null && !inRange(f, v, d.unit) ? "range" : null;
                   return (
                     <article key={f.key} className={`ow-card${err ? " err" : ""}`} data-testid={`card-${g}-${f.key}`}>
-                      <div className="ow-pic">
-                        <MeasureDiagram diagram={f.diagram} field={f.key} num={i + 1} />
-                      </div>
+                      <GuidePic f={f} num={i + 1} />
                       <div className="ow-info">
                         <span className="ow-num">{String(i + 1).padStart(2, "0")}</span>
                         <h4>
@@ -546,6 +544,31 @@ function Chips<T extends string>({ value, onChange, items, testid }: { value: T;
           {en} <span lang="ml">{ml}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** The drawing, and the shop's own photo of the same measurement when there is one. */
+function GuidePic({ f, num }: { f: Field; num: number }) {
+  const [photo, setPhoto] = useState(false);
+  return (
+    <div className="ow-pic">
+      {photo && f.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/guide/${f.key}.jpg`} alt={`${f.en} — measured on a shirt`} className="ow-photo" loading="lazy" />
+      ) : (
+        <MeasureDiagram diagram={f.diagram} field={f.key} num={num} />
+      )}
+      {f.photo && (
+        <div className="ow-pictabs" role="tablist">
+          <button type="button" role="tab" aria-selected={!photo} onClick={() => setPhoto(false)}>
+            Drawing
+          </button>
+          <button type="button" role="tab" aria-selected={photo} onClick={() => setPhoto(true)} data-testid={`photo-${f.key}`}>
+            Photo <span lang="ml">ഫോട്ടോ</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

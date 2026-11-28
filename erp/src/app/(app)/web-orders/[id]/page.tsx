@@ -73,7 +73,7 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
                   <div className="min-w-0">
                     <p className="font-semibold">
                       {it.qty > 1 ? `${it.qty} × ` : ""}
-                      {it.garment === "Shirt" ? `Shirt — ${it.sleeve === "full" ? "full" : "half"} sleeve · pocket: ${it.pocket === "two" ? "two, flap + button" : it.pocket === "one" ? "one (left)" : "none"}` : `Pant — ${it.model}`}
+                      {it.garment === "Shirt" ? `Shirt — ${it.sleeve === "full" ? "full" : "half"} sleeve · pocket: ${it.pocket === "two" ? "two, flap + button" : it.pocket === "one" ? "one (left)" : "none"}${it.hem ? ` · bottom: ${it.hem}` : ""}` : `Pant — ${it.model}`}
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {it.fabricCode} {f ? `· ${f.name} · ₹${f.rate}/m` : "· (fabric not found)"}

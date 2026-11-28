@@ -6,7 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { toIntlPhone } from "@/lib/phone";
 import { ipHash, todayStartIST, tryonFabrics } from "@/lib/tryon";
-import { PANT_KEYS, RANGE, SHIRT_KEYS, shirtKeysFor, toInches, type Unit } from "@/lib/web-order";
+import { OPTIONAL_KEYS, PANT_KEYS, RANGE, SHIRT_KEYS, shirtKeysFor, toInches, type Unit } from "@/lib/web-order";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,7 @@ const Shirt = z.object({
   qty: z.number().int().min(1).max(10),
   sleeve: z.enum(["full", "half"]),
   pocket: z.enum(["none", "one", "two"]),
+  hem: z.enum(["curved", "straight"]).optional(),
   m: z.partialRecord(z.enum(SHIRT_KEYS), num),
 });
 const Pant = z.object({
@@ -63,9 +64,10 @@ export async function POST(req: Request) {
   for (const [i, it] of o.items.entries()) {
     const f = stock.get(it.fabricCode);
     if (!f || (it.garment === "Pant") !== f.forPant) return json({ ok: false, error: "fabric", item: i }, 400);
-    const need = it.garment === "Shirt" ? shirtKeysFor(it.sleeve) : [...PANT_KEYS];
-    for (const k of need) {
+    const need = it.garment === "Shirt" ? [...shirtKeysFor(it.sleeve), ...OPTIONAL_KEYS] : [...PANT_KEYS];
+    for (const k of need as (keyof typeof RANGE)[]) {
       const v = (it.m as Record<string, number | undefined>)[k];
+      if (v == null && OPTIONAL_KEYS.includes(k)) continue;
       if (v == null) return json({ ok: false, error: "missing", item: i, field: k }, 400);
       const [lo, hi] = RANGE[k];
       const inch = toInches(v, unit);
@@ -84,7 +86,9 @@ export async function POST(req: Request) {
     if (n.n >= PER_IP_PER_DAY) return json({ ok: false, error: "limit" }, 429);
   }
   // keep only the figures that belong to the chosen sleeve
-  const items = o.items.map((it) => (it.garment === "Shirt" ? { ...it, m: Object.fromEntries(shirtKeysFor(it.sleeve).map((k) => [k, it.m[k]])) } : it));
+  const items = o.items.map((it) =>
+    it.garment === "Shirt" ? { ...it, m: Object.fromEntries([...shirtKeysFor(it.sleeve), ...OPTIONAL_KEYS].flatMap((k) => (it.m[k as keyof typeof it.m] == null ? [] : [[k, it.m[k as keyof typeof it.m]]]))) } : it,
+  );
   const [row] = await db
     .insert(schema.webOrders)
     .values({ name: o.name, phone, address: o.address, pincode: o.pincode, note: o.note || null, unit, items, ip })

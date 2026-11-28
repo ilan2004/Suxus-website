@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { MeasureDiagram } from "@/components/MeasureDiagram";
 import { ERP_URL, waLink } from "@/lib/site";
-import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type PantModel, type PocketChoice, type SleeveType, type Unit } from "@/lib/order";
+import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PocketChoice, type SleeveType, type Unit } from "@/lib/order";
 
 type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null };
 type Step = "what" | "fabric" | "style" | "measure" | "contact" | "review" | "done";
@@ -25,6 +25,7 @@ type Draft = {
   pantFabric: string | null;
   sleeve: SleeveType;
   pocket: PocketChoice;
+  hem: HemShape;
   model: PantModel;
   unit: Unit;
   m: Record<string, string>;
@@ -34,7 +35,7 @@ type Draft = {
   pincode: string;
   note: string;
 };
-const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", model: "Regular", unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", note: "" };
+const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", note: "" };
 const DRAFT_KEY = "suxus_order_draft";
 
 const mk = (g: Garment, k: string) => `${g}.${k}`;
@@ -98,7 +99,8 @@ export function OrderWizard() {
 
   const bad = (f: Field) => {
     const v = parse(d.m[mk(f.garment, f.key)]);
-    return v == null ? "missing" : !inRange(f, v, d.unit) ? "range" : null;
+    if (v == null) return f.optional ? null : "missing";
+    return !inRange(f, v, d.unit) ? "range" : null;
   };
   const okStep = (s: Step): boolean => {
     if (s === "what") return d.shirt || d.pant;
@@ -124,9 +126,9 @@ export function OrderWizard() {
   const submit = async () => {
     setSending(true);
     setSendErr(null);
-    const nums = (g: Garment) => Object.fromEntries(fieldsFor(g, d.sleeve).map((f) => [f.key, parse(d.m[mk(g, f.key)])]));
+    const nums = (g: Garment) => Object.fromEntries(fieldsFor(g, d.sleeve).flatMap((f) => (parse(d.m[mk(g, f.key)]) == null ? [] : [[f.key, parse(d.m[mk(g, f.key)])]])));
     const items = [
-      ...(d.shirt ? [{ garment: "Shirt", fabricCode: d.shirtFabric, qty: d.shirtQty, sleeve: d.sleeve, pocket: d.pocket, m: nums("Shirt") }] : []),
+      ...(d.shirt ? [{ garment: "Shirt", fabricCode: d.shirtFabric, qty: d.shirtQty, sleeve: d.sleeve, pocket: d.pocket, hem: d.hem, m: nums("Shirt") }] : []),
       ...(d.pant ? [{ garment: "Pant", fabricCode: d.pantFabric, qty: d.pantQty, model: d.model, m: nums("Pant") }] : []),
     ];
     try {
@@ -302,6 +304,18 @@ export function OrderWizard() {
                 ]}
                 testid="pocket"
               />
+              <h3 className="mt-s">
+                Bottom of the shirt <span lang="ml">ഷർട്ടിന്റെ താഴെ ഭാഗം</span>
+              </h3>
+              <Chips
+                value={d.hem}
+                onChange={(v) => set("hem", v)}
+                items={[
+                  ["curved", "Curved — sides cut up, front & back lower", "വശം കയറി ഇറങ്ങിയത്"],
+                  ["straight", "Straight", "നേരെ (സ്ട്രെയ്റ്റ്)"],
+                ]}
+                testid="hem"
+              />
             </>
           )}
           {d.pant && (
@@ -451,7 +465,7 @@ export function OrderWizard() {
               <div key={g} className="ow-review">
                 <h3>
                   {(g === "Shirt" ? d.shirtQty : d.pantQty) > 1 ? `${g === "Shirt" ? d.shirtQty : d.pantQty} × ` : ""}
-                  {g === "Shirt" ? `Shirt — ${d.sleeve} sleeve, pocket: ${d.pocket === "two" ? "two with flap & button" : d.pocket === "one" ? "one (left)" : "none"}` : `Pant — ${d.model}`}{" "}
+                  {g === "Shirt" ? `Shirt — ${d.sleeve} sleeve, pocket: ${d.pocket === "two" ? "two with flap & button" : d.pocket === "one" ? "one (left)" : "none"}, bottom: ${d.hem}` : `Pant — ${d.model}`}{" "}
                   <button type="button" className="ow-link" onClick={() => setStep("style")}>
                     Change
                   </button>

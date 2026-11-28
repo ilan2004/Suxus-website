@@ -13,7 +13,8 @@ type A = { x1: number; y1: number; x2: number; y2: number };
 /** Where each measurement's arrow runs (viewBox 0 0 300 340). */
 const ARROWS: Record<string, A> = {
   chestQ: { x1: 156, y1: 118, x2: 213, y2: 118 },
-  waistQ: { x1: 156, y1: 222, x2: 212, y2: 222 },
+  stomachQ: { x1: 156, y1: 185, x2: 213, y2: 185 },
+  waistQ: { x1: 156, y1: 255, x2: 212, y2: 255 },
   lenShoulder: { x1: 229, y1: 50, x2: 207, y2: 304 },
   lenCentre: { x1: 150, y1: 58, x2: 150, y2: 318 },
   lenUnderarm: { x1: 215, y1: 116, x2: 213, y2: 300 },
@@ -42,6 +43,18 @@ function Base({ d }: { d: Diagram }) {
         <path d="M150 36 L150 98 M150 36 Q138 70 150 98" fill="none" stroke={INK} strokeWidth="1.3" strokeDasharray="4 3" />
         <circle cx="150" cy="27" r="3.5" fill={INK} />
         <path d="M100 18 L100 36 M200 18 L200 36" stroke={INK} strokeWidth="1.3" />
+      </g>
+    );
+  if (d === "collarRound")
+    return (
+      <g>
+        <ellipse cx="150" cy="150" rx="78" ry="40" fill={CLOTH} stroke={INK} strokeWidth="2" />
+        <ellipse cx="150" cy="150" rx="60" ry="28" fill="#fff" stroke={INK} strokeWidth="1.5" />
+        <ellipse cx="150" cy="150" rx="70" ry="34" fill="none" stroke="#C62828" strokeWidth="2.5" strokeDasharray="6 4" />
+        <circle cx="150" cy="190" r="4" fill="#fff" stroke={INK} strokeWidth="1.5" />
+        <text x="150" y="232" textAnchor="middle" fontSize="11" fill={INK} opacity=".75">
+          collar buttoned · tape around · കോളറിന് ചുറ്റും
+        </text>
       </g>
     );
   if (d === "collar")

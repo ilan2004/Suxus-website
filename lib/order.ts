@@ -11,13 +11,16 @@ export const CM_PER_INCH = 2.54;
 /** SUXUS chest / waist: the figure × 4 + 2 inches back allowance = the shirt's round. */
 export const BACK_ALLOWANCE_IN = 2;
 
-export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "collar" | "pant";
+export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "collar" | "collarRound" | "pant";
+export type HemShape = "curved" | "straight";
 
 export type Field = {
   key: string;
   garment: Garment;
   /** shown only for this sleeve type */
   sleeve?: SleeveType;
+  /** may be left empty */
+  optional?: boolean;
   en: string;
   ml: string;
   start: { en: string; ml: string };
@@ -47,37 +50,39 @@ export const SHIRT_FIELDS: Field[] = [
     range: [7, 20],
   },
   {
+    key: "stomachQ",
+    garment: "Shirt",
+    en: "Stomach",
+    ml: "വയർ",
+    start: { en: "Button placket — outer edge (at the stomach)", ml: "വയറിന്റെ നിരപ്പിൽ ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജ്" },
+    end: { en: "Side seam", ml: "വശത്തെ സ്റ്റിച്ചിംഗ്" },
+    how: "നെഞ്ച് അളന്ന അതേ രീതിയിൽ, വയറിന്റെ നിരപ്പിൽ (നെഞ്ചിനും അരയ്ക്കും ഇടയിൽ) ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജിൽ നിന്ന് വശത്തെ സ്റ്റിച്ചിംഗ് വരെ അളക്കുക.",
+    diagram: "shirtFront",
+    calc: { label: "Stomach round (× 4 + 2″ back)", ml: "വയർ ചുറ്റളവ്", of: round4 },
+    range: [7, 22],
+  },
+  {
+    key: "waistQ",
+    garment: "Shirt",
+    en: "Waist",
+    ml: "അര",
+    start: { en: "Button placket — outer edge (at the waist, lower)", ml: "അരയുടെ നിരപ്പിൽ (താഴെ) ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജ്" },
+    end: { en: "Side seam", ml: "വശത്തെ സ്റ്റിച്ചിംഗ്" },
+    how: "നെഞ്ച് അളന്ന അതേ രീതിയിൽ, അരയുടെ നിരപ്പിൽ ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജിൽ നിന്ന് വശത്തെ സ്റ്റിച്ചിംഗ് വരെ അളക്കുക.",
+    diagram: "shirtFront",
+    calc: { label: "Waist round (× 4 + 2″ back)", ml: "അര ചുറ്റളവ്", of: round4 },
+    range: [7, 22],
+  },
+  {
     key: "lenShoulder",
     garment: "Shirt",
-    en: "Length — from shoulder",
-    ml: "നീളം — തോളിൽ നിന്ന്",
+    en: "Length",
+    ml: "നീളം",
     start: { en: "Shoulder seam (sleeve join)", ml: "തോളും കൈയും ചേരുന്ന സ്റ്റിച്ചിംഗ്" },
     end: { en: "Bottom hem", ml: "ഷർട്ടിന്റെ താഴത്തെ അറ്റം" },
     how: "തോളും സ്ലീവും ചേരുന്ന സ്റ്റിച്ചിംഗ് പോയിന്റിൽ നിന്ന് ഷർട്ടിന്റെ താഴത്തെ അറ്റം വരെ നേരെ അളക്കുക.",
     diagram: "shirtFront",
     range: [20, 40],
-  },
-  {
-    key: "lenCentre",
-    garment: "Shirt",
-    en: "Length — centre",
-    ml: "നീളം — നടുവിൽ",
-    start: { en: "Top button centre", ml: "മുകളിലെ ബട്ടൺ സെന്റർ" },
-    end: { en: "Bottom hem", ml: "താഴത്തെ അറ്റം" },
-    how: "ഷർട്ടിന്റെ നടുവിലുള്ള മുകളിലെ ബട്ടൺ സെന്ററിൽ നിന്ന് താഴത്തെ അറ്റം വരെ അളക്കുക.",
-    diagram: "shirtFront",
-    range: [15, 36],
-  },
-  {
-    key: "lenUnderarm",
-    garment: "Shirt",
-    en: "Length — from underarm",
-    ml: "നീളം — കക്ഷത്തിൽ നിന്ന്",
-    start: { en: "Underarm seam", ml: "കക്ഷത്തിന് താഴെയുള്ള സ്റ്റിച്ചിംഗ്" },
-    end: { en: "Bottom hem (side)", ml: "വശത്തെ താഴത്തെ അറ്റം" },
-    how: "കക്ഷത്തിന് താഴെ സ്റ്റിച്ചിംഗ് ചേരുന്ന ഭാഗത്തുനിന്ന് വശത്തുകൂടി ഷർട്ടിന്റെ താഴത്തെ അറ്റം വരെ അളക്കുക.",
-    diagram: "shirtFront",
-    range: [10, 30],
   },
   {
     key: "shoulder",
@@ -163,16 +168,16 @@ export const SHIRT_FIELDS: Field[] = [
     range: [12, 22],
   },
   {
-    key: "waistQ",
+    key: "neckRound",
     garment: "Shirt",
-    en: "Waist",
-    ml: "അര",
-    start: { en: "Button placket — outer edge (at the waist)", ml: "അരയുടെ നിരപ്പിൽ ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജ്" },
-    end: { en: "Side seam", ml: "വശത്തെ സ്റ്റിച്ചിംഗ്" },
-    how: "നെഞ്ച് അളന്ന അതേ രീതിയിൽ, അരയുടെ നിരപ്പിൽ ബട്ടൺ പ്ലാക്കറ്റിന്റെ പുറത്തെ എഡ്ജിൽ നിന്ന് വശത്തെ സ്റ്റിച്ചിംഗ് വരെ അളക്കുക.",
-    diagram: "shirtFront",
-    calc: { label: "Waist round (× 4 + 2″ back)", ml: "അര ചുറ്റളവ്", of: round4 },
-    range: [7, 20],
+    optional: true,
+    en: "Neck round (optional)",
+    ml: "കഴുത്ത് ചുറ്റളവ്",
+    start: { en: "Collar buttoned — tape around the collar", ml: "കോളർ ബട്ടൺ ഇട്ട്, കോളറിന് ചുറ്റും ടേപ്പ്" },
+    end: { en: "Back to the start", ml: "തുടങ്ങിയ സ്ഥലം വരെ" },
+    how: "കോളറിന്റെ ബട്ടൺ ഇട്ട്, കോളറിന്റെ അകത്തുകൂടി ടേപ്പ് ഒരു റൗണ്ട് ചുറ്റി അളക്കുക. ഉറപ്പില്ലെങ്കിൽ ഒഴിവാക്കാം.",
+    diagram: "collarRound",
+    range: [12, 22],
   },
 ];
 

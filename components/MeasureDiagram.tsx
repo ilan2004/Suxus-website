@@ -16,7 +16,7 @@ const ARROWS: Record<string, A> = {
   stomachQ: { x1: 156, y1: 185, x2: 213, y2: 185 },
   waistQ: { x1: 156, y1: 255, x2: 212, y2: 255 },
   lenShoulder: { x1: 178, y1: 34, x2: 190, y2: 316 },
-  backW: { x1: 89, y1: 240, x2: 211, y2: 240 },
+  backW: { x1: 88, y1: 195, x2: 212, y2: 195 },
   lenCentre: { x1: 150, y1: 58, x2: 150, y2: 318 },
   lenUnderarm: { x1: 215, y1: 116, x2: 213, y2: 300 },
   sleeveFull: { x1: 233, y1: 50, x2: 272, y2: 226 },

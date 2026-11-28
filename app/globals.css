@@ -584,8 +584,3 @@ p:last-child { margin-bottom: 0; }
 .ow-nav .btn:only-child { margin-left: auto; }
 .ow-done { display: grid; gap: 8px; max-width: 640px; }
 .fab-order { justify-self: start; margin-top: 4px; font: 600 .85rem/1 var(--f-body); color: var(--gold-dark); text-decoration: none; border-bottom: 1px solid var(--gold); padding-bottom: 2px; }
-.ow-photo { display: block; width: 100%; height: auto; }
-.ow-pictabs { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); }
-.ow-pictabs button { padding: 9px 6px; border: 0; background: var(--white); color: var(--muted); font: 500 .82rem var(--f-body); cursor: pointer; }
-.ow-pictabs button[aria-selected="true"] { background: var(--green); color: var(--cream); }
-.ow-pictabs [lang="ml"] { font-family: var(--f-ml); }

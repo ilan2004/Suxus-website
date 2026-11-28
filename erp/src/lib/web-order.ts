@@ -10,7 +10,7 @@
  *   stomachQ      the same, at the stomach (between)              → remarks (shirt round ×4 + 2 shown)
  *   waistQ        the same, at the waist (lower)                  → Waist (recorded as is; shirt round = ×4 + 2)
  *   lenShoulder   top of the shoulder by the collar → hem (the one length) → Length
- *   backW         back up, side seam → side seam at the waist (full width, flat) → remarks
+ *   backW         back up, side seam → side seam mid-way down the back (full width, flat) → remarks
  *   neckRound     tape around the buttoned collar (optional)      → remarks
  *   hem           bottom: curved (sides cut up) or straight       → remarks
  *   shoulder      left → right shoulder seam (back view)         → Shoulder
@@ -100,7 +100,7 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
     const notes = [
       `Website order — measured on the customer's own shirt (laid flat), ${item.sleeve === "full" ? "full" : "half"} sleeve`,
       m.stomachQ != null ? `Stomach (placket edge → side) ${shown(m.stomachQ)} = shirt round ${r2(inch(m.stomachQ)! * 4 + 2)} in` : "",
-      m.backW != null ? `Back width (side seam to side seam, flat) ${shown(m.backW)}` : "",
+      m.backW != null ? `Back width (mid-back, side seam to side seam, flat) ${shown(m.backW)}` : "",
       m.neckRound != null ? `Neck round (around the collar) ${shown(m.neckRound)}` : "",
       item.hem ? `Bottom: ${item.hem === "straight" ? "straight" : "curved (sides cut up)"}` : "",
       item.sleeve === "half" && m.halfEndW != null ? `Half-sleeve end width (flat) ${shown(m.halfEndW)}` : "",
@@ -130,7 +130,7 @@ export const FIGURE_LABEL: Record<ShirtKey | PantKey, string> = {
   stomachQ: "Stomach — placket edge to side seam",
   waistQ: "Waist (lower) — placket edge to side seam",
   lenShoulder: "Length — top of the shoulder (by the collar) to hem",
-  backW: "Back width — side seam to side seam, flat",
+  backW: "Back width — mid-back, side seam to side seam, flat",
   neckRound: "Neck round — around the buttoned collar",
   shoulder: "Shoulder — seam to seam (back)",
   sleeveFull: "Full sleeve — shoulder seam to cuff edge",

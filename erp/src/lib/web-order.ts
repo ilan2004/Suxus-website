@@ -9,7 +9,8 @@
  *   chestQ        button-placket outer edge → underarm seam     → Chest (recorded as is; shirt round = ×4 + 2)
  *   stomachQ      the same, at the stomach (between)              → remarks (shirt round ×4 + 2 shown)
  *   waistQ        the same, at the waist (lower)                  → Waist (recorded as is; shirt round = ×4 + 2)
- *   lenShoulder   shoulder seam → bottom hem (the one length)     → Length
+ *   lenShoulder   top of the shoulder by the collar → hem (the one length) → Length
+ *   backW         back up, side seam → side seam at the waist (full width, flat) → remarks
  *   neckRound     tape around the buttoned collar (optional)      → remarks
  *   hem           bottom: curved (sides cut up) or straight       → remarks
  *   shoulder      left → right shoulder seam (back view)         → Shoulder
@@ -35,7 +36,7 @@ export type SleeveType = "full" | "half";
 export type PocketChoice = "none" | "one" | "two";
 export type PantModel = "Regular" | "Loose";
 
-export const SHIRT_KEYS = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "shoulder", "sleeveFull", "cuffW", "sleeveHalf", "halfEndW", "upperSleeveW", "collar", "neckRound"] as const;
+export const SHIRT_KEYS = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "backW", "shoulder", "sleeveFull", "cuffW", "sleeveHalf", "halfEndW", "upperSleeveW", "collar", "neckRound"] as const;
 /** Figures a customer may leave empty. */
 export const OPTIONAL_KEYS: readonly string[] = ["neckRound"];
 export type HemShape = "curved" | "straight";
@@ -45,7 +46,7 @@ export type PantKey = (typeof PANT_KEYS)[number];
 
 /** Which shirt figures the customer must give for a sleeve type (the other sleeve's fields are not asked). */
 export function shirtKeysFor(sleeve: SleeveType): ShirtKey[] {
-  const common: ShirtKey[] = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "shoulder", "upperSleeveW", "collar"];
+  const common: ShirtKey[] = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "backW", "shoulder", "upperSleeveW", "collar"];
   return sleeve === "full" ? [...common, "sleeveFull", "cuffW"] : [...common, "sleeveHalf", "halfEndW"];
 }
 
@@ -55,6 +56,7 @@ export const RANGE: Record<ShirtKey | PantKey, [number, number]> = {
   stomachQ: [7, 22],
   waistQ: [7, 22],
   lenShoulder: [20, 40],
+  backW: [16, 34],
   neckRound: [12, 22],
   shoulder: [12, 26],
   sleeveFull: [16, 30],
@@ -98,6 +100,7 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
     const notes = [
       `Website order — measured on the customer's own shirt (laid flat), ${item.sleeve === "full" ? "full" : "half"} sleeve`,
       m.stomachQ != null ? `Stomach (placket edge → side) ${shown(m.stomachQ)} = shirt round ${r2(inch(m.stomachQ)! * 4 + 2)} in` : "",
+      m.backW != null ? `Back width (side seam to side seam, flat) ${shown(m.backW)}` : "",
       m.neckRound != null ? `Neck round (around the collar) ${shown(m.neckRound)}` : "",
       item.hem ? `Bottom: ${item.hem === "straight" ? "straight" : "curved (sides cut up)"}` : "",
       item.sleeve === "half" && m.halfEndW != null ? `Half-sleeve end width (flat) ${shown(m.halfEndW)}` : "",
@@ -126,7 +129,8 @@ export const FIGURE_LABEL: Record<ShirtKey | PantKey, string> = {
   chestQ: "Chest — placket edge to underarm seam",
   stomachQ: "Stomach — placket edge to side seam",
   waistQ: "Waist (lower) — placket edge to side seam",
-  lenShoulder: "Length — shoulder seam to hem",
+  lenShoulder: "Length — top of the shoulder (by the collar) to hem",
+  backW: "Back width — side seam to side seam, flat",
   neckRound: "Neck round — around the buttoned collar",
   shoulder: "Shoulder — seam to seam (back)",
   sleeveFull: "Full sleeve — shoulder seam to cuff edge",

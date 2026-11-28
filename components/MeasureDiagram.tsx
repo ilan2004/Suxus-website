@@ -70,8 +70,8 @@ function Base({ d }: { d: Diagram }) {
         </text>
       </g>
     );
-  const half = d === "shirtHalf";
-  const back = d === "shirtBack";
+  const half = d === "shirtHalf" || d === "shirtBackHalf";
+  const back = d === "shirtBack" || d === "shirtBackHalf";
   const body = half
     ? "M125 28 L70 45 L42 118 L80 130 L86 112 L88 300 Q150 332 212 300 L214 112 L220 130 L258 118 L230 45 L175 28 Q150 40 125 28 Z"
     : "M125 28 L70 45 L28 226 L50 236 L86 112 L88 300 Q150 332 212 300 L214 112 L250 236 L272 226 L230 45 L175 28 Q150 40 125 28 Z";

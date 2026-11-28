@@ -11,7 +11,7 @@ export const CM_PER_INCH = 2.54;
 /** SUXUS chest / waist: the figure × 4 + 2 inches back allowance = the shirt's round. */
 export const BACK_ALLOWANCE_IN = 2;
 
-export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "collar" | "collarRound" | "pant";
+export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "shirtBackHalf" | "collar" | "collarRound" | "pant";
 export type HemShape = "curved" | "straight";
 
 export type Field = {

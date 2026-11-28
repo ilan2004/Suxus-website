@@ -373,7 +373,7 @@ export function OrderWizard() {
                   return (
                     <article key={f.key} className={`ow-card${err ? " err" : ""}`} data-testid={`card-${g}-${f.key}`}>
                       <div className="ow-pic">
-                        <MeasureDiagram diagram={f.diagram} field={f.key} num={i + 1} />
+                        <MeasureDiagram diagram={g === "Shirt" && d.sleeve === "half" ? (f.diagram === "shirtFront" ? "shirtHalf" : f.diagram === "shirtBack" ? "shirtBackHalf" : f.diagram) : f.diagram} field={f.key} num={i + 1} />
                       </div>
                       <div className="ow-info">
                         <span className="ow-num">{String(i + 1).padStart(2, "0")}</span>

@@ -26,6 +26,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
       m: schema.measurements,
       wearerId: when(feat.wearers, col.measurementWearer),
       pocket: when(feat.pocket, col.measurementPocket),
+      pantStyle: when(feat.pantStyle, col.measurementPantStyle),
       customerName: schema.customers.name,
       phone: schema.customers.phone,
     })
@@ -135,7 +136,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
           അളവുകൾ <span className="font-sans text-base font-normal text-muted-foreground">Measurements</span>
         </h1>
         <SimpleMeasurements
-          rows={rows.map((r) => ({ ...r.m, wearerId: r.wearerId, pocket: r.pocket, updatedAt: new Date(r.m.updatedAt).toISOString(), createdAt: undefined }))}
+          rows={rows.map((r) => ({ ...r.m, wearerId: r.wearerId, pocket: r.pocket, pantStyle: r.pantStyle, updatedAt: new Date(r.m.updatedAt).toISOString(), createdAt: undefined }))}
           customers={customers}
           wearers={people}
           drafts={drafts}
@@ -195,7 +196,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
         </div>
       )}
       <MeasurementsView
-        rows={rows.map((r) => ({ ...r.m, wearerId: r.wearerId, pocket: r.pocket, customerName: r.customerName, phone: r.phone }))}
+        rows={rows.map((r) => ({ ...r.m, wearerId: r.wearerId, pocket: r.pocket, pantStyle: r.pantStyle, customerName: r.customerName, phone: r.phone }))}
         customers={customers}
         wearers={people}
         drafts={drafts}

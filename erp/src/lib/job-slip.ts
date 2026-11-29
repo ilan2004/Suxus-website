@@ -14,6 +14,7 @@ import { formatPhone } from "./phone";
 import { fmtDate } from "./utils";
 import { variantMl, variantRequired } from "./variants";
 import { FLAP_BUTTON, FLAP_PATHS, POCKET_HEM, POCKET_PATHS, pocketWords, type Pocket } from "./pocket";
+import { pantStyleWords, type PantStyle } from "./pant-style";
 
 /** Printed at the top of every job slip page. */
 export const JOB_SLIP_SHOP = { name: "SUXUS Heritage Tailor", line: "Pallikkal Bazar · Ph 95443 76072" };
@@ -21,7 +22,7 @@ export const JOB_SLIP_SHOP = { name: "SUXUS Heritage Tailor", line: "Pallikkal B
 import { itemCode } from "./job-slip-code";
 export { itemCode, parseItemCode } from "./job-slip-code";
 
-type Measure = { id: number; garmentType: string; date: string; size: string | null; fit: string | null; values: Record<string, number | null>; remarks: string | null; pocket?: Pocket | null };
+type Measure = { id: number; garmentType: string; date: string; size: string | null; fit: string | null; values: Record<string, number | null>; remarks: string | null; pocket?: Pocket | null; pantStyle?: PantStyle | null };
 export type JobSlipPage = {
   orderId: number;
   itemId: number;
@@ -49,6 +50,8 @@ export type JobSlipPage = {
   requirement: { text: string; rule: string } | { missing: string } | null;
   /** Pocket choices from the shirt record (null = not recorded → the section is left out) */
   pocket: Pocket | null;
+  /** Pant style from the pant record (null = not recorded → left out) */
+  pantStyle: PantStyle | null;
   remarks: string[];
 };
 
@@ -72,7 +75,7 @@ export async function jobSlipPages(orderId: number, itemId?: number | null): Pro
   const db = await getDb();
   const all: Measure[] = order.customerId
     ? await db
-        .select({ id: schema.measurements.id, garmentType: schema.measurements.garmentType, date: schema.measurements.date, size: schema.measurements.size, fit: schema.measurements.fit, values: schema.measurements.values, remarks: schema.measurements.remarks, wearerId: col.measurementWearer, pocket: when((await features()).pocket, col.measurementPocket) })
+        .select({ id: schema.measurements.id, garmentType: schema.measurements.garmentType, date: schema.measurements.date, size: schema.measurements.size, fit: schema.measurements.fit, values: schema.measurements.values, remarks: schema.measurements.remarks, wearerId: col.measurementWearer, pocket: when((await features()).pocket, col.measurementPocket), pantStyle: when((await features()).pantStyle, col.measurementPantStyle) })
         .from(schema.measurements)
         .where(eq(schema.measurements.customerId, order.customerId))
         .orderBy(desc(schema.measurements.date), desc(schema.measurements.id))
@@ -118,6 +121,7 @@ export async function jobSlipPages(orderId: number, itemId?: number | null): Pro
         return r.ok ? { text: requirementText(r, i.qty), rule: r.rule } : { missing: r.missing };
       })(),
       pocket: measures.find((m) => m.garmentType === "Shirt" && m.pocket)?.pocket ?? null,
+      pantStyle: measures.find((m) => m.garmentType === "Pant / Trouser" && m.pantStyle)?.pantStyle ?? null,
       remarks: [...measures.map((m) => m.remarks).filter((r): r is string => !!r), ...(order.remarks ? [`Order: ${order.remarks}`] : [])],
     };
   });
@@ -227,7 +231,9 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     // heights as drawn below (pocket: heading + a Malayalam and an English line per choice, beside the drawing)
     const pocketH = pocketLines ? 40 + Math.max(pocketLines.length * 29, p.pocket?.shape && p.pocket.count !== "none" ? 92 : 0) : 0;
     // fabric: heading + swatch block (the metres sit beside the name); requirement: the one rule line under it
-    const footerH = 24 + (p.fabric ? 60 : 22 + (p.requirement ? 22 : 0)) + (p.requirement ? 18 : 0) + remarksH + pocketH;
+    const pantLines = pantStyleWords(p.pantStyle);
+    const pantH = pantLines ? 30 + pantLines.length * 33 : 0;
+    const footerH = 24 + (p.fabric ? 60 : 22 + (p.requirement ? 22 : 0)) + (p.requirement ? 18 : 0) + remarksH + pocketH + pantH;
     const rows = p.measures.reduce((n, m) => n + 1 + (GARMENTS[m.garmentType] ? GARMENTS[m.garmentType] : fieldsFor(m.garmentType, m.values)).filter((f) => m.values[f.key] != null).length, 0);
     // Row height from the space left: large when there is room, never smaller than readable on a phone
     const rowH = Math.max(34, Math.min(48, (BOTTOM - doc.y - footerH) / Math.max(1, rows)));
@@ -294,6 +300,19 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
         }
       }
       doc.y = Math.max(y, top + (drawW ? 92 : 0)) + 6;
+      rule(1.5);
+    }
+    // Pant style: back / front pocket, closure, belt loops, pleats — Malayalam large, English beside
+    if (pantLines) {
+      text("Pant style · പാന്റ് സ്റ്റൈൽ", 13, "M");
+      let y = doc.y + 2;
+      for (const l of pantLines) {
+        // Malayalam large, the English small under it (closure lines are long)
+        doc.font("B").fontSize(15).fillColor(black).text(l.ml, L, y, { width: W });
+        doc.font("M").fontSize(9.5).text(l.en, L, doc.y, { width: W });
+        y = doc.y + 4;
+      }
+      doc.y = y;
       rule(1.5);
     }
     // Required metres next to the fabric name (one fabric), or on its own line

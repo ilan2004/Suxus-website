@@ -19,7 +19,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const db = await getDb();
   const measurements = order.customerId
     ? await db
-        .select({ ...getTableColumns(schema.measurements), pocket: when((await features()).pocket, col.measurementPocket) })
+        .select({ ...getTableColumns(schema.measurements), pocket: when((await features()).pocket, col.measurementPocket), pantStyle: when((await features()).pantStyle, col.measurementPantStyle) })
         .from(schema.measurements)
         .where(eq(schema.measurements.customerId, order.customerId))
         .orderBy(desc(schema.measurements.date))

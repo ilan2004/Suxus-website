@@ -141,7 +141,7 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
         : item.pocket === "two"
           ? { count: "two" as const, size: null, width: null, depth: null, shape: null, flap: true, button: true }
           : { count: "one" as const, size: null, width: null, depth: null, shape: null, flap: false };
-    return { garmentType: "Shirt", values, fit: null as string | null, remarks: notes.join(" · "), pocket };
+    return { garmentType: "Shirt", values, fit: null as string | null, remarks: notes.join(" · "), pocket, pantStyle: null as PantStyle | null };
   }
   const m = item.m;
   const x2 = (v: number | undefined) => (inch(v) == null ? null : r2(inch(v)! * 2));
@@ -151,7 +151,6 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
     fit: (item.model === "Loose" ? "Loose" : item.model) as string | null,
     remarks: [
       "Website order — measured on the customer's own pant (laid flat, button and zip closed)",
-      item.style ? `Style: ${pantStyleText(item.style)}` : "",
       m.inseam != null ? `Inseam ${shown(m.inseam)}` : "",
       m.frontRise != null ? `Front rise ${shown(m.frontRise)}` : "",
       m.backRise != null ? `Back rise ${shown(m.backRise)}` : "",
@@ -160,6 +159,7 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
       .filter(Boolean)
       .join(" · "),
     pocket: null,
+    pantStyle: item.style ?? null,
   };
 }
 

@@ -18,6 +18,8 @@ import { today } from "@/lib/utils";
 import { wearerTitle } from "@/lib/wearers";
 import { DEFAULT_POCKET, hasPocket, pocketWords, type Pocket } from "@/lib/pocket";
 import { PocketDrawing, PocketFields } from "./pocket-fields";
+import { PantStyleFields } from "./pant-style-fields";
+import { DEFAULT_PANT_STYLE, hasPantStyle, pantStyleWords, type PantStyle } from "@/lib/pant-style";
 
 export type MeasurementRow = {
   id: number;
@@ -32,6 +34,8 @@ export type MeasurementRow = {
   remarks: string | null;
   /** Pocket choices (shirt); null = not recorded */
   pocket?: Pocket | null;
+  /** Pant style (pant); null = not recorded */
+  pantStyle?: PantStyle | null;
 };
 
 export function MeasurementDialog({
@@ -63,6 +67,8 @@ export function MeasurementDialog({
     ...initial,
     // A new shirt record starts with one pocket (left), no flap; an existing record keeps what it has (empty = not recorded)
     pocket: initial?.id ? (initial.pocket ?? null) : (initial?.pocket ?? { ...DEFAULT_POCKET }),
+    // A new pant record starts with the SUXUS standard style; an existing one keeps what it has
+    pantStyle: initial?.id ? (initial.pantStyle ?? null) : (initial?.pantStyle ?? { ...DEFAULT_PANT_STYLE }),
   });
   const [v, setV] = React.useState<MeasurementInput>(blank);
   const [pending, start] = React.useTransition();
@@ -80,7 +86,7 @@ export function MeasurementDialog({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const r = await saveMeasurement({ ...v, wearerId, pocket: pocketOn && hasPocket(v.garmentType) ? (v.pocket ?? null) : undefined });
+      const r = await saveMeasurement({ ...v, wearerId, pocket: pocketOn && hasPocket(v.garmentType) ? (v.pocket ?? null) : undefined, pantStyle: hasPantStyle(v.garmentType) ? (v.pantStyle ?? null) : undefined });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Measurements saved");
       onOpenChange(false);
@@ -132,7 +138,7 @@ export function MeasurementDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setV((s) => ({ ...s, values: { ...previous.values }, size: previous.size, fit: previous.fit, ...(previous.pocket ? { pocket: { ...previous.pocket } } : {}) }))}
+                  onClick={() => setV((s) => ({ ...s, values: { ...previous.values }, size: previous.size, fit: previous.fit, ...(previous.pocket ? { pocket: { ...previous.pocket } } : {}), ...(previous.pantStyle ? { pantStyle: { ...previous.pantStyle } } : {}) }))}
                 >
                   <Copy /> Copy last ({previous.date})
                 </Button>
@@ -164,6 +170,15 @@ export function MeasurementDialog({
                 Pocket <span className="ml">പോക്കറ്റ്</span>
               </p>
               <PocketFields value={(v.pocket as Pocket | null | undefined) ?? null} onChange={(pocket) => setV((s) => ({ ...s, pocket }))} />
+            </div>
+          )}
+
+          {hasPantStyle(v.garmentType) && (
+            <div className="rounded-xl border bg-muted/30 p-4">
+              <p className="mb-3 text-sm font-medium">
+                Pant style <span className="ml">പാന്റ് സ്റ്റൈൽ</span>
+              </p>
+              <PantStyleFields value={(v.pantStyle as PantStyle | null | undefined) ?? null} onChange={(pantStyle) => setV((s) => ({ ...s, pantStyle }))} />
             </div>
           )}
 
@@ -210,6 +225,11 @@ export function MeasurementCard({ m, onEdit }: { m: MeasurementRow; onEdit?: () 
           {m.pocket.count !== "none" && m.pocket.shape && <PocketDrawing shape={m.pocket.shape} flap={m.pocket.flap} button={m.pocket.button} count={m.pocket.count} className="h-8 w-auto rounded border" />}
           <span>{pocketWords(m.pocket)!.map((l) => l.en).join(" · ")}</span>
         </div>
+      )}
+      {m.pantStyle && (
+        <p className="mt-3 text-xs text-muted-foreground" data-testid="pant-style-summary">
+          {pantStyleWords(m.pantStyle)!.map((l) => l.en).join(" · ")}
+        </p>
       )}
       {m.remarks && <p className="mt-3 text-xs text-muted-foreground">{m.remarks}</p>}
     </button>

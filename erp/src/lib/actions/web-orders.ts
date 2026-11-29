@@ -40,7 +40,7 @@ export async function saveWebOrderToCustomer(id: number): Promise<Result<{ custo
     const key = `${m.garmentType}:${JSON.stringify(m.values)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const r = await saveMeasurement({ customerId: cust.id, date: today(), garmentType: m.garmentType, size: null, fit: m.fit, values: m.values, remarks: `${m.remarks} · website order #${o.id}`, pocket: m.pocket });
+    const r = await saveMeasurement({ customerId: cust.id, date: today(), garmentType: m.garmentType, size: null, fit: m.fit, values: m.values, remarks: `${m.remarks} · website order #${o.id}`, pocket: m.pocket, pantStyle: m.pantStyle });
     if (!r.ok) return fail(`Measurement: ${r.error}`);
     n++;
   }

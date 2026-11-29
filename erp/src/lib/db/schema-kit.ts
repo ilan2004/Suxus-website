@@ -58,6 +58,8 @@ export const measurements = pgTable(
     wearerId: integer("wearer_id").references(() => wearers.id, { onDelete: "set null" }),
     /** Pocket choices on a shirt record (null = not recorded) — migration 0026 */
     pocket: jsonb("pocket"),
+    /** Pant style on a pant record (null = not recorded) — migration 0035 */
+    pantStyle: jsonb("pant_style"),
   },
   measurementsIndexes,
 );

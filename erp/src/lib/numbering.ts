@@ -22,7 +22,7 @@ export async function nextDocNo(db: DB | Tx, prefix: "FS" | "SO" | "BO" | "C", w
 /** After a delete: point the counter at the highest number still in use, so trial numbers are reused (SO-0001 again). */
 export async function resetCounterToMax(db: DB | Tx, prefix: "FS" | "SO" | "BO", table: "sales" | "orders" | "bulk_orders", column: "bill_no" | "order_no") {
   const res = await db.execute(
-    sql`select coalesce(max(cast(substring(${sql.identifier(column)} from ${prefix.length + 2}) as integer)), 0) as n from ${sql.identifier(table)} where ${sql.identifier(column)} ~ ${"^" + prefix + "-[0-9]+$"}`,
+    sql`select coalesce(max(cast(substring(${sql.identifier(column)} from ${prefix.length + 2}::int) as integer)), 0) as n from ${sql.identifier(table)} where ${sql.identifier(column)} ~ ${"^" + prefix + "-[0-9]+$"}`,
   );
   const rows = (Array.isArray(res) ? res : ((res as unknown as { rows: unknown[] }).rows ?? [])) as { n: number | string }[];
   const n = Number(rows[0]?.n ?? 0);

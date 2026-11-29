@@ -30,7 +30,17 @@ const Pant = z.object({
   garment: z.literal("Pant"),
   fabricCode: z.string().trim().min(1).max(40),
   qty: z.number().int().min(1).max(10),
-  model: z.enum(["Regular", "Loose"]),
+  model: z.enum(["Regular", "Slim", "Loose"]),
+  style: z
+    .object({
+      backPockets: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+      backPocketButton: z.boolean(),
+      frontPocket: z.enum(["slant", "straight", "jeans"]),
+      closure: z.enum(["tab", "hookbutton", "button", "doublehook", "doublebutton"]),
+      beltLoops: z.boolean(),
+      pleats: z.enum(["none", "single", "double"]),
+    })
+    .optional(),
   m: z.partialRecord(z.enum(PANT_KEYS), num),
 });
 const Order = z.object({

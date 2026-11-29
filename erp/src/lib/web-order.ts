@@ -34,7 +34,33 @@ export const CM_PER_INCH = 2.54;
 export type Unit = "in" | "cm";
 export type SleeveType = "full" | "half";
 export type PocketChoice = "none" | "one" | "two";
-export type PantModel = "Regular" | "Loose";
+export type PantModel = "Regular" | "Slim" | "Loose";
+export type PantStyle = {
+  backPockets: 0 | 1 | 2;
+  backPocketButton: boolean;
+  frontPocket: "slant" | "straight" | "jeans";
+  closure: "tab" | "hookbutton" | "button" | "doublehook" | "doublebutton";
+  beltLoops: boolean;
+  pleats: "none" | "single" | "double";
+};
+const CLOSURE_TEXT: Record<PantStyle["closure"], string> = {
+  tab: "extended tab — 1 outer button + inside hook & bar + jigger button, zip",
+  hookbutton: "hook + button (regular waistband)",
+  button: "button only",
+  doublehook: "double hook",
+  doublebutton: "double button",
+};
+/** "2 back pockets (no button) · slant front pocket · extended tab … · belt loops · no pleat" */
+export function pantStyleText(s: PantStyle | undefined) {
+  if (!s) return "";
+  return [
+    s.backPockets === 0 ? "no back pocket" : `${s.backPockets} back pocket${s.backPockets === 1 ? " (right)" : "s"} ${s.backPocketButton ? "with button" : "without button"}`,
+    `${s.frontPocket} front pocket`,
+    CLOSURE_TEXT[s.closure],
+    s.beltLoops ? "belt loops" : "no belt loops",
+    s.pleats === "none" ? "no pleat" : `${s.pleats} pleat`,
+  ].join(" · ");
+}
 
 export const SHIRT_KEYS = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "backW", "shoulder", "sleeveFull", "cuffW", "sleeveHalf", "halfEndW", "upperSleeveW", "collar", "neckRound"] as const;
 /** Figures a customer may leave empty. */
@@ -78,7 +104,7 @@ export const RANGE: Record<ShirtKey | PantKey, [number, number]> = {
 };
 
 export type ShirtItem = { garment: "Shirt"; fabricCode: string; qty: number; sleeve: SleeveType; pocket: PocketChoice; hem?: HemShape; m: Partial<Record<ShirtKey, number>> };
-export type PantItem = { garment: "Pant"; fabricCode: string; qty: number; model: PantModel; m: Partial<Record<PantKey, number>> };
+export type PantItem = { garment: "Pant"; fabricCode: string; qty: number; model: PantModel; style?: PantStyle; m: Partial<Record<PantKey, number>> };
 export type WebOrderItem = ShirtItem | PantItem;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -122,9 +148,10 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
   return {
     garmentType: "Pant / Trouser",
     values: { Length: inch(m.length), Waist: x2(m.waistW), Seat: x2(m.seatW), Thigh: x2(m.thighW), Knee: x2(m.kneeW), Bottom: x2(m.bottomW) } as Record<string, number | null>,
-    fit: item.model as string | null,
+    fit: (item.model === "Loose" ? "Loose" : item.model) as string | null,
     remarks: [
       "Website order — measured on the customer's own pant (laid flat, button and zip closed)",
+      item.style ? `Style: ${pantStyleText(item.style)}` : "",
       m.inseam != null ? `Inseam ${shown(m.inseam)}` : "",
       m.frontRise != null ? `Front rise ${shown(m.frontRise)}` : "",
       m.backRise != null ? `Back rise ${shown(m.backRise)}` : "",

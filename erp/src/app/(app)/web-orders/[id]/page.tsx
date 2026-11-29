@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { features } from "@/lib/db/features";
 import { webOrder } from "@/lib/web-orders";
 import { formatPhone, waMeLink } from "@/lib/phone";
-import { FIGURE_LABEL, erpMeasurement, type Unit } from "@/lib/web-order";
+import { FIGURE_LABEL, erpMeasurement, pantStyleText, type Unit } from "@/lib/web-order";
 import { GARMENTS, measureText } from "@/lib/measurements";
 import { PageHeader } from "@/components/app/page-header";
 import { WebOrderActions } from "./actions";
@@ -73,7 +73,7 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
                   <div className="min-w-0">
                     <p className="font-semibold">
                       {it.qty > 1 ? `${it.qty} × ` : ""}
-                      {it.garment === "Shirt" ? `Shirt — ${it.sleeve === "full" ? "full" : "half"} sleeve · pocket: ${it.pocket === "two" ? "two, flap + button" : it.pocket === "one" ? "one (left)" : "none"}${it.hem ? ` · bottom: ${it.hem}` : ""}` : `Pant — ${it.model}`}
+                      {it.garment === "Shirt" ? `Shirt — ${it.sleeve === "full" ? "full" : "half"} sleeve · pocket: ${it.pocket === "two" ? "two, flap + button" : it.pocket === "one" ? "one (left)" : "none"}${it.hem ? ` · bottom: ${it.hem}` : ""}` : `Pant — ${it.model === "Loose" ? "relaxed" : it.model.toLowerCase()} fit${it.style ? ` · ${pantStyleText(it.style)}` : ""}`}
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {it.fabricCode} {f ? `· ${f.name} · ₹${f.rate}/m` : "· (fabric not found)"}

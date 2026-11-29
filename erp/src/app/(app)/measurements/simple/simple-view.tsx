@@ -17,6 +17,7 @@ import { wearerTitle, RELATION_ML, type WearerLite } from "@/lib/wearers";
 import { cn, fmtDate } from "@/lib/utils";
 import { SimpleEntry, enOf, fromDraft, mlOf, type EntryState } from "./entry";
 import { DEFAULT_POCKET, type Pocket } from "@/lib/pocket";
+import { DEFAULT_PANT_STYLE, type PantStyle } from "@/lib/pant-style";
 
 export type SimpleRow = {
   id: number;
@@ -30,6 +31,8 @@ export type SimpleRow = {
   remarks: string | null;
   /** pocket choices (shirt); null = not recorded */
   pocket?: Pocket | null;
+  /** pant style (pant); null = not recorded */
+  pantStyle?: PantStyle | null;
   updatedAt: string;
 };
 /** The latest tailor given each person's garments (order items), newest first. */
@@ -71,9 +74,12 @@ export function SimpleMeasurements({
   autoAdvance = false,
   customerTypes,
   pocketOn = false,
+  pantStyleOn = false,
 }: {
   /** the database has the pocket field (shirts get a pocket step) */
   pocketOn?: boolean;
+  /** the database has pant style on records and drafts (pants get a pictures step) */
+  pantStyleOn?: boolean;
   rows: SimpleRow[];
   customers: CustomerLite[];
   wearers: WearerLite[];
@@ -168,6 +174,8 @@ export function SimpleMeasurements({
         previous: last?.values ?? null,
         // pocket: carried over with "same as last time"; otherwise a new shirt starts with one pocket, no flap
         pocket: how === "last" && last?.pocket ? { ...last.pocket } : { ...DEFAULT_POCKET },
+        // pant style: carried over with "same as last time"; otherwise a new pant starts on the SUXUS standard
+        pantStyle: how === "last" && last?.pantStyle ? { ...last.pantStyle } : { ...DEFAULT_PANT_STYLE },
         step: 0,
       },
     });
@@ -179,7 +187,7 @@ export function SimpleMeasurements({
         customerId: r.customerId,
         wearerId: r.wearerId,
         measurementId: r.id,
-        original: { date: r.date, size: r.size, fit: r.fit, remarks: r.remarks, values: r.values, pocket: r.pocket ?? null },
+        original: { date: r.date, size: r.size, fit: r.fit, remarks: r.remarks, values: r.values, pocket: r.pocket ?? null, pantStyle: r.pantStyle ?? null },
         garmentType: r.garmentType,
         size: r.size,
         fit: r.fit,
@@ -187,6 +195,7 @@ export function SimpleMeasurements({
         values: { ...r.values },
         previous: r.values,
         pocket: r.pocket ?? null,
+        pantStyle: r.pantStyle ?? null,
         step: 0,
       },
     });
@@ -465,7 +474,7 @@ export function SimpleMeasurements({
         />
       )}
 
-      {entry && <SimpleEntry key={entry.state.draftId ?? entry.who} initial={entry.state} who={entry.who} order={order} autoAdvance={autoAdvance} pocketOn={pocketOn} onClose={() => (setEntry(null), router.refresh())} onSaved={saved(entry.who)} />}
+      {entry && <SimpleEntry key={entry.state.draftId ?? entry.who} initial={entry.state} who={entry.who} order={order} autoAdvance={autoAdvance} pocketOn={pocketOn} pantStyleOn={pantStyleOn} onClose={() => (setEntry(null), router.refresh())} onSaved={saved(entry.who)} />}
 
       <BarcodeScanner open={scan} onClose={() => setScan(false)} title="Scan the customer's slip" onResult={scanned} />
       <CustomerDialog

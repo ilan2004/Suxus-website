@@ -253,6 +253,13 @@
       "when": 1795947349795,
       "tag": "0035_pant_style",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795950734878,
+      "tag": "0036_draft_pant_style",
+      "breakpoints": true
     }
   ]
 }

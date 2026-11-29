@@ -70,6 +70,8 @@ export const measurementDrafts = pgTable(
     ...measurementDraftsColumns(),
     /** Pocket choices of the entry in progress — migration 0026 */
     pocket: jsonb("pocket"),
+    /** Pant style of the entry in progress — migration 0036 */
+    pantStyle: jsonb("pant_style"),
   },
   measurementDraftsIndexes,
 );

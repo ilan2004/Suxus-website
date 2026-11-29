@@ -30,6 +30,7 @@ export const bulkItemsPrice = pgTable("bulk_order_items", { id: integer("id").pr
 export const measurementsPocket = pgTable("measurements", { id: integer("id").primaryKey(), pocket: jsonb("pocket").$type<Pocket | null>() });
 /** measurements.pant_style — Pant style on a pant record */
 export const measurementsPantStyle = pgTable("measurements", { id: integer("id").primaryKey(), pantStyle: jsonb("pant_style").$type<PantStyle | null>() });
+export const draftsPantStyle = pgTable("measurement_drafts", { id: integer("id").primaryKey(), pantStyle: jsonb("pant_style").$type<PantStyle | null>() });
 export const draftsPocket = pgTable("measurement_drafts", { id: integer("id").primaryKey(), pocket: jsonb("pocket").$type<Pocket | null>() });
 
 /** fabrics.suitable_for / colour_bucket — Shirt + trouser combinations (owner's corrections in Settings) */
@@ -47,6 +48,7 @@ export const col = {
   bulkItemRateChangedBy: sql<string | null>`"bulk_order_items"."rate_changed_by"`,
   measurementPocket: sql<Pocket | null>`"measurements"."pocket"`.mapWith((v) => (v == null ? null : typeof v === "string" ? (JSON.parse(v) as Pocket) : (v as Pocket))),
   measurementPantStyle: sql<PantStyle | null>`"measurements"."pant_style"`.mapWith((v) => (v == null ? null : typeof v === "string" ? (JSON.parse(v) as PantStyle) : (v as PantStyle))),
+  draftPantStyle: sql<PantStyle | null>`"measurement_drafts"."pant_style"`.mapWith((v) => (v == null ? null : typeof v === "string" ? (JSON.parse(v) as PantStyle) : (v as PantStyle))),
   draftPocket: sql<Pocket | null>`"measurement_drafts"."pocket"`.mapWith((v) => (v == null ? null : typeof v === "string" ? (JSON.parse(v) as Pocket) : (v as Pocket))),
   fabricOpeningMtr: sql<number | null>`"fabrics"."opening_mtr"`.mapWith((v) => (v == null ? null : Number(v))),
   fabricSuitableFor: sql<string | null>`"fabrics"."suitable_for"`,

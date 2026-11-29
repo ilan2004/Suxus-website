@@ -89,7 +89,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
       : Promise.resolve([]),
   ]);
   // Unfinished simple-mode entries of the signed-in user — always at the top of the list
-  const drafts = (!feat.simple ? [] : await db.select({ ...getTableColumns(schema.measurementDrafts), pocket: when(feat.pocket, col.draftPocket) }).from(schema.measurementDrafts).where(eq(schema.measurementDrafts.staffId, session.id)).orderBy(desc(schema.measurementDrafts.updatedAt))).map((d) => ({
+  const drafts = (!feat.simple ? [] : await db.select({ ...getTableColumns(schema.measurementDrafts), pocket: when(feat.pocket, col.draftPocket), pantStyle: when(feat.pantDraft, col.draftPantStyle) }).from(schema.measurementDrafts).where(eq(schema.measurementDrafts.staffId, session.id)).orderBy(desc(schema.measurementDrafts.updatedAt))).map((d) => ({
     id: d.id,
     customerId: d.customerId,
     wearerId: d.wearerId,
@@ -100,6 +100,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
     remarks: d.remarks,
     values: d.values,
     pocket: d.pocket,
+    pantStyle: d.pantStyle,
     step: d.step,
     updatedAt: new Date(d.updatedAt).toISOString(),
   }));
@@ -146,6 +147,7 @@ export default async function MeasurementsPage({ searchParams }: { searchParams:
           autoAdvance={settings.measureOptions?.autoAdvance ?? false}
           customerTypes={settings.lists.customerType}
           pocketOn={feat.pocket}
+          pantStyleOn={feat.pantStyle && feat.pantDraft}
         />
       </>
     );

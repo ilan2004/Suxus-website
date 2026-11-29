@@ -10,6 +10,8 @@ import { deleteMeasurement, saveMeasurement } from "@/lib/actions/measurements";
 import { today } from "@/lib/utils";
 import { cleanPocket, hasPocket, pocketWords, type Pocket } from "@/lib/pocket";
 import { PocketDrawing, PocketFields } from "@/components/forms/pocket-fields";
+import { PantStylePictures } from "@/components/forms/pant-style-pictures";
+import { hasPantStyle, pantStyleWords, type PantStyle } from "@/lib/pant-style";
 
 export { KEY_ML, mlOf, enOf } from "@/lib/measurements";
 import { mlOf, enOf } from "@/lib/measurements";
@@ -26,7 +28,7 @@ export type EntryState = {
   wearerId: number | null;
   /** Editing an existing record (its id and what it held, for Undo). */
   measurementId?: number | null;
-  original?: { date: string; size: string | null; fit: string | null; remarks: string | null; values: Record<string, number | null>; pocket?: Pocket | null } | null;
+  original?: { date: string; size: string | null; fit: string | null; remarks: string | null; values: Record<string, number | null>; pocket?: Pocket | null; pantStyle?: PantStyle | null } | null;
   garmentType: string;
   size: string | null;
   fit: string | null;
@@ -36,6 +38,8 @@ export type EntryState = {
   previous?: Record<string, number | null> | null;
   /** Pocket choices (shirt): null = not recorded */
   pocket?: Pocket | null;
+  /** Pant style (pant): null = not recorded */
+  pantStyle?: PantStyle | null;
   step: number;
 };
 
@@ -50,6 +54,7 @@ export const fromDraft = (d: Draft): EntryState => ({
   remarks: d.remarks,
   values: d.values,
   pocket: d.pocket ?? null,
+  pantStyle: d.pantStyle ?? null,
   step: d.step,
 });
 
@@ -63,11 +68,14 @@ export function SimpleEntry({
   order,
   autoAdvance = false,
   pocketOn = false,
+  pantStyleOn = false,
   onClose,
   onSaved,
 }: {
   /** the database has the pocket field: shirts get a pocket step after the numbers */
   pocketOn?: boolean;
+  /** the database has the pant style field: pants get a pictures step after the numbers */
+  pantStyleOn?: boolean;
   initial: EntryState;
   /** "Anas · Shirt" — whose and what, shown at the top. */
   who: string;
@@ -90,9 +98,12 @@ export function SimpleEntry({
   const total = fields.length;
   // Shirt: one picture step for the pocket after the numbers, then the final check
   const withPocket = pocketOn && hasPocket(initial.garmentType);
-  const totalSteps = total + (withPocket ? 1 : 0);
+  // Pant: one picture step for the style after the numbers (the same place as the shirt's pocket)
+  const withPant = pantStyleOn && hasPantStyle(initial.garmentType);
+  const totalSteps = total + (withPocket || withPant ? 1 : 0);
   const atSummary = s.step >= totalSteps;
   const atPocket = withPocket && s.step === total;
+  const atPant = withPant && s.step === total;
   const field = fields[Math.min(s.step, total - 1)];
   const value = s.values[field?.key] ?? null;
 
@@ -109,13 +120,14 @@ export function SimpleEntry({
       remarks: st.remarks,
       values: st.values,
       ...(withPocket ? { pocket: st.pocket ?? null } : {}),
+      ...(withPant ? { pantStyle: st.pantStyle ?? null } : {}),
       step: st.step,
     });
     if (r.ok) {
       draftId.current = r.data.id;
       setDraftError(false);
     } else setDraftError(true);
-  }, [withPocket]);
+  }, [withPocket, withPant]);
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -199,6 +211,7 @@ export function SimpleEntry({
       values,
       remarks: s.remarks,
       ...(withPocket ? { pocket: cleanPocket(s.pocket ?? null) } : {}),
+      ...(withPant ? { pantStyle: s.pantStyle ?? null } : {}),
     });
     setSaving(false);
     if (!r.ok) return void toast.error(r.error);
@@ -228,7 +241,7 @@ export function SimpleEntry({
 
   // Hardware keyboard (or a Bluetooth keypad) works too
   React.useEffect(() => {
-    if (atSummary || atPocket) return;
+    if (atSummary || atPocket || atPant) return;
     const onKey = (e: KeyboardEvent) => {
       if (/^\d$/.test(e.key) || e.key === ".") press(e.key);
       else if (e.key === "Backspace") press("back");
@@ -276,7 +289,27 @@ export function SimpleEntry({
           onBack={() => go(totalSteps - 1)}
           onRemarks={(remarks) => setS((x) => ({ ...x, remarks }))}
           pocket={withPocket ? { value: s.pocket ?? null, step: total } : null}
+          pantStyle={withPant ? { value: s.pantStyle ?? null, step: total } : null}
         />
+      ) : atPant ? (
+        <>
+          {/* Pant style: pictures, Malayalam first — SUXUS standard already chosen, tap only what is different */}
+          <div className="flex-1 overflow-y-auto px-3 py-3" data-testid="pant-style-step">
+            <p className="mb-1 text-center font-ml text-4xl leading-tight font-bold">
+              പാന്റ് സ്റ്റൈൽ <span className="block font-sans text-lg font-normal text-muted-foreground">Pant style</span>
+            </p>
+            <p className="mb-3 text-center font-ml text-base text-muted-foreground">മാറ്റം വേണ്ടത് മാത്രം തൊടുക · change only what is different</p>
+            <PantStylePictures value={s.pantStyle ?? null} onChange={(pantStyle) => setS((x) => ({ ...x, pantStyle }))} />
+          </div>
+          <div className="grid grid-cols-[1fr_2fr] gap-2 border-t p-3">
+            <button type="button" onClick={() => go(s.step - 1)} className="flex h-16 items-center justify-center gap-2 rounded-2xl border-2 text-lg font-semibold">
+              <ArrowLeft className="size-6" /> Back
+            </button>
+            <button type="button" onClick={() => go(s.step + 1)} className="flex h-16 items-center justify-center gap-2 rounded-2xl bg-primary text-xl font-bold text-primary-foreground" data-testid="pant-style-next">
+              Check · നോക്കുക <ArrowRight className="size-6" />
+            </button>
+          </div>
+        </>
       ) : atPocket ? (
         <>
           {/* Pocket: pictures, Malayalam first — one screen */}
@@ -391,7 +424,10 @@ function Summary({
   saving,
   onRemarks,
   pocket,
+  pantStyle,
 }: {
+  /** pant: the style and the step that changes it */
+  pantStyle: { value: PantStyle | null; step: number } | null;
   /** shirt: the pocket choices and the step that changes them */
   pocket: { value: Pocket | null; step: number } | null;
   fields: GarmentField[];
@@ -430,6 +466,12 @@ function Summary({
               <span className="block font-ml text-lg leading-tight font-semibold">പോക്കറ്റ്</span>
               <span className="block text-sm text-muted-foreground">{pocket.value ? pocketWords(pocket.value)!.map((l) => l.ml).join(" · ") : "Not recorded · രേഖപ്പെടുത്തിയിട്ടില്ല"}</span>
             </span>
+          </button>
+        )}
+        {pantStyle && (
+          <button type="button" onClick={() => onPick(pantStyle.step)} className={cn("mt-2 w-full rounded-2xl border-2 bg-card px-3 py-2 text-left", !pantStyle.value && "border-dashed")} data-testid="pant-style-summary">
+            <span className="block font-ml text-lg leading-tight font-semibold">പാന്റ് സ്റ്റൈൽ</span>
+            <span className="block font-ml text-sm text-muted-foreground">{pantStyle.value ? pantStyleWords(pantStyle.value)!.map((l) => l.ml).join(" · ") : "Not recorded · രേഖപ്പെടുത്തിയിട്ടില്ല"}</span>
           </button>
         )}
         <details className="mt-3 rounded-2xl border p-3">

@@ -1,0 +1,1 @@
+ALTER TABLE "measurement_drafts" ADD COLUMN "pant_style" jsonb;

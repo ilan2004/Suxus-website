@@ -606,3 +606,8 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
 .ow-pc-text small { color: var(--muted); font-size: .76rem; line-height: 1.35; }
 .ow-pc-text .tick { position: absolute; right: 8px; top: -14px; width: 26px; height: 26px; display: grid; place-items: center; background: var(--green); color: var(--cream); font-size: .85rem; border-radius: 50%; opacity: 0; }
 .ow-pc[aria-checked="true"] .tick { opacity: 1; }
+.ow-form select { font: 400 1rem var(--f-body); padding: 12px; border: 1px solid var(--rule); background: var(--white); color: var(--ink); }
+.ow-phone { display: flex; gap: 6px; }
+.ow-phone input { flex: 1; min-width: 0; }
+.ow-dial { display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--rule); background: #f1ede3; font-weight: 600; white-space: nowrap; }
+.ow-form .ow-dial-in { flex: 0 0 84px; }

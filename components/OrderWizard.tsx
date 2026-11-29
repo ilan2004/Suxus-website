@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { MeasureDiagram } from "@/components/MeasureDiagram";
 import { ERP_URL, waLink } from "@/lib/site";
+import { COUNTRIES, OTHER, countryOf, e164, postalOk } from "@/lib/countries";
 import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PantStyle, type PocketChoice, DEFAULT_PANT_STYLE, type SleeveType, type Unit } from "@/lib/order";
 
 type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null };
@@ -34,9 +35,15 @@ type Draft = {
   phone: string;
   address: string;
   pincode: string;
+  /** ISO code from lib/countries ("IN", "SA", …; "XX" = other) */
+  country: string;
+  /** dialing code typed for "Other country" */
+  otherDial: string;
+  otherCountry: string;
+  city: string;
   note: string;
 };
-const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", pantStyle: DEFAULT_PANT_STYLE, unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", note: "" };
+const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", pantStyle: DEFAULT_PANT_STYLE, unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", country: "IN", otherDial: "", otherCountry: "", city: "", note: "" };
 const DRAFT_KEY = "suxus_order_draft";
 
 const mk = (g: Garment, k: string) => `${g}.${k}`;
@@ -108,9 +115,24 @@ export function OrderWizard() {
     if (s === "fabric") return (!d.shirt || !!fab(d.shirtFabric)) && (!d.pant || !!fab(d.pantFabric));
     if (s === "style") return true;
     if (s === "measure") return fields.every((f) => !bad(f));
-    if (s === "contact") return d.name.trim().length >= 2 && /^(\+?91)?[6-9]\d{9}$/.test(d.phone.replace(/[\s-]/g, "")) && d.address.trim().length >= 10 && /^[1-9]\d{5}$/.test(d.pincode.trim());
+    if (s === "contact") return !contactProblem();
     return true;
   };
+  // Contact: checked by the chosen country (India keeps the 10-digit number and 6-digit PIN code)
+  const ctry = countryOf(d.country);
+  const phoneE164 = e164(ctry, d.phone, d.otherDial);
+  const contactProblem = (): string | null => {
+    if (d.name.trim().length < 2) return "name";
+    if (d.country === "XX" && d.otherCountry.trim().length < 2) return "country";
+    if (!phoneE164) return "phone";
+    if (d.country !== "IN" && d.city.trim().length < 2) return "city";
+    if (d.address.trim().length < (d.country === "IN" ? 10 : 6)) return "address";
+    if (!postalOk(ctry, d.pincode)) return "postal";
+    return null;
+  };
+  const countryName = d.country === "XX" ? d.otherCountry.trim() : ctry.name;
+  /** The address block as the courier needs it: street / area, city, country (India: as typed). */
+  const fullAddress = d.country === "IN" ? d.address.trim() : [d.address.trim(), d.city.trim(), countryName].filter(Boolean).join(", ");
   const idx = STEPS.findIndex((x) => x.s === step);
   const next = () => {
     if (!okStep(step)) return setTried(true);
@@ -136,7 +158,7 @@ export function OrderWizard() {
       const r = await fetch(`${ERP_URL}/api/public/web-order`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: d.name.trim(), phone: d.phone.replace(/[\s-]/g, ""), address: d.address.trim(), pincode: d.pincode.trim(), note: d.note.trim() || undefined, unit: d.unit, items, website: hp }),
+        body: JSON.stringify({ name: d.name.trim(), phone: phoneE164, country: d.country, countryName, city: d.city.trim() || undefined, address: fullAddress, pincode: d.pincode.trim(), note: d.note.trim() || undefined, unit: d.unit, items, website: hp }),
       });
       const j = await r.json();
       if (!j.ok) {
@@ -422,17 +444,54 @@ export function OrderWizard() {
               <input value={d.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" maxLength={80} data-testid="c-name" />
             </label>
             <label>
-              Phone / WhatsApp <span lang="ml">ഫോൺ</span>
-              <input value={d.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" autoComplete="tel" maxLength={16} placeholder="98xxxxxxxx" data-testid="c-phone" />
+              Country <span lang="ml">രാജ്യം</span>
+              <select value={d.country} onChange={(e) => setD((x) => ({ ...x, country: e.target.value, pincode: "" }))} autoComplete="country" data-testid="c-country">
+                {COUNTRIES.map((c) => (
+                  <option key={c.iso} value={c.iso}>
+                    {c.flag} {c.name} (+{c.dial})
+                  </option>
+                ))}
+                <option value="XX">
+                  {OTHER.flag} {OTHER.name}
+                </option>
+              </select>
             </label>
+            {d.country === "XX" && (
+              <label>
+                Country name <span lang="ml">രാജ്യത്തിന്റെ പേര്</span>
+                <input value={d.otherCountry} onChange={(e) => set("otherCountry", e.target.value)} maxLength={60} data-testid="c-other-country" />
+              </label>
+            )}
+            <label>
+              Phone / WhatsApp <span lang="ml">ഫോൺ</span>
+              <span className="ow-phone">
+                {d.country === "XX" ? (
+                  <input className="ow-dial-in" value={d.otherDial} onChange={(e) => set("otherDial", e.target.value.replace(/[^\d+]/g, ""))} inputMode="tel" placeholder="+code" maxLength={5} aria-label="Country dialing code" data-testid="c-dial" />
+                ) : (
+                  <span className="ow-dial" data-testid="c-dial-fixed">
+                    {ctry.flag} +{ctry.dial}
+                  </span>
+                )}
+                <input value={d.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" autoComplete="tel-national" maxLength={18} placeholder={ctry.phoneHint} data-testid="c-phone" />
+              </span>
+            </label>
+            {d.country !== "IN" && (
+              <label>
+                City <span lang="ml">നഗരം</span>
+                <input value={d.city} onChange={(e) => set("city", e.target.value)} autoComplete="address-level2" maxLength={80} data-testid="c-city" />
+              </label>
+            )}
             <label className="wide">
-              Address — house, street, place, district <span lang="ml">വിലാസം</span>
+              {d.country === "IN" ? "Address — house, street, place, district" : "Address — building / flat, street, area"} <span lang="ml">വിലാസം</span>
               <textarea value={d.address} onChange={(e) => set("address", e.target.value)} rows={3} autoComplete="street-address" maxLength={400} data-testid="c-address" />
             </label>
-            <label>
-              PIN code
-              <input value={d.pincode} onChange={(e) => set("pincode", e.target.value)} inputMode="numeric" autoComplete="postal-code" maxLength={6} data-testid="c-pin" />
-            </label>
+            {ctry.postal && (
+              <label>
+                {ctry.postal.label}
+                {!ctry.postal.required && <span lang="ml"> (optional)</span>}
+                <input value={d.pincode} onChange={(e) => set("pincode", e.target.value)} inputMode={/\[A-Za-z/.test(ctry.postal.re.source) ? "text" : "numeric"} autoComplete="postal-code" maxLength={10} placeholder={ctry.postal.hint} data-testid="c-pin" />
+              </label>
+            )}
             <label className="wide">
               Anything else? (optional) <span lang="ml">മറ്റെന്തെങ്കിലും</span>
               <textarea value={d.note} onChange={(e) => set("note", e.target.value)} rows={2} maxLength={400} />
@@ -442,7 +501,20 @@ export function OrderWizard() {
               <input tabIndex={-1} autoComplete="off" value={hp} onChange={(e) => setHp(e.target.value)} />
             </label>
           </div>
-          {tried && !okStep("contact") && <p className="ow-err">Please fill in your name, a 10-digit phone number, the address and a 6-digit PIN code.</p>}
+          {tried && contactProblem() && (
+            <p className="ow-err" data-testid="c-error">
+              {
+                {
+                  name: "Please enter your name. · പേര് നൽകുക.",
+                  country: "Please type your country. · രാജ്യം നൽകുക.",
+                  phone: `Please check the phone number — ${d.country === "XX" ? "dialing code and number" : `${ctry.name}: ${ctry.phoneHint}`}. · ഫോൺ നമ്പർ പരിശോധിക്കുക.`,
+                  city: "Please enter your city. · നഗരം നൽകുക.",
+                  address: "Please enter the full address. · മുഴുവൻ വിലാസം നൽകുക.",
+                  postal: `${ctry.postal?.label ?? "Postal code"}: ${ctry.postal?.hint ?? ""}. · ${d.country === "IN" ? "6 അക്ക PIN code" : "പോസ്റ്റൽ കോഡ്"} പരിശോധിക്കുക.`,
+                }[contactProblem()!]
+              }
+            </p>
+          )}
         </section>
       )}
 
@@ -501,9 +573,10 @@ export function OrderWizard() {
               </button>
             </h3>
             <p>
-              <b>{d.name}</b> · {d.phone}
+              <b>{d.name}</b> · {phoneE164 ?? d.phone}
               <br />
-              {d.address}, PIN {d.pincode}
+              {fullAddress}
+              {d.pincode.trim() ? `, ${ctry.postal?.label ?? "PIN"} ${d.pincode.trim()}` : ""}
             </p>
           </div>
           <p className="muted small">No payment now. We will call or WhatsApp you to confirm the price (fabric + stitching + courier) before we cut the cloth.</p>

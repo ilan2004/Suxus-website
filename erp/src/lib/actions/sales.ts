@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getDb, schema, type Tx } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { nextDocNo, resetCounterToMax } from "@/lib/numbering";
+import { resetCounterToMax, nextFreeDocNo } from "@/lib/numbering";
 import { postCash, removeCash } from "@/lib/cashbook";
 import { round2 } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
@@ -83,7 +83,7 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
       const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
       if (d.discount > subtotal) throw new Error("Discount is more than the bill amount");
       const net = round2(subtotal - d.discount);
-      const billNo = await nextDocNo(tx, "FS");
+      const billNo = await nextFreeDocNo(tx, "FS", "sales", "bill_no");
       const stitchingHere = d.stitchingHere || !!d.orderId;
 
       const [sale] = await tx

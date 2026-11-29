@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb, schema, type Tx } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { nextDocNo, resetCounterToMax } from "@/lib/numbering";
+import { resetCounterToMax, nextFreeDocNo } from "@/lib/numbering";
 import { postCash, removeCash } from "@/lib/cashbook";
 import { round2 } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
@@ -89,7 +89,7 @@ export async function saveBulkOrder(input: BulkInput): Promise<Result<{ id: numb
         [row] = await tx.update(schema.bulkOrders).set(values).where(eq(schema.bulkOrders.id, id)).returning();
         await tx.delete(schema.bulkOrderItems).where(eq(schema.bulkOrderItems.bulkOrderId, id));
       } else {
-        const orderNo = await nextDocNo(tx, "BO");
+        const orderNo = await nextFreeDocNo(tx, "BO", "bulk_orders", "order_no");
         [row] = await tx.insert(schema.bulkOrders).values({ ...values, orderNo, createdBy: user.name }).returning();
       }
       const inserted = await tx

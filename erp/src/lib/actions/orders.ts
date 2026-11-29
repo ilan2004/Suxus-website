@@ -7,7 +7,7 @@ import { getSetting } from "@/lib/settings";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { nextDocNo, resetCounterToMax } from "@/lib/numbering";
+import { resetCounterToMax, nextFreeDocNo, dbErrorText } from "@/lib/numbering";
 import { postCash, removeCash } from "@/lib/cashbook";
 import { round2, today } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
@@ -104,7 +104,7 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
           await tx.update(schema.sales).set({ orderId: null }).where(eq(schema.sales.id, prev.saleId));
         }
       } else {
-        const orderNo = await nextDocNo(tx, "SO");
+        const orderNo = await nextFreeDocNo(tx, "SO", "orders", "order_no");
         [order] = await tx.insert(schema.orders).values({ ...values, orderNo, createdBy: user.name }).returning();
       }
 
@@ -188,7 +188,8 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
     revalidatePath("/");
     return ok(res);
   } catch (e) {
-    return fail((e as Error).message);
+    console.error("[orders] save failed", e);
+    return fail(dbErrorText(e));
   }
 }
 

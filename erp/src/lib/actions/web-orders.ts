@@ -28,7 +28,7 @@ export async function saveWebOrderToCustomer(id: number): Promise<Result<{ custo
     const place = o.address.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).pop() ?? null;
     [cust] = await db
       .insert(c)
-      .values({ code, name: o.name, phone: o.phone, place, type: "Website", firstVisit: today(), remarks: `Website order #${o.id} · ${o.address} · PIN ${o.pincode}` })
+      .values({ code, name: o.name, phone: o.phone, place, type: "Website", firstVisit: today(), remarks: `Website order #${o.id} · ${o.address}${o.pincode ? ` · ${o.phone.startsWith("+91") ? "PIN" : "Postal code"} ${o.pincode}` : ""}` })
       .returning({ id: c.id });
     await audit(db, user, "create", "customer", cust.id, `${o.name} (website order #${o.id})`);
   }

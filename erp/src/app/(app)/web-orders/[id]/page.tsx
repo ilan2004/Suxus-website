@@ -47,7 +47,11 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
           <div>
             <p className="text-xs text-muted-foreground">Courier address</p>
             <p className="whitespace-pre-line">{o.address}</p>
-            <p>PIN {o.pincode}</p>
+            {o.pincode && (
+              <p>
+                {o.phone.startsWith("+91") ? "PIN" : "Postal code"} {o.pincode}
+              </p>
+            )}
           </div>
           {o.note && (
             <div>

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { toIntlPhone } from "@/lib/phone";
+import { countryOf, postalOk } from "@/lib/countries";
 import { ipHash, todayStartIST, tryonFabrics } from "@/lib/tryon";
 import { OPTIONAL_KEYS, PANT_KEYS, RANGE, SHIRT_KEYS, shirtKeysFor, toInches, type Unit } from "@/lib/web-order";
 
@@ -45,9 +46,13 @@ const Pant = z.object({
 });
 const Order = z.object({
   name: z.string().trim().min(2).max(80),
-  phone: z.string().trim().min(10).max(16),
-  address: z.string().trim().min(10).max(400),
-  pincode: z.string().trim().regex(/^[1-9]\d{5}$/),
+  phone: z.string().trim().min(8).max(18),
+  /** ISO code from lib/countries (missing = India, the form before countries existed) */
+  country: z.string().trim().max(2).optional(),
+  countryName: z.string().trim().max(60).optional(),
+  city: z.string().trim().max(80).optional(),
+  address: z.string().trim().min(6).max(400),
+  pincode: z.string().trim().max(12),
   note: z.string().trim().max(400).optional(),
   unit: z.enum(["in", "cm"]),
   items: z.array(z.discriminatedUnion("garment", [Shirt, Pant])).min(1).max(6),
@@ -65,8 +70,13 @@ export async function POST(req: Request) {
   const parsed = Order.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ ok: false, error: "invalid", detail: parsed.error.issues.slice(0, 3).map((i) => i.path.join(".")) }, 400);
   const o = parsed.data;
+  // India keeps its rules (10-digit mobile, 6-digit PIN); other countries by their own number and postal code
+  const ctry = countryOf(o.country || "IN");
   const phone = toIntlPhone(o.phone);
   if (!phone) return json({ ok: false, error: "phone" }, 400);
+  if (ctry.iso !== "XX" && !(phone.startsWith(`+${ctry.dial}`) && ctry.phone.test(phone.slice(ctry.dial.length + 1)))) return json({ ok: false, error: "phone" }, 400);
+  if (!postalOk(ctry, o.pincode)) return json({ ok: false, error: "postal" }, 400);
+  if (ctry.iso === "IN" && o.address.length < 10) return json({ ok: false, error: "invalid", detail: ["address"] }, 400);
   const unit = o.unit as Unit;
 
   // fabrics: in stock now, shirting for a shirt and suiting for a pant

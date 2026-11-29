@@ -40,7 +40,7 @@ export const SHIRT_KEYS = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "backW
 /** Figures a customer may leave empty. */
 export const OPTIONAL_KEYS: readonly string[] = ["neckRound"];
 export type HemShape = "curved" | "straight";
-export const PANT_KEYS = ["length", "waistW", "seatW", "thighW", "kneeW", "bottomW"] as const;
+export const PANT_KEYS = ["length", "waistW", "seatW", "thighW", "kneeW", "bottomW", "inseam", "frontRise", "backRise", "seatBackW"] as const;
 export type ShirtKey = (typeof SHIRT_KEYS)[number];
 export type PantKey = (typeof PANT_KEYS)[number];
 
@@ -71,6 +71,10 @@ export const RANGE: Record<ShirtKey | PantKey, [number, number]> = {
   thighW: [8, 18],
   kneeW: [6, 14],
   bottomW: [5, 12],
+  inseam: [20, 40],
+  frontRise: [7, 16],
+  backRise: [10, 22],
+  seatBackW: [15, 32],
 };
 
 export type ShirtItem = { garment: "Shirt"; fabricCode: string; qty: number; sleeve: SleeveType; pocket: PocketChoice; hem?: HemShape; m: Partial<Record<ShirtKey, number>> };
@@ -119,7 +123,15 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
     garmentType: "Pant / Trouser",
     values: { Length: inch(m.length), Waist: x2(m.waistW), Seat: x2(m.seatW), Thigh: x2(m.thighW), Knee: x2(m.kneeW), Bottom: x2(m.bottomW) } as Record<string, number | null>,
     fit: item.model as string | null,
-    remarks: "Website order — measured on the customer's own pant (laid flat, button and zip closed)",
+    remarks: [
+      "Website order — measured on the customer's own pant (laid flat, button and zip closed)",
+      m.inseam != null ? `Inseam ${shown(m.inseam)}` : "",
+      m.frontRise != null ? `Front rise ${shown(m.frontRise)}` : "",
+      m.backRise != null ? `Back rise ${shown(m.backRise)}` : "",
+      m.seatBackW != null ? `Seat / back width (flat) ${shown(m.seatBackW)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
     pocket: null,
   };
 }
@@ -145,4 +157,8 @@ export const FIGURE_LABEL: Record<ShirtKey | PantKey, string> = {
   thighW: "Thigh — width below crotch, flat",
   kneeW: "Knee — width, flat",
   bottomW: "Bottom — hem width, flat",
+  inseam: "Inseam — crotch to hem, inner leg",
+  frontRise: "Front rise — waistband top to crotch seam",
+  backRise: "Back rise — waistband top (back) to crotch seam",
+  seatBackW: "Seat / back width — back, side seam to side seam",
 };

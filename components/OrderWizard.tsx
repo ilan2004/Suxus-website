@@ -52,6 +52,21 @@ const parse = (s: string | undefined) => {
   return s && Number.isFinite(n) && n > 0 ? n : null;
 };
 
+/** ¼-inch steps across the field's range (plus the current value if it falls between). */
+function inchOptions(f: Field, current: string) {
+  const out: string[] = [];
+  for (let v = f.range[0]; v <= f.range[1] + 1e-9; v += 0.25) out.push(String(Math.round(v * 100) / 100));
+  if (current && !out.includes(current)) out.push(current);
+  return out.sort((a, b) => Number(a) - Number(b));
+}
+/** 11.25 → "11¼", 11.5 → "11½", 11.75 → "11¾" */
+function inchLabel(n: number) {
+  const whole = Math.floor(n + 1e-9);
+  const frac = Math.round((n - whole) * 100);
+  const f = frac === 25 ? "¼" : frac === 50 ? "½" : frac === 75 ? "¾" : frac ? `.${frac}` : "";
+  return `${whole}${f}`;
+}
+
 export function OrderWizard() {
   const [d, setD] = useState<Draft>(EMPTY);
   const [step, setStep] = useState<Step>("what");
@@ -67,7 +82,17 @@ export function OrderWizard() {
   useEffect(() => {
     try {
       const s = localStorage.getItem(DRAFT_KEY);
-      if (s) setD({ ...EMPTY, ...JSON.parse(s) });
+      if (s) {
+        const old = { ...EMPTY, ...JSON.parse(s) } as Draft;
+        // measurements are chosen in inches now: an older draft typed in cm (or 11.37) moves to the nearest ¼ inch
+        const m = Object.fromEntries(
+          Object.entries(old.m).map(([k, v]) => {
+            const n = parse(v);
+            return [k, n == null ? "" : String(Math.round(convert(n, old.unit, "in") * 4) / 4)];
+          }),
+        );
+        setD({ ...old, unit: "in", m });
+      }
     } catch {
       /* private window */
     }
@@ -140,11 +165,6 @@ export function OrderWizard() {
   };
   const back = () => idx > 0 && setStep(STEPS[idx - 1].s);
 
-  const switchUnit = (u: Unit) => {
-    if (u === d.unit) return;
-    const m = Object.fromEntries(Object.entries(d.m).map(([k, v]) => [k, parse(v) == null ? v : fmt(convert(parse(v)!, d.unit, u))]));
-    setD((x) => ({ ...x, unit: u, m }));
-  };
 
   const submit = async () => {
     setSending(true);
@@ -364,19 +384,9 @@ export function OrderWizard() {
               {d.pant ? "പാന്റ്" : ""} ബട്ടൺ ഇട്ട് നിരപ്പായ പ്രതലത്തിൽ വിരിച്ച്, ചിത്രത്തിലെ ചുവന്ന അമ്പടയാളം പോലെ അളക്കുക.
             </p>
           </div>
-          <div className="ow-unit" role="radiogroup" aria-label="Unit">
-            <span>Unit</span>
-            {(
-              [
-                ["in", "Inches"],
-                ["cm", "Centimetres"],
-              ] as const
-            ).map(([u, t]) => (
-              <button key={u} type="button" role="radio" aria-checked={d.unit === u} onClick={() => switchUnit(u)} data-testid={`unit-${u}`}>
-                {t}
-              </button>
-            ))}
-          </div>
+          <p className="ow-inch" data-testid="unit-inch">
+            All measurements in <b>inches</b> — choose from the list. <span lang="ml">എല്ലാ അളവും ഇഞ്ചിൽ — ലിസ്റ്റിൽ നിന്ന് തിരഞ്ഞെടുക്കുക.</span>
+          </p>
           {garments.map((g) => (
             <div key={g}>
               <h3 className="ow-ghead">
@@ -405,15 +415,21 @@ export function OrderWizard() {
                           {f.how}
                         </p>
                         <label className="ow-input">
-                          <input
-                            inputMode="decimal"
+                          <select
                             value={raw}
                             onChange={(e) => setD((x) => ({ ...x, m: { ...x.m, [mk(g, f.key)]: e.target.value } }))}
-                            placeholder={d.unit === "in" ? "e.g. 11.5" : "e.g. 29"}
-                            aria-label={`${f.en} in ${d.unit === "in" ? "inches" : "centimetres"}`}
+                            aria-label={`${f.en} in inches`}
                             data-testid={`in-${g}-${f.key}`}
-                          />
-                          <span>{d.unit === "in" ? "inch" : "cm"}</span>
+                            className={raw ? "" : "empty"}
+                          >
+                            <option value="">{f.optional ? "— skip / ഒഴിവാക്കാം —" : "Select · തിരഞ്ഞെടുക്കുക"}</option>
+                            {inchOptions(f, raw).map((o) => (
+                              <option key={o} value={o}>
+                                {inchLabel(Number(o))}″
+                              </option>
+                            ))}
+                          </select>
+                          <span>inch</span>
                         </label>
                         {f.calc && v != null && !err && (
                           <p className="ow-calc" data-testid={`calc-${g}-${f.key}`}>

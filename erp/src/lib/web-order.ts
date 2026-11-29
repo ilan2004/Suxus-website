@@ -38,7 +38,7 @@ export type PantModel = "Regular" | "Loose";
 
 export const SHIRT_KEYS = ["chestQ", "stomachQ", "waistQ", "lenShoulder", "backW", "shoulder", "sleeveFull", "cuffW", "sleeveHalf", "halfEndW", "upperSleeveW", "collar", "neckRound"] as const;
 /** Figures a customer may leave empty. */
-export const OPTIONAL_KEYS: readonly string[] = ["neckRound"];
+export const OPTIONAL_KEYS: readonly string[] = ["neckRound", "inseam", "frontRise", "backRise", "seatBackW"];
 export type HemShape = "curved" | "straight";
 export const PANT_KEYS = ["length", "waistW", "seatW", "thighW", "kneeW", "bottomW", "inseam", "frontRise", "backRise", "seatBackW"] as const;
 export type ShirtKey = (typeof SHIRT_KEYS)[number];

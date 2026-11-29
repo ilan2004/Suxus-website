@@ -5,7 +5,17 @@ export type Unit = "in" | "cm";
 export type Garment = "Shirt" | "Pant";
 export type SleeveType = "full" | "half";
 export type PocketChoice = "none" | "one" | "two";
-export type PantModel = "Regular" | "Loose";
+export type PantModel = "Regular" | "Slim" | "Loose";
+/** Pant style (SUXUS standard: 2 back pockets without button, slant front pocket, extended tab with button + hook, belt loops, no pleat). */
+export type PantStyle = {
+  backPockets: 0 | 1 | 2;
+  backPocketButton: boolean;
+  frontPocket: "slant" | "straight" | "jeans";
+  closure: "tab" | "hookbutton" | "button" | "doublehook" | "doublebutton";
+  beltLoops: boolean;
+  pleats: "none" | "single" | "double";
+};
+export const DEFAULT_PANT_STYLE: PantStyle = { backPockets: 2, backPocketButton: false, frontPocket: "slant", closure: "tab", beltLoops: true, pleats: "none" };
 
 export const CM_PER_INCH = 2.54;
 /** SUXUS chest / waist: the figure × 4 + 2 inches back allowance = the shirt's round. */

@@ -592,3 +592,17 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
 .ow-pictabs button { padding: 9px 6px; border: 0; background: var(--white); color: var(--muted); font: 500 .82rem var(--f-body); cursor: pointer; }
 .ow-pictabs button[aria-selected="true"] { background: var(--green); color: var(--cream); }
 .ow-pictabs [lang="ml"] { font-family: var(--f-ml); }
+/* pant style picture choices */
+.ow-picchoice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 720px) { .ow-picchoice { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ow-picchoice.wide { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ow-picchoice.wide .ow-pc:first-child { grid-column: 1 / -1; }
+.ow-pc { display: grid; padding: 0; border: 2px solid var(--rule); background: var(--white); text-align: left; cursor: pointer; color: var(--green); min-width: 0; }
+.ow-pc[aria-checked="true"] { border-color: var(--green); box-shadow: 0 0 0 2px var(--green) inset; }
+.ow-pc-imgs { display: grid; gap: 2px; }
+.ow-pc-imgs.n2 { grid-template-columns: 1fr 1fr; }
+.ow-pc-imgs img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #e9e4d8; }
+.ow-pc-text { display: grid; gap: 2px; padding: 10px; font-size: .9rem; position: relative; }
+.ow-pc-text [lang="ml"] { font-family: var(--f-ml); color: var(--muted); font-size: .82rem; }
+.ow-pc-text small { color: var(--muted); font-size: .76rem; line-height: 1.35; }
+.ow-pc-text .tick { position: absolute; right: 8px; top: -14px; width: 26px; height: 26px; display: grid; place-items: center; background: var(--green); color: var(--cream); font-size: .85rem; border-radius: 50%; opacity: 0; }
+.ow-pc[aria-checked="true"] .tick { opacity: 1; }

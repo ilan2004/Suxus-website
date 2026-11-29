@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { MeasureDiagram } from "@/components/MeasureDiagram";
 import { ERP_URL, waLink } from "@/lib/site";
-import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PocketChoice, type SleeveType, type Unit } from "@/lib/order";
+import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PantStyle, type PocketChoice, DEFAULT_PANT_STYLE, type SleeveType, type Unit } from "@/lib/order";
 
 type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null };
 type Step = "what" | "fabric" | "style" | "measure" | "contact" | "review" | "done";
@@ -27,6 +27,7 @@ type Draft = {
   pocket: PocketChoice;
   hem: HemShape;
   model: PantModel;
+  pantStyle: PantStyle;
   unit: Unit;
   m: Record<string, string>;
   name: string;
@@ -35,7 +36,7 @@ type Draft = {
   pincode: string;
   note: string;
 };
-const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", note: "" };
+const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", pantStyle: DEFAULT_PANT_STYLE, unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", note: "" };
 const DRAFT_KEY = "suxus_order_draft";
 
 const mk = (g: Garment, k: string) => `${g}.${k}`;
@@ -129,7 +130,7 @@ export function OrderWizard() {
     const nums = (g: Garment) => Object.fromEntries(fieldsFor(g, d.sleeve).flatMap((f) => (parse(d.m[mk(g, f.key)]) == null ? [] : [[f.key, parse(d.m[mk(g, f.key)])]])));
     const items = [
       ...(d.shirt ? [{ garment: "Shirt", fabricCode: d.shirtFabric, qty: d.shirtQty, sleeve: d.sleeve, pocket: d.pocket, hem: d.hem, m: nums("Shirt") }] : []),
-      ...(d.pant ? [{ garment: "Pant", fabricCode: d.pantFabric, qty: d.pantQty, model: d.model, m: nums("Pant") }] : []),
+      ...(d.pant ? [{ garment: "Pant", fabricCode: d.pantFabric, qty: d.pantQty, model: d.model, style: d.pantStyle, m: nums("Pant") }] : []),
     ];
     try {
       const r = await fetch(`${ERP_URL}/api/public/web-order`, {
@@ -320,17 +321,11 @@ export function OrderWizard() {
           )}
           {d.pant && (
             <>
-              <h3 className="mt-s">
-                Pant model <span lang="ml">പാന്റ് മോഡൽ</span>
-              </h3>
-              <Chips
-                value={d.model}
-                onChange={(v) => set("model", v)}
-                items={[
-                  ["Regular", "Regular", "റെഗുലർ"],
-                  ["Loose", "Loose", "ലൂസ്"],
-                ]}
-                testid="model"
+              <PantStyleSection
+                style={d.pantStyle}
+                model={d.model}
+                onStyle={(s) => set("pantStyle", { ...d.pantStyle, ...s })}
+                onModel={(m) => set("model", m)}
               />
             </>
           )}
@@ -463,7 +458,7 @@ export function OrderWizard() {
               <div key={g} className="ow-review">
                 <h3>
                   {(g === "Shirt" ? d.shirtQty : d.pantQty) > 1 ? `${g === "Shirt" ? d.shirtQty : d.pantQty} × ` : ""}
-                  {g === "Shirt" ? `Shirt — ${d.sleeve} sleeve, pocket: ${d.pocket === "two" ? "two with flap & button" : d.pocket === "one" ? "one (left)" : "none"}, bottom: ${d.hem}` : `Pant — ${d.model}`}{" "}
+                  {g === "Shirt" ? `Shirt — ${d.sleeve} sleeve, pocket: ${d.pocket === "two" ? "two with flap & button" : d.pocket === "one" ? "one (left)" : "none"}, bottom: ${d.hem}` : `Pant — ${pantStyleText(d.model, d.pantStyle)}`}{" "}
                   <button type="button" className="ow-link" onClick={() => setStep("style")}>
                     Change
                   </button>
@@ -570,6 +565,140 @@ function GuidePic({ f, num, diagram }: { f: Field; num: number; diagram: Field["
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+const CLOSURES: { v: PantStyle["closure"]; en: string; ml: string; note: string; photos: string[] }[] = [
+  { v: "tab", en: "Extended tab — button + hook", ml: "എക്സ്റ്റൻഡഡ് ടാബ് — ബട്ടൺ + ഹുക്ക്", note: "SUXUS standard: 1 outer button on the tab, inside 1 hook & bar + 1 jigger button, zip fly", photos: ["/guide/pant-close-tab-outside.jpg", "/guide/pant-close-tab-inside.jpg"] },
+  { v: "hookbutton", en: "Hook + button (regular waistband)", ml: "ഹുക്ക് + ബട്ടൺ", note: "Bar + hook + button hole + jigger button", photos: ["/guide/pant-close-hookbutton.jpg"] },
+  { v: "button", en: "Button only", ml: "ബട്ടൺ മാത്രം", note: "Simple & widely used", photos: ["/guide/pant-close-button.jpg"] },
+  { v: "doublehook", en: "Double hook", ml: "രണ്ട് ഹുക്ക്", note: "Extra hold — formal / heavy fabric", photos: ["/guide/pant-close-doublehook.jpg"] },
+  { v: "doublebutton", en: "Double button", ml: "രണ്ട് ബട്ടൺ", note: "Traditional / classic", photos: ["/guide/pant-close-doublebutton.jpg"] },
+];
+
+/** "Regular fit · 2 back pockets · slant pocket · extended tab (button + hook) · belt loops · no pleat" */
+function pantStyleText(model: PantModel, s: PantStyle) {
+  const fit = model === "Loose" ? "Relaxed" : model;
+  return [
+    `${fit} fit`,
+    `${s.backPockets} back pocket${s.backPockets === 1 ? " (right)" : s.backPockets ? "s" : ""}${s.backPockets ? (s.backPocketButton ? " with button" : " without button") : ""}`,
+    `${s.frontPocket} front pocket`,
+    CLOSURES.find((c) => c.v === s.closure)?.en.toLowerCase(),
+    s.beltLoops ? "belt loops" : "no belt loops",
+    s.pleats === "none" ? "no pleat" : `${s.pleats} pleat`,
+  ].join(" · ");
+}
+
+/** Pant style with pictures: back pockets, front pocket, closure, then belt loops, pleats and fit. */
+function PantStyleSection({ style: s, model, onStyle, onModel }: { style: PantStyle; model: PantModel; onStyle: (s: Partial<PantStyle>) => void; onModel: (m: PantModel) => void }) {
+  return (
+    <div className="ow-pstyle" data-testid="pant-style">
+      <h3 className="mt-s">
+        Back pockets <span lang="ml">പിൻ പോക്കറ്റ്</span>
+      </h3>
+      <PicChoice
+        testid="p-back"
+        value={String(s.backPockets)}
+        onChange={(v) => onStyle({ backPockets: Number(v) as 0 | 1 | 2 })}
+        items={[
+          { v: "0", en: "No back pocket", ml: "ഇല്ല", photos: ["/guide/pant-back-0.jpg"] },
+          { v: "1", en: "One (right side)", ml: "ഒന്ന് (വലത്)", photos: ["/guide/pant-back-1.jpg"] },
+          { v: "2", en: "Two (standard)", ml: "രണ്ട്", photos: ["/guide/pant-back-2.jpg"] },
+        ]}
+      />
+      {s.backPockets > 0 && (
+        <Chips
+          value={s.backPocketButton ? "yes" : "no"}
+          onChange={(v) => onStyle({ backPocketButton: v === "yes" })}
+          items={[
+            ["no", "Back pocket without button", "ബട്ടൺ ഇല്ല"],
+            ["yes", "With button", "ബട്ടൺ ഉള്ളത്"],
+          ]}
+          testid="p-backbutton"
+        />
+      )}
+      <h3 className="mt-s">
+        Front pocket <span lang="ml">മുൻ പോക്കറ്റ്</span>
+      </h3>
+      <PicChoice
+        testid="p-front"
+        value={s.frontPocket}
+        onChange={(v) => onStyle({ frontPocket: v as PantStyle["frontPocket"] })}
+        items={[
+          { v: "slant", en: "Slant pocket", ml: "ചരിഞ്ഞ പോക്കറ്റ്", note: "Standard & comfortable", photos: ["/guide/pant-front-slant.jpg"] },
+          { v: "straight", en: "Straight pocket", ml: "നേരെയുള്ള പോക്കറ്റ്", note: "Clean & formal", photos: ["/guide/pant-front-straight.jpg"] },
+          { v: "jeans", en: "Jeans style pocket", ml: "ജീൻസ് മോഡൽ", note: "Casual look", photos: ["/guide/pant-front-jeans.jpg"] },
+        ]}
+      />
+      <h3 className="mt-s">
+        Front closure (waistband) <span lang="ml">മുൻഭാഗം അടയ്ക്കുന്ന രീതി</span>
+      </h3>
+      <PicChoice testid="p-closure" value={s.closure} onChange={(v) => onStyle({ closure: v as PantStyle["closure"] })} items={CLOSURES} wide />
+      <h3 className="mt-s">
+        Belt loops <span lang="ml">ബെൽറ്റ് ലൂപ്പ്</span>
+      </h3>
+      <Chips
+        value={s.beltLoops ? "yes" : "no"}
+        onChange={(v) => onStyle({ beltLoops: v === "yes" })}
+        items={[
+          ["yes", "Yes", "വേണം"],
+          ["no", "No", "വേണ്ട"],
+        ]}
+        testid="p-belt"
+      />
+      <h3 className="mt-s">
+        Pleats <span lang="ml">പ്ലീറ്റ്</span>
+      </h3>
+      <Chips
+        value={s.pleats}
+        onChange={(v) => onStyle({ pleats: v })}
+        items={[
+          ["none", "No pleat", "ഇല്ല"],
+          ["single", "Single pleat", "ഒന്ന്"],
+          ["double", "Double pleat", "രണ്ട്"],
+        ]}
+        testid="p-pleats"
+      />
+      <h3 className="mt-s">
+        Fit <span lang="ml">ഫിറ്റ്</span>
+      </h3>
+      <Chips
+        value={model}
+        onChange={onModel}
+        items={[
+          ["Regular", "Regular", "റെഗുലർ"],
+          ["Slim", "Slim", "സ്ലിം"],
+          ["Loose", "Relaxed (loose)", "ലൂസ്"],
+        ]}
+        testid="model"
+      />
+    </div>
+  );
+}
+
+/** Picture cards to choose one (radio). */
+function PicChoice({ items, value, onChange, testid, wide }: { items: { v: string; en: string; ml: string; note?: string; photos: string[] }[]; value: string; onChange: (v: string) => void; testid: string; wide?: boolean }) {
+  return (
+    <div className={`ow-picchoice${wide ? " wide" : ""}`} role="radiogroup" data-testid={testid}>
+      {items.map((x) => (
+        <button key={x.v} type="button" role="radio" aria-checked={value === x.v} onClick={() => onChange(x.v)} data-value={x.v} className="ow-pc">
+          <span className={`ow-pc-imgs n${x.photos.length}`}>
+            {x.photos.map((p) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={p} src={p} alt="" loading="lazy" />
+            ))}
+          </span>
+          <span className="ow-pc-text">
+            <span className="tick" aria-hidden="true">
+              {value === x.v ? "✓" : ""}
+            </span>
+            <b>{x.en}</b>
+            <span lang="ml">{x.ml}</span>
+            {x.note && <small>{x.note}</small>}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

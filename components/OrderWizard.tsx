@@ -372,9 +372,7 @@ export function OrderWizard() {
                   const err = tried ? bad(f) : v != null && !inRange(f, v, d.unit) ? "range" : null;
                   return (
                     <article key={f.key} className={`ow-card${err ? " err" : ""}`} data-testid={`card-${g}-${f.key}`}>
-                      <div className="ow-pic">
-                        <MeasureDiagram diagram={g === "Shirt" && d.sleeve === "half" ? (f.diagram === "shirtFront" ? "shirtHalf" : f.diagram === "shirtBack" ? "shirtBackHalf" : f.diagram) : f.diagram} field={f.key} num={i + 1} />
-                      </div>
+                      <GuidePic f={f} num={i + 1} diagram={g === "Shirt" && d.sleeve === "half" ? (f.diagram === "shirtFront" ? "shirtHalf" : f.diagram === "shirtBack" ? "shirtBackHalf" : f.diagram) : f.diagram} />
                       <div className="ow-info">
                         <span className="ow-num">{String(i + 1).padStart(2, "0")}</span>
                         <h4>
@@ -550,3 +548,28 @@ function Chips<T extends string>({ value, onChange, items, testid }: { value: T;
   );
 }
 
+
+/** The reference photo of the measurement (when there is one) and our drawing, one tap apart. */
+function GuidePic({ f, num, diagram }: { f: Field; num: number; diagram: Field["diagram"] }) {
+  const [drawing, setDrawing] = useState(!f.photo);
+  return (
+    <div className="ow-pic">
+      {!drawing && f.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={f.photo} alt={`${f.en} — how to measure`} className="ow-photo" loading="lazy" />
+      ) : (
+        <MeasureDiagram diagram={diagram} field={f.key} num={num} />
+      )}
+      {f.photo && (
+        <div className="ow-pictabs" role="tablist">
+          <button type="button" role="tab" aria-selected={!drawing} onClick={() => setDrawing(false)} data-testid={`photo-${f.key}`}>
+            Photo <span lang="ml">ഫോട്ടോ</span>
+          </button>
+          <button type="button" role="tab" aria-selected={drawing} onClick={() => setDrawing(true)}>
+            Drawing <span lang="ml">ചിത്രം</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

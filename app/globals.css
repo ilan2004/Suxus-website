@@ -587,3 +587,8 @@ p:last-child { margin-bottom: 0; }
 /* On the order page the step buttons sit at the bottom: lift the WhatsApp button above them */
 body:has(.ow-nav) .wa-float { bottom: 92px; }
 .ow-nav { z-index: 5; }
+.ow-photo { display: block; width: 100%; height: auto; }
+.ow-pictabs { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); }
+.ow-pictabs button { padding: 9px 6px; border: 0; background: var(--white); color: var(--muted); font: 500 .82rem var(--f-body); cursor: pointer; }
+.ow-pictabs button[aria-selected="true"] { background: var(--green); color: var(--cream); }
+.ow-pictabs [lang="ml"] { font-family: var(--f-ml); }

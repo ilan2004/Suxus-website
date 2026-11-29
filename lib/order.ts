@@ -11,7 +11,7 @@ export const CM_PER_INCH = 2.54;
 /** SUXUS chest / waist: the figure × 4 + 2 inches back allowance = the shirt's round. */
 export const BACK_ALLOWANCE_IN = 2;
 
-export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "shirtBackHalf" | "collar" | "collarRound" | "pant";
+export type Diagram = "shirtFront" | "shirtHalf" | "shirtBack" | "shirtBackHalf" | "collar" | "collarRound" | "pant" | "pantBack";
 export type HemShape = "curved" | "straight";
 
 export type Field = {
@@ -21,6 +21,8 @@ export type Field = {
   sleeve?: SleeveType;
   /** may be left empty */
   optional?: boolean;
+  /** reference photo of this measurement (shown first, with the drawing one tap away) */
+  photo?: string;
   en: string;
   ml: string;
   start: { en: string; ml: string };
@@ -39,6 +41,7 @@ const twice = (v: number) => v * 2;
 export const SHIRT_FIELDS: Field[] = [
   {
     key: "chestQ",
+    photo: "/guide/shirt-chestQ.jpg",
     garment: "Shirt",
     en: "Chest",
     ml: "നെഞ്ച്",
@@ -51,6 +54,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "stomachQ",
+    photo: "/guide/shirt-stomachQ.jpg",
     garment: "Shirt",
     en: "Stomach",
     ml: "വയർ",
@@ -63,6 +67,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "waistQ",
+    photo: "/guide/shirt-waistQ.jpg",
     garment: "Shirt",
     en: "Waist",
     ml: "അര",
@@ -75,6 +80,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "lenShoulder",
+    photo: "/guide/shirt-lenShoulder.jpg",
     garment: "Shirt",
     en: "Length",
     ml: "നീളം",
@@ -86,6 +92,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "shoulder",
+    photo: "/guide/shirt-shoulder.jpg",
     garment: "Shirt",
     en: "Shoulder",
     ml: "തോൾ",
@@ -97,6 +104,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "backW",
+    photo: "/guide/shirt-backW.jpg",
     garment: "Shirt",
     en: "Back width",
     ml: "പിൻഭാഗം വീതി",
@@ -108,6 +116,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "sleeveFull",
+    photo: "/guide/shirt-sleeveFull.jpg",
     garment: "Shirt",
     sleeve: "full",
     en: "Full sleeve length",
@@ -120,6 +129,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "cuffW",
+    photo: "/guide/shirt-cuffW.jpg",
     garment: "Shirt",
     sleeve: "full",
     en: "Cuff width",
@@ -133,6 +143,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "sleeveHalf",
+    photo: "/guide/shirt-sleeveHalf.jpg",
     garment: "Shirt",
     sleeve: "half",
     en: "Half sleeve length",
@@ -145,6 +156,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "halfEndW",
+    photo: "/guide/shirt-halfEndW.jpg",
     garment: "Shirt",
     sleeve: "half",
     en: "Half sleeve end width",
@@ -157,6 +169,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "upperSleeveW",
+    photo: "/guide/shirt-upperSleeveW.jpg",
     garment: "Shirt",
     en: "Upper sleeve width",
     ml: "കൈയുടെ മുകൾഭാഗം വീതി",
@@ -169,6 +182,7 @@ export const SHIRT_FIELDS: Field[] = [
   },
   {
     key: "collar",
+    photo: "/guide/shirt-collar.jpg",
     garment: "Shirt",
     en: "Collar",
     ml: "കോളർ",
@@ -194,24 +208,14 @@ export const SHIRT_FIELDS: Field[] = [
 
 export const PANT_FIELDS: Field[] = [
   {
-    key: "length",
-    garment: "Pant",
-    en: "Length",
-    ml: "നീളം",
-    start: { en: "Top of the waistband", ml: "അരപ്പട്ടയുടെ മുകൾഭാഗം" },
-    end: { en: "Hem", ml: "താഴത്തെ അറ്റം" },
-    how: "ബട്ടണും സിപ്പും ഇട്ട് പാന്റ് നിരപ്പായി വിരിക്കുക. അരപ്പട്ടയുടെ മുകളിൽ നിന്ന് പുറംവശത്തുകൂടി താഴത്തെ അറ്റം വരെ അളക്കുക.",
-    diagram: "pant",
-    range: [26, 48],
-  },
-  {
     key: "waistW",
     garment: "Pant",
-    en: "Waist",
+    photo: "/guide/pant-waistW.jpg",
+    en: "Waist width (half)",
     ml: "അര",
-    start: { en: "Waistband — left edge", ml: "അരപ്പട്ട — ഇടത് അറ്റം" },
-    end: { en: "Waistband — right edge", ml: "വലത് അറ്റം" },
-    how: "അരപ്പട്ട ഒരു അറ്റത്തുനിന്ന് മറ്റേ അറ്റം വരെ നേരെ അളക്കുക.",
+    start: { en: "Waistband — one side edge", ml: "അരപ്പട്ട — ഒരു വശം" },
+    end: { en: "Waistband — other side edge", ml: "മറുവശം" },
+    how: "ബട്ടണും സിപ്പും ഇട്ട് പാന്റ് നിരപ്പായി വിരിക്കുക. അരപ്പട്ട ഒരു വശത്തുനിന്ന് മറുവശം വരെ നേരെ അളക്കുക.",
     diagram: "pant",
     calc: { label: "Waist round (× 2)", ml: "ചുറ്റളവ്", of: twice },
     range: [11, 28],
@@ -219,11 +223,12 @@ export const PANT_FIELDS: Field[] = [
   {
     key: "seatW",
     garment: "Pant",
-    en: "Seat",
+    photo: "/guide/pant-seatW.jpg",
+    en: "Hip / seat width (half)",
     ml: "സീറ്റ്",
-    start: { en: "Seat — left side", ml: "സീറ്റ് — ഇടത് വശം" },
-    end: { en: "Seat — right side", ml: "വലത് വശം" },
-    how: "സിപ്പിന്റെ താഴത്തെ അറ്റത്തിന്റെ നിരപ്പിൽ (ഏറ്റവും വീതിയുള്ള ഭാഗം) ഒരു വശത്തുനിന്ന് മറുവശം വരെ അളക്കുക.",
+    start: { en: "Widest part — one side seam", ml: "ഏറ്റവും വീതിയുള്ള ഭാഗം — ഒരു വശം" },
+    end: { en: "Other side seam", ml: "മറുവശം" },
+    how: "മുൻഭാഗം മുകളിലാക്കി, ഇടുപ്പിന്റെ ഏറ്റവും വീതിയുള്ള ഭാഗത്ത് (സിപ്പിന്റെ താഴത്തെ അറ്റത്തിന്റെ നിരപ്പിൽ) ഒരു വശം മുതൽ മറുവശം വരെ അളക്കുക.",
     diagram: "pant",
     calc: { label: "Seat round (× 2)", ml: "ചുറ്റളവ്", of: twice },
     range: [15, 32],
@@ -231,11 +236,12 @@ export const PANT_FIELDS: Field[] = [
   {
     key: "thighW",
     garment: "Pant",
-    en: "Thigh",
+    photo: "/guide/pant-thighW.jpg",
+    en: "Thigh width (half)",
     ml: "തുട",
-    start: { en: "One leg — outer side", ml: "ഒരു കാൽ — പുറംവശം" },
-    end: { en: "Inner side, just below the crotch", ml: "അകംവശം, കവടിക്ക് തൊട്ടുതാഴെ" },
-    how: "ഒരു കാലിന്റെ, കവടിക്ക് (crotch) തൊട്ടുതാഴെ പുറംവശത്തുനിന്ന് അകംവശം വരെ വീതി അളക്കുക.",
+    start: { en: "One leg at crotch level — outer side", ml: "കവടിയുടെ നിരപ്പിൽ — പുറംവശം" },
+    end: { en: "Inner side", ml: "അകംവശം" },
+    how: "ഒരു കാലിന്റെ, കവടിയുടെ (crotch) നിരപ്പിൽ പുറംവശത്തുനിന്ന് അകംവശം വരെ വീതി അളക്കുക.",
     diagram: "pant",
     calc: { label: "Thigh round (× 2)", ml: "ചുറ്റളവ്", of: twice },
     range: [8, 18],
@@ -243,10 +249,11 @@ export const PANT_FIELDS: Field[] = [
   {
     key: "kneeW",
     garment: "Pant",
-    en: "Knee",
+    photo: "/guide/pant-kneeW.jpg",
+    en: "Knee width (half)",
     ml: "മുട്ട്",
-    start: { en: "One leg at the knee — outer", ml: "മുട്ടിന്റെ നിരപ്പിൽ — പുറംവശം" },
-    end: { en: "Inner side", ml: "അകംവശം" },
+    start: { en: "One leg at the knee — one side", ml: "മുട്ടിന്റെ നിരപ്പിൽ — ഒരു വശം" },
+    end: { en: "Other side", ml: "മറുവശം" },
     how: "ഒരു കാലിന്റെ മുട്ടിന്റെ നിരപ്പിൽ ഒരു വശത്തുനിന്ന് മറുവശം വരെ വീതി അളക്കുക.",
     diagram: "pant",
     calc: { label: "Knee round (× 2)", ml: "ചുറ്റളവ്", of: twice },
@@ -255,7 +262,8 @@ export const PANT_FIELDS: Field[] = [
   {
     key: "bottomW",
     garment: "Pant",
-    en: "Bottom",
+    photo: "/guide/pant-bottomW.jpg",
+    en: "Bottom width (half, leg opening)",
     ml: "ബോട്ടം",
     start: { en: "Hem — one side", ml: "താഴത്തെ അറ്റം — ഒരു വശം" },
     end: { en: "Hem — other side", ml: "മറുവശം" },
@@ -263,6 +271,66 @@ export const PANT_FIELDS: Field[] = [
     diagram: "pant",
     calc: { label: "Bottom round (× 2)", ml: "ചുറ്റളവ്", of: twice },
     range: [5, 12],
+  },
+  {
+    key: "length",
+    garment: "Pant",
+    photo: "/guide/pant-length.jpg",
+    en: "Outseam length (full length)",
+    ml: "നീളം",
+    start: { en: "Top of the waistband", ml: "അരപ്പട്ടയുടെ മുകൾഭാഗം" },
+    end: { en: "Bottom hem", ml: "താഴത്തെ അറ്റം" },
+    how: "അരപ്പട്ടയുടെ മുകളിൽ നിന്ന് പുറംവശത്തുകൂടി താഴത്തെ അറ്റം വരെ അളക്കുക.",
+    diagram: "pant",
+    range: [26, 48],
+  },
+  {
+    key: "inseam",
+    garment: "Pant",
+    photo: "/guide/pant-inseam.jpg",
+    en: "Inseam length",
+    ml: "അകം നീളം",
+    start: { en: "Crotch point (inner seam join)", ml: "കവടി (അകത്തെ സ്റ്റിച്ചിംഗ് ചേരുന്ന സ്ഥലം)" },
+    end: { en: "Bottom hem", ml: "താഴത്തെ അറ്റം" },
+    how: "കവടിയിൽ അകത്തെ സ്റ്റിച്ചിംഗുകൾ ചേരുന്ന സ്ഥലത്തുനിന്ന് കാലിന്റെ അകംവശത്തുകൂടി താഴത്തെ അറ്റം വരെ അളക്കുക.",
+    diagram: "pant",
+    range: [20, 40],
+  },
+  {
+    key: "frontRise",
+    garment: "Pant",
+    photo: "/guide/pant-frontRise.jpg",
+    en: "Front rise",
+    ml: "മുൻ റൈസ്",
+    start: { en: "Top of the waistband (front)", ml: "മുൻഭാഗം — അരപ്പട്ടയുടെ മുകൾഭാഗം" },
+    end: { en: "Crotch seam", ml: "കവടിയിലെ സ്റ്റിച്ചിംഗ്" },
+    how: "മുൻഭാഗം മുകളിലാക്കി, അരപ്പട്ടയുടെ മുകളിൽ നിന്ന് സിപ്പിന്റെ വരിയിലൂടെ കവടിയിലെ സ്റ്റിച്ചിംഗ് വരെ നേരെ അളക്കുക.",
+    diagram: "pant",
+    range: [7, 16],
+  },
+  {
+    key: "backRise",
+    garment: "Pant",
+    photo: "/guide/pant-backRise.jpg",
+    en: "Back rise",
+    ml: "പിൻ റൈസ്",
+    start: { en: "Top of the waistband (back)", ml: "പിൻഭാഗം — അരപ്പട്ടയുടെ മുകൾഭാഗം" },
+    end: { en: "Crotch seam", ml: "കവടിയിലെ സ്റ്റിച്ചിംഗ്" },
+    how: "പിൻഭാഗം മുകളിലാക്കി, അരപ്പട്ടയുടെ മുകളിൽ നിന്ന് നടുവിലെ സ്റ്റിച്ചിംഗിലൂടെ കവടി വരെ നേരെ അളക്കുക.",
+    diagram: "pantBack",
+    range: [10, 22],
+  },
+  {
+    key: "seatBackW",
+    garment: "Pant",
+    photo: "/guide/pant-seatBackW.jpg",
+    en: "Seat / back width",
+    ml: "പിൻ സീറ്റ് വീതി",
+    start: { en: "Back, at seat level — one side seam", ml: "പിൻഭാഗം, സീറ്റിന്റെ നിരപ്പിൽ — ഒരു വശം" },
+    end: { en: "Other side seam", ml: "മറുവശം" },
+    how: "പിൻഭാഗം മുകളിലാക്കി, സീറ്റിന്റെ (ഇടുപ്പിന്റെ) നിരപ്പിൽ ഒരു വശത്തെ സ്റ്റിച്ചിംഗ് മുതൽ മറുവശം വരെ അളക്കുക.",
+    diagram: "pantBack",
+    range: [15, 32],
   },
 ];
 

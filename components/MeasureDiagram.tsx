@@ -32,10 +32,26 @@ const ARROWS: Record<string, A> = {
   thighW: { x1: 84, y1: 132, x2: 147, y2: 132 },
   kneeW: { x1: 78, y1: 232, x2: 143, y2: 232 },
   bottomW: { x1: 72, y1: 330, x2: 137, y2: 330 },
+  inseam: { x1: 147, y1: 124, x2: 141, y2: 334 },
+  frontRise: { x1: 158, y1: 20, x2: 158, y2: 108 },
+  backRise: { x1: 150, y1: 20, x2: 150, y2: 110 },
+  seatBackW: { x1: 87, y1: 90, x2: 213, y2: 90 },
 };
 
 function Base({ d }: { d: Diagram }) {
   const line = { fill: CLOTH, stroke: INK, strokeWidth: 2, strokeLinejoin: "round" as const };
+  if (d === "pantBack")
+    return (
+      <g>
+        <path d="M90 18 L210 18 L232 340 L160 340 L150 112 L140 340 L68 340 Z" {...line} />
+        <path d="M90 18 L210 18 L211 36 L89 36 Z" fill="#EFE9DC" stroke={INK} strokeWidth="2" />
+        <path d="M150 36 L150 112" stroke={INK} strokeWidth="1.3" />
+        <path d="M105 58 L135 58 M165 58 L195 58" stroke={INK} strokeWidth="1.6" />
+        <circle cx="120" cy="64" r="2.5" fill={INK} />
+        <circle cx="180" cy="64" r="2.5" fill={INK} />
+        <text x="150" y="336" textAnchor="middle" fontSize="10" fill={INK} opacity=".7">back view · പിൻഭാഗം</text>
+      </g>
+    );
   if (d === "pant")
     return (
       <g>

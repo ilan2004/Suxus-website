@@ -228,7 +228,7 @@ export function MeasurementCard({ m, onEdit }: { m: MeasurementRow; onEdit?: () 
       )}
       {m.pantStyle && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="pant-style-summary">
-          {pantStyleWords(m.pantStyle)!.map((l) => l.en).join(" · ")}
+          {pantStyleWords(m.pantStyle, m.fit)!.map((l) => l.en).join(" · ")}
         </p>
       )}
       {m.remarks && <p className="mt-3 text-xs text-muted-foreground">{m.remarks}</p>}

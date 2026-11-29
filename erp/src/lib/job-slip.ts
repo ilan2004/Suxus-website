@@ -52,6 +52,8 @@ export type JobSlipPage = {
   pocket: Pocket | null;
   /** Pant style from the pant record (null = not recorded → left out) */
   pantStyle: PantStyle | null;
+  /** Fit on the pant record (Regular / Slim / Loose) */
+  pantFit: string | null;
   remarks: string[];
 };
 
@@ -122,6 +124,7 @@ export async function jobSlipPages(orderId: number, itemId?: number | null): Pro
       })(),
       pocket: measures.find((m) => m.garmentType === "Shirt" && m.pocket)?.pocket ?? null,
       pantStyle: measures.find((m) => m.garmentType === "Pant / Trouser" && m.pantStyle)?.pantStyle ?? null,
+      pantFit: measures.find((m) => m.garmentType === "Pant / Trouser")?.fit ?? null,
       remarks: [...measures.map((m) => m.remarks).filter((r): r is string => !!r), ...(order.remarks ? [`Order: ${order.remarks}`] : [])],
     };
   });
@@ -211,7 +214,9 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     text(p.wearer.toUpperCase(), 38, "B", { lineGap: -6 });
     if (p.wearerDetail) text(p.wearerDetail, 15, "M");
     doc.y += 2;
-    text(`${p.item}${p.variant ? ` — ${p.variant}` : variantRequired(p.item) ? " — variant not set" : ""}${p.qty > 1 ? `  ×  ${p.qty}` : ""}`, 22);
+    // no variant on an older order item: the pant's fit from the measurement record says the same thing
+    const fitAsVariant = !p.variant && p.pantFit && /pant|trouser/i.test(p.item) ? `${p.pantFit} fit` : null;
+    text(`${p.item}${p.variant ? ` — ${p.variant}` : fitAsVariant ? ` — ${fitAsVariant}` : variantRequired(p.item) ? " — variant not set" : ""}${p.qty > 1 ? `  ×  ${p.qty}` : ""}`, 22);
     if (p.variant && variantMl(p.variant) !== p.variant) text(`തരം: ${variantMl(p.variant)}`, 16);
     text(`Tailor  ${p.tailor ?? "Not assigned yet"}`, 18);
     doc.y += 4;
@@ -229,16 +234,22 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     const remarksH = p.remarks.reduce((h, r) => h + doc.heightOfString(r, { width: W }) + 2, p.remarks.length ? 22 : 0);
     const pocketLines = pocketWords(p.pocket);
     // heights as drawn below (pocket: heading + a Malayalam and an English line per choice, beside the drawing)
-    const pocketH = pocketLines ? 40 + Math.max(pocketLines.length * 29, p.pocket?.shape && p.pocket.count !== "none" ? 92 : 0) : 0;
+    const pocketH = pocketLines ? 32 + Math.max(pocketLines.length * 28, p.pocket?.shape && p.pocket.count !== "none" ? 92 : 0) : 0;
     // fabric: heading + swatch block (the metres sit beside the name); requirement: the one rule line under it
-    const pantLines = pantStyleWords(p.pantStyle);
-    const pantH = pantLines ? 30 + pantLines.length * 33 : 0;
+    const pantLines = pantStyleWords(p.pantStyle, p.pantFit);
+    // pant style in two columns (closure lines full width): heading + rows of (Malayalam 13 + English 8.5)
+    const pantCells = pantLines ? pantLines.filter((l) => !/^അടയ്ക്കൽ|^എക്സ്റ്റൻഡഡ്/.test(l.ml)) : [];
+    const pantFull = pantLines ? pantLines.filter((l) => /^അടയ്ക്കൽ|^എക്സ്റ്റൻഡഡ്/.test(l.ml)) : [];
+    const pantH = pantLines ? 24 + Math.ceil(pantCells.length / 2) * 27 + pantFull.length * 30 : 0;
     const footerH = 24 + (p.fabric ? 60 : 22 + (p.requirement ? 22 : 0)) + (p.requirement ? 18 : 0) + remarksH + pocketH + pantH;
     const rows = p.measures.reduce((n, m) => n + 1 + (GARMENTS[m.garmentType] ? GARMENTS[m.garmentType] : fieldsFor(m.garmentType, m.values)).filter((f) => m.values[f.key] != null).length, 0);
     // Row height from the space left: large when there is room, never smaller than readable on a phone
-    const rowH = Math.max(34, Math.min(48, (BOTTOM - doc.y - footerH) / Math.max(1, rows)));
+    // Tight page (long style / remarks): rows down to 28 with the English beside the Malayalam, so it stays one page
+    const fitH = (BOTTOM - doc.y - footerH) / Math.max(1, rows);
+    const tight = fitH < 34;
+    const rowH = tight ? Math.max(26, fitH) : Math.min(48, fitH);
     const k = rowH / 48; // 1 = full size
-    const numSize = Math.max(26, Math.round(34 * k));
+    const numSize = tight ? 22 : Math.max(26, Math.round(34 * k));
     const mlSize = Math.max(17, Math.round(21 * k));
 
     if (p.measuresNote) text(p.measuresNote, 14, "M");
@@ -255,7 +266,12 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
         const y = doc.y;
         // Malayalam label, English under it · the derived whole beside the number · the number large on the right
         doc.font("B").fontSize(mlSize).fillColor(black).text(mlOf(f), L, y, { width: W * 0.42 });
-        doc.font("M").fontSize(10.5).fillColor(black).text(enOf(f), L, y + mlSize + 3, { width: W * 0.42 });
+        if (tight) {
+          // English on the same line, after the Malayalam
+          doc.font("B").fontSize(mlSize);
+          const mlW = Math.min(doc.widthOfString(mlOf(f)), W * 0.3);
+          doc.font("M").fontSize(10.5).fillColor(black).text(enOf(f), L + mlW + 8, y + mlSize - 11, { width: W * 0.42 - mlW - 8 });
+        } else doc.font("M").fontSize(10.5).fillColor(black).text(enOf(f), L, y + mlSize + 3, { width: W * 0.42 });
         doc.font("B").fontSize(numSize).fillColor(black).text(String(Math.round(v * 100) / 100), L + W - 120, y - 2, { width: 120, align: "right" });
         if (whole != null) doc.font("B").fontSize(Math.max(14, Math.round(17 * k))).fillColor(black).text(`(${WHOLE_ML[f.part!.whole] ?? f.part!.whole} ${whole})`, L + W * 0.36, y + 6, { width: W - W * 0.36 - 128, align: "right" });
         doc.y = y + rowH;
@@ -306,11 +322,23 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     if (pantLines) {
       text("Pant style · പാന്റ് സ്റ്റൈൽ", 13, "M");
       let y = doc.y + 2;
-      for (const l of pantLines) {
-        // Malayalam large, the English small under it (closure lines are long)
-        doc.font("B").fontSize(15).fillColor(black).text(l.ml, L, y, { width: W });
-        doc.font("M").fontSize(9.5).text(l.en, L, doc.y, { width: W });
-        y = doc.y + 4;
+      const colW = (W - 16) / 2;
+      // fit, pockets, belt loops / pleats: two per row
+      for (let i = 0; i < pantCells.length; i += 2) {
+        let rowEnd = y;
+        for (const [j, l] of pantCells.slice(i, i + 2).entries()) {
+          const x = L + j * (colW + 16);
+          doc.font("B").fontSize(13).fillColor(black).text(l.ml, x, y, { width: colW });
+          doc.font("M").fontSize(8.5).text(l.en, x, doc.y, { width: colW });
+          rowEnd = Math.max(rowEnd, doc.y);
+        }
+        y = rowEnd + 3;
+      }
+      // the closure, and for the extended tab what goes outside and inside — full width
+      for (const l of pantFull) {
+        doc.font("B").fontSize(13).fillColor(black).text(l.ml, L, y, { width: W });
+        doc.font("M").fontSize(8.5).text(l.en, L, doc.y, { width: W });
+        y = doc.y + 5;
       }
       doc.y = y;
       rule(1.5);

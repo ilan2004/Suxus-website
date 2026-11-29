@@ -127,13 +127,17 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
       Neck: inch(m.collar),
       ...(item.sleeve === "full" ? { "Sleeve full": inch(m.sleeveFull), Cuff: x2(m.cuffW) } : { "Sleeve half": inch(m.sleeveHalf) }),
     };
+    // short, so the job slip stays on one page (no arrow characters: the slip font has none)
+    const extra = [
+      m.stomachQ != null ? `stomach ${r2(m.stomachQ)} (round ${r2(inch(m.stomachQ)! * 4 + 2)} in)` : "",
+      m.backW != null ? `back width ${r2(m.backW)}` : "",
+      item.sleeve === "half" && m.halfEndW != null ? `sleeve end ${r2(m.halfEndW)}` : "",
+      m.neckRound != null ? `neck round ${r2(m.neckRound)}` : "",
+    ].filter(Boolean);
     const notes = [
-      `Website order — measured on the customer's own shirt (laid flat), ${item.sleeve === "full" ? "full" : "half"} sleeve`,
-      m.stomachQ != null ? `Stomach (placket edge → side) ${shown(m.stomachQ)} = shirt round ${r2(inch(m.stomachQ)! * 4 + 2)} in` : "",
-      m.backW != null ? `Back width (mid-back, side seam to side seam, flat) ${shown(m.backW)}` : "",
-      m.neckRound != null ? `Neck round (around the collar) ${shown(m.neckRound)}` : "",
-      item.hem ? `Bottom: ${item.hem === "straight" ? "straight" : "curved (sides cut up)"}` : "",
-      item.sleeve === "half" && m.halfEndW != null ? `Half-sleeve end width (flat) ${shown(m.halfEndW)}` : "",
+      `Website order — measured on own shirt, laid flat, ${item.sleeve === "full" ? "full" : "half"} sleeve`,
+      extra.length ? `${extra.join(", ")} (${unit})` : "",
+      item.hem ? `bottom ${item.hem === "straight" ? "straight" : "curved"}` : "",
     ].filter(Boolean);
     const pocket =
       item.pocket === "none"
@@ -150,11 +154,16 @@ export function erpMeasurement(item: WebOrderItem, unit: Unit) {
     values: { Length: inch(m.length), Waist: x2(m.waistW), Seat: x2(m.seatW), Thigh: x2(m.thighW), Knee: x2(m.kneeW), Bottom: x2(m.bottomW) } as Record<string, number | null>,
     fit: (item.model === "Loose" ? "Loose" : item.model) as string | null,
     remarks: [
-      "Website order — measured on the customer's own pant (laid flat, button and zip closed)",
-      m.inseam != null ? `Inseam ${shown(m.inseam)}` : "",
-      m.frontRise != null ? `Front rise ${shown(m.frontRise)}` : "",
-      m.backRise != null ? `Back rise ${shown(m.backRise)}` : "",
-      m.seatBackW != null ? `Seat / back width (flat) ${shown(m.seatBackW)}` : "",
+      "Website order — measured on own pant, laid flat",
+      [
+        m.inseam != null ? `inseam ${r2(m.inseam)}` : "",
+        m.frontRise != null ? `front rise ${r2(m.frontRise)}` : "",
+        m.backRise != null ? `back rise ${r2(m.backRise)}` : "",
+        m.seatBackW != null ? `back seat ${r2(m.seatBackW)}` : "",
+      ]
+        .filter(Boolean)
+        .join(", ")
+        .replace(/^(.+)$/, `$1 (${unit})`),
     ]
       .filter(Boolean)
       .join(" · "),

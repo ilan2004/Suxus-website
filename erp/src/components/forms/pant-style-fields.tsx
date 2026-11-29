@@ -30,7 +30,19 @@ function Row<T extends string | number | boolean>({ title, ml, items, value, onC
 
 /** Pant style on a pant record: back pockets (+ button), front pocket, closure, belt loops, pleats. Empty = SUXUS standard. */
 export function PantStyleFields({ value, onChange }: { value: PantStyle | null; onChange: (s: PantStyle) => void }) {
-  const s = value ?? DEFAULT_PANT_STYLE;
+  // An older record saved before pant style existed: nothing is guessed — it stays empty until someone records it
+  if (!value)
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="pant-style-empty">
+        <span className="text-muted-foreground">
+          Not recorded for this record <span className="ml">രേഖപ്പെടുത്തിയിട്ടില്ല</span>
+        </span>
+        <button type="button" onClick={() => onChange({ ...DEFAULT_PANT_STYLE })} className="min-h-9 rounded-full border bg-card px-3 hover:bg-accent" data-testid="pant-style-record">
+          Record style (starts from SUXUS standard)
+        </button>
+      </div>
+    );
+  const s = value;
   const set = (p: Partial<PantStyle>) => onChange({ ...s, ...p, ...(p.backPockets === 0 ? { backPocketButton: false } : {}) });
   return (
     <div className="grid gap-3" data-testid="pant-style-fields">

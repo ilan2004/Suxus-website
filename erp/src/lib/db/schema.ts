@@ -984,3 +984,114 @@ export const catalogueSourcePending = pgTable("catalogue_source_pending", {
   developerAction: text("developer_action"),
   createdAt: created(),
 });
+
+/* ───────────────────────── Supplier procurement (migration 0039) ─────────────────────────
+ * SUXUS keeps no stock of catalogue fabric: for each customer need we ASK the supplier, record what the supplier
+ * confirmed (on that day), get the customer's OK on the price, then place a purchase order. Nothing here touches the
+ * shop's fabric stock (fabrics / stock moves) — a received PO is fabric for that customer's order, not stock. */
+
+/** One fabric we ask a supplier for (usually for one customer order). */
+export const procurementRequests = pgTable(
+  "procurement_requests",
+  {
+    id: serial("id").primaryKey(),
+    reqNo: text("req_no").notNull(), // PR-0001
+    /** the catalogue swatch it was chosen from (empty = typed by hand) */
+    catalogueItemId: integer("catalogue_item_id").references(() => catalogueItems.id, { onDelete: "set null" }),
+    fabricCode: text("fabric_code").notNull(),
+    /** collection / catalogue / colour words, as shown to staff */
+    fabricDesc: text("fabric_desc"),
+    supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    supplierName: text("supplier_name").notNull(),
+    metres: money("metres").notNull(),
+    /** whose order it is for */
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    orderId: integer("order_id").references(() => orders.id, { onDelete: "set null" }),
+    webOrderId: integer("web_order_id").references(() => webOrders.id, { onDelete: "set null" }),
+    /** the supplier's latest answer: pending (asked, no answer yet) | available | partial | not_available — or cancelled */
+    status: text("status").notNull().default("pending"),
+    /** what the supplier confirmed, and when / how (a confirmation is for that day — never shown as our stock) */
+    availableMtr: money("available_mtr"),
+    supplierRate: money("supplier_rate"),
+    moqMtr: money("moq_mtr"),
+    leadDays: integer("lead_days"),
+    supplierRef: text("supplier_ref"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    confirmedVia: text("confirmed_via"),
+    /** our price to the customer, and the customer's OK (required before a purchase order) */
+    sellingRate: money("selling_rate"),
+    customerApprovedAt: timestamp("customer_approved_at", { withTimezone: true }),
+    customerApprovedBy: text("customer_approved_by"),
+    customerApprovalNote: text("customer_approval_note"),
+    poId: integer("po_id"),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    cancelledReason: text("cancelled_reason"),
+    note: text("note"),
+    createdBy: text("created_by"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("procurement_requests_no_idx").on(t.reqNo), index("procurement_requests_status_idx").on(t.status), index("procurement_requests_order_idx").on(t.orderId), index("procurement_requests_code_idx").on(t.fabricCode)],
+);
+
+/** Every answer from the supplier (the history behind the request's latest status). */
+export const procurementResponses = pgTable(
+  "procurement_responses",
+  {
+    id: serial("id").primaryKey(),
+    requestId: integer("request_id")
+      .notNull()
+      .references(() => procurementRequests.id, { onDelete: "cascade" }),
+    status: text("status").notNull(),
+    availableMtr: money("available_mtr"),
+    supplierRate: money("supplier_rate"),
+    moqMtr: money("moq_mtr"),
+    leadDays: integer("lead_days"),
+    supplierRef: text("supplier_ref"),
+    via: text("via"),
+    note: text("note"),
+    recordedBy: text("recorded_by"),
+    createdAt: created(),
+  },
+  (t) => [index("procurement_responses_request_idx").on(t.requestId)],
+);
+
+/** A purchase order to a supplier for one or more confirmed, customer-approved requests. */
+export const procurementPos = pgTable(
+  "procurement_pos",
+  {
+    id: serial("id").primaryKey(),
+    poNo: text("po_no").notNull(), // PO-0001
+    supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    supplierName: text("supplier_name").notNull(),
+    /** placed | received | cancelled */
+    status: text("status").notNull().default("placed"),
+    orderDate: date("order_date").notNull(),
+    expectedDate: date("expected_date"),
+    receivedDate: date("received_date"),
+    total: money("total").notNull().default(0),
+    note: text("note"),
+    cancelledReason: text("cancelled_reason"),
+    createdBy: text("created_by"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("procurement_pos_no_idx").on(t.poNo), index("procurement_pos_supplier_idx").on(t.supplierName)],
+);
+
+export const procurementPoLines = pgTable(
+  "procurement_po_lines",
+  {
+    id: serial("id").primaryKey(),
+    poId: integer("po_id")
+      .notNull()
+      .references(() => procurementPos.id, { onDelete: "cascade" }),
+    requestId: integer("request_id").references(() => procurementRequests.id, { onDelete: "set null" }),
+    fabricCode: text("fabric_code").notNull(),
+    description: text("description"),
+    metres: money("metres").notNull(),
+    rate: money("rate").notNull(),
+    amount: money("amount").notNull(),
+  },
+  (t) => [index("procurement_po_lines_po_idx").on(t.poId), index("procurement_po_lines_code_idx").on(t.fabricCode)],
+);

@@ -892,3 +892,95 @@ export const webOrdersColumns = () => ({
 });
 export const webOrdersIndexes = (t: { createdAt: AnyPgColumn }) => [index("web_orders_created_idx").on(t.createdAt)];
 export const webOrders = pgTable("web_orders", webOrdersColumns(), webOrdersIndexes);
+
+/* ───────────────────────── Supplier fabric catalogue (migration 0038) ─────────────────────────
+ * The suppliers' swatch catalogues, imported from the handover data. SUXUS holds NO stock of these: a catalogue item is
+ * only a swatch a customer may ask about; availability and price are confirmed with the supplier for each enquiry.
+ * Nothing here is shown on the website until it is reviewed (approved) AND published — both by the owner. */
+
+/** One supplier PDF (each MINI HUB version is its own catalogue version). */
+export const catalogueVersions = pgTable(
+  "catalogue_versions",
+  {
+    id: serial("id").primaryKey(),
+    /** the supplier, once linked to Suppliers (the PDF's supplier name is kept below either way) */
+    supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    supplierName: text("supplier_name").notNull(),
+    /** file name of the original PDF, as received */
+    sourcePdf: text("source_pdf").notNull(),
+    /** "Original", "MINI HUB v1", "MINI HUB v2" */
+    versionLabel: text("version_label").notNull(),
+    /** media key of the original PDF (catalogue media store) */
+    pdfKey: text("pdf_key"),
+    pageCount: integer("page_count"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("catalogue_versions_pdf_idx").on(t.sourcePdf)],
+);
+
+/** One swatch in a supplier catalogue, with its printed identifier and the review / publication state. */
+export const catalogueItems = pgTable(
+  "catalogue_items",
+  {
+    id: serial("id").primaryKey(),
+    /** SX-00001 … from the handover master register — the stable key (import is idempotent on it) */
+    recordId: text("record_id").notNull(),
+    versionId: integer("version_id")
+      .notNull()
+      .references(() => catalogueVersions.id),
+    sourcePage: integer("source_page").notNull(),
+    collectionName: text("collection_name"),
+    collectionCode: text("collection_code"),
+    /** as printed (a swatch number "1.0" from the spreadsheet is kept as "1"; the raw value is below) */
+    printedIdentifier: text("printed_identifier"),
+    printedIdentifierRaw: text("printed_identifier_raw"),
+    /** confirmed_fabric_code | pending_identifier | swatch_number_only | unlabelled — never upgraded automatically */
+    identifierType: text("identifier_type").notNull(),
+    recordType: text("record_type"),
+    verificationStatus: text("verification_status"),
+    /** the swatch image in use: media keys of the original and the thumbnail, and its fingerprint */
+    imageKey: text("image_key"),
+    thumbKey: text("thumb_key"),
+    imageSha256: text("image_sha256"),
+    imageWidth: integer("image_width"),
+    imageHeight: integer("image_height"),
+    /** "handover" (the crop as received) or "recrop" (cut again from the original PDF page) */
+    imageSource: text("image_source").notNull().default("handover"),
+    /** the crop as received, kept for comparison when a re-crop replaces it */
+    handoverImageKey: text("handover_image_key"),
+    handoverSha256: text("handover_sha256"),
+    /** the original PDF page as an image (for checking the swatch against its source) */
+    pageKey: text("page_key"),
+    /** problems found by the data check (crop_review_poor, same_image_two_codes, duplicate_review …) */
+    reviewFlags: jsonb("review_flags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** pending | approved | rejected — set by a person on the Swatch Review screen */
+    reviewStatus: text("review_status").notNull().default("pending"),
+    reviewNote: text("review_note"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    /** unpublished | published — only an approved swatch can be published, and only by the owner (later phase) */
+    publicationStatus: text("publication_status").notNull().default("unpublished"),
+    orderEnquiryEnabled: boolean("order_enquiry_enabled").notNull().default(false),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex("catalogue_items_record_idx").on(t.recordId),
+    index("catalogue_items_version_idx").on(t.versionId),
+    index("catalogue_items_review_idx").on(t.reviewStatus),
+    // one image may be APPROVED for one swatch only (no duplicate image mapping)
+    uniqueIndex("catalogue_items_approved_image_idx").on(t.imageSha256).where(sql`review_status = 'approved'`),
+  ],
+);
+
+/** Labels printed in a supplier PDF with no matching swatch visible — kept apart, never imported as swatches. */
+export const catalogueSourcePending = pgTable("catalogue_source_pending", {
+  id: serial("id").primaryKey(),
+  sourcePdf: text("source_pdf").notNull(),
+  sourcePage: integer("source_page"),
+  collectionName: text("collection_name"),
+  printedIdentifier: text("printed_identifier"),
+  status: text("status").notNull(),
+  developerAction: text("developer_action"),
+  createdAt: created(),
+});

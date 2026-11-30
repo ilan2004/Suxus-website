@@ -19,7 +19,7 @@ const TYPE: Record<string, { en: string; cls: string }> = {
 const STATUS: Record<string, string> = { pending: "border-border", approved: "border-success ring-2 ring-success/30", rejected: "border-destructive/60 opacity-75" };
 const FLAG: Record<string, string> = {
   recropped: "re-cut from PDF",
-  source_glare: "glare on scan",
+  source_glare: "glare — wait for supplier picture",
   crop_review_poor: "crop may miss fabric",
   crop_review_partial: "crop partly off",
   same_image_two_codes: "same picture as another code",
@@ -123,7 +123,7 @@ export function ReviewGrid({ rows, canReview }: { rows: CatalogueRow[]; canRevie
               </p>
               {canReview && (
                 <div className="grid grid-cols-3 gap-1">
-                  <Button size="sm" variant={r.status === "approved" ? "default" : "outline"} disabled={pending || r.status === "approved"} onClick={() => act([r.id], "approved")} data-testid="approve" title="Approve">
+                  <Button size="sm" variant={r.status === "approved" ? "default" : "outline"} disabled={pending || r.status === "approved" || r.flags.includes("source_glare")} onClick={() => act([r.id], "approved")} data-testid="approve" title={r.flags.includes("source_glare") ? "Glare on the scan — waiting for a better picture from the supplier" : "Approve"}>
                     <Check />
                   </Button>
                   <Button size="sm" variant="outline" disabled={pending || r.status === "pending"} onClick={() => act([r.id], "pending")} title="Back to pending" data-testid="to-pending">

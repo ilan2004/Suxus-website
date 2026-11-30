@@ -1,0 +1,206 @@
+import "server-only";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { getDb, schema } from "./db";
+import { features } from "./db/features";
+import { mediaUrl } from "./catalogue";
+
+/**
+ * Supplier procurement — no stock. A request is one fabric we ask a supplier for; its STAGE comes from the supplier's
+ * latest answer, the customer's OK, the purchase order and receipt. "Available" is only ever what the supplier
+ * confirmed on a date — it is shown with that date, never as our stock.
+ */
+export type Stage = "waiting" | "available" | "partial" | "not_available" | "approved" | "ordered" | "received" | "cancelled";
+export const STAGES: { key: Stage; en: string; ml: string }[] = [
+  { key: "waiting", en: "Waiting for supplier", ml: "സപ്ലയറുടെ മറുപടി കാത്ത്" },
+  { key: "available", en: "Supplier: available", ml: "സപ്ലയറിൽ ഉണ്ട്" },
+  { key: "partial", en: "Supplier: part only", ml: "കുറച്ച് മാത്രം" },
+  { key: "not_available", en: "Supplier: not available", ml: "സപ്ലയറിൽ ഇല്ല" },
+  { key: "approved", en: "Customer approved — order it", ml: "കസ്റ്റമർ ഓക്കെ" },
+  { key: "ordered", en: "Ordered (PO placed)", ml: "ഓർഡർ ചെയ്തു" },
+  { key: "received", en: "Fabric received", ml: "തുണി കിട്ടി" },
+  { key: "cancelled", en: "Cancelled", ml: "റദ്ദാക്കി" },
+];
+export const stageLabel = (s: Stage) => STAGES.find((x) => x.key === s)!;
+
+type StageInput = { status: string; poId: number | null; receivedAt: Date | string | null; customerApprovedAt: Date | string | null };
+export function stageOf(r: StageInput): Stage {
+  if (r.status === "cancelled") return "cancelled";
+  if (r.receivedAt) return "received";
+  if (r.poId) return "ordered";
+  if ((r.status === "available" || r.status === "partial") && r.customerApprovedAt) return "approved";
+  if (r.status === "available") return "available";
+  if (r.status === "partial") return "partial";
+  if (r.status === "not_available") return "not_available";
+  return "waiting";
+}
+/** SQL for a stage (the list filter), the same rules as stageOf. */
+function stageWhere(s: Stage): SQL {
+  const t = schema.procurementRequests;
+  const live = and(ne(t.status, "cancelled"), isNull(t.receivedAt), isNull(t.poId));
+  switch (s) {
+    case "cancelled": return eq(t.status, "cancelled");
+    case "received": return and(ne(t.status, "cancelled"), isNotNull(t.receivedAt))!;
+    case "ordered": return and(ne(t.status, "cancelled"), isNull(t.receivedAt), isNotNull(t.poId))!;
+    case "approved": return and(live, inArray(t.status, ["available", "partial"]), isNotNull(t.customerApprovedAt))!;
+    case "available": return and(live, eq(t.status, "available"), isNull(t.customerApprovedAt))!;
+    case "partial": return and(live, eq(t.status, "partial"), isNull(t.customerApprovedAt))!;
+    case "not_available": return and(live, eq(t.status, "not_available"))!;
+    default: return and(live, eq(t.status, "pending"))!;
+  }
+}
+
+/** Days since the supplier's confirmation (a confirmation goes stale: ask again before ordering). */
+export const daysSince = (d: Date | string | null) => (d ? Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000) : null);
+export const STALE_DAYS = 3;
+
+const reqCols = () => {
+  const t = schema.procurementRequests;
+  return {
+    id: t.id, reqNo: t.reqNo, fabricCode: t.fabricCode, fabricDesc: t.fabricDesc, supplierId: t.supplierId, supplierName: t.supplierName, metres: t.metres,
+    status: t.status, availableMtr: t.availableMtr, supplierRate: t.supplierRate, moqMtr: t.moqMtr, leadDays: t.leadDays, supplierRef: t.supplierRef,
+    confirmedAt: t.confirmedAt, confirmedVia: t.confirmedVia, sellingRate: t.sellingRate, customerApprovedAt: t.customerApprovedAt, customerApprovedBy: t.customerApprovedBy,
+    customerApprovalNote: t.customerApprovalNote, poId: t.poId, receivedAt: t.receivedAt, cancelledReason: t.cancelledReason, note: t.note, createdBy: t.createdBy,
+    createdAt: t.createdAt, catalogueItemId: t.catalogueItemId, orderId: t.orderId, webOrderId: t.webOrderId, customerId: t.customerId,
+    customerName: schema.customers.name, orderNo: schema.orders.orderNo, poNo: schema.procurementPos.poNo, expectedDate: schema.procurementPos.expectedDate,
+  };
+};
+const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+type Raw = { createdAt: Date | string; confirmedAt: Date | string | null; customerApprovedAt: Date | string | null; receivedAt: Date | string | null };
+const tidy = <T extends Raw & StageInput>(r: T) => ({ ...r, createdAt: iso(r.createdAt)!, confirmedAt: iso(r.confirmedAt), customerApprovedAt: iso(r.customerApprovedAt), receivedAt: iso(r.receivedAt), stage: stageOf(r), confirmedDays: daysSince(r.confirmedAt) });
+
+async function selectRequests(where: SQL | undefined, limit = 300) {
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  const rows = await db
+    .select(reqCols())
+    .from(t)
+    .leftJoin(schema.customers, eq(schema.customers.id, t.customerId))
+    .leftJoin(schema.orders, eq(schema.orders.id, t.orderId))
+    .leftJoin(schema.procurementPos, eq(schema.procurementPos.id, t.poId))
+    .where(where)
+    .orderBy(desc(t.id))
+    .limit(limit);
+  return rows.map(tidy);
+}
+export type RequestRow = Awaited<ReturnType<typeof selectRequests>>[number];
+
+/** The list page: one stage (or all open), searched by code / supplier / customer / PR no. */
+export async function requestList(f: { stage?: string; q?: string }) {
+  const t = schema.procurementRequests;
+  const w: SQL[] = [];
+  const st = STAGES.find((s) => s.key === f.stage)?.key;
+  if (st) w.push(stageWhere(st));
+  else if (f.stage !== "all") w.push(and(ne(t.status, "cancelled"), isNull(t.receivedAt))!);
+  if (f.q?.trim()) {
+    const q = `%${f.q.trim()}%`;
+    w.push(or(ilike(t.fabricCode, q), ilike(t.supplierName, q), ilike(t.reqNo, q), ilike(schema.customers.name, q), ilike(schema.orders.orderNo, q))!);
+  }
+  return selectRequests(w.length ? and(...w) : undefined);
+}
+
+export async function stageCounts() {
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  const rows = await db.select({ status: t.status, poId: t.poId, receivedAt: t.receivedAt, customerApprovedAt: t.customerApprovedAt }).from(t);
+  const c: Record<string, number> = {};
+  for (const r of rows) c[stageOf(r)] = (c[stageOf(r)] ?? 0) + 1;
+  return c;
+}
+
+/** One request with its answers, its purchase order, what it is for, and earlier purchases of the same code. */
+export async function requestFull(id: number) {
+  const [r] = await selectRequests(eq(schema.procurementRequests.id, id), 1);
+  if (!r) return null;
+  const db = await getDb();
+  const [responses, item, history, webOrder] = await Promise.all([
+    db.select().from(schema.procurementResponses).where(eq(schema.procurementResponses.requestId, id)).orderBy(desc(schema.procurementResponses.id)),
+    r.catalogueItemId
+      ? db
+          .select({ recordId: schema.catalogueItems.recordId, thumbKey: schema.catalogueItems.thumbKey, imageKey: schema.catalogueItems.imageKey, pageKey: schema.catalogueItems.pageKey, collection: schema.catalogueItems.collectionName, identifierType: schema.catalogueItems.identifierType, reviewStatus: schema.catalogueItems.reviewStatus, sourcePdf: schema.catalogueVersions.sourcePdf, page: schema.catalogueItems.sourcePage })
+          .from(schema.catalogueItems)
+          .innerJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, schema.catalogueItems.versionId))
+          .where(eq(schema.catalogueItems.id, r.catalogueItemId))
+      : Promise.resolve([]),
+    purchaseHistory({ code: r.fabricCode, excludePo: r.poId }),
+    r.webOrderId ? db.select({ id: schema.webOrders.id, name: schema.webOrders.name }).from(schema.webOrders).where(eq(schema.webOrders.id, r.webOrderId)) : Promise.resolve([]),
+  ]);
+  const it = item[0];
+  return {
+    ...r,
+    responses: responses.map((x) => ({ ...x, createdAt: iso(x.createdAt)! })),
+    swatch: it ? { ...it, thumb: mediaUrl(it.thumbKey), image: mediaUrl(it.imageKey), pageImage: mediaUrl(it.pageKey) } : null,
+    history,
+    webOrder: webOrder[0] ?? null,
+  };
+}
+export type RequestFull = NonNullable<Awaited<ReturnType<typeof requestFull>>>;
+
+/** Purchase history: PO lines, newest first — by supplier, by fabric code, or all. */
+export async function purchaseHistory(f: { code?: string; supplier?: string; excludePo?: number | null; limit?: number }) {
+  const db = await getDb();
+  const l = schema.procurementPoLines;
+  const p = schema.procurementPos;
+  const w: SQL[] = [];
+  if (f.code) w.push(eq(l.fabricCode, f.code));
+  if (f.supplier) w.push(ilike(p.supplierName, `%${f.supplier}%`));
+  if (f.excludePo) w.push(ne(p.id, f.excludePo));
+  const rows = await db
+    .select({ poId: p.id, poNo: p.poNo, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, fabricCode: l.fabricCode, description: l.description, metres: l.metres, rate: l.rate, amount: l.amount, requestId: l.requestId })
+    .from(l)
+    .innerJoin(p, eq(p.id, l.poId))
+    .where(w.length ? and(...w) : undefined)
+    .orderBy(desc(p.id), asc(l.id))
+    .limit(f.limit ?? 200);
+  return rows;
+}
+
+/** Purchase orders (newest first) with their line count. */
+export async function poList(f: { supplier?: string; status?: string }) {
+  const db = await getDb();
+  const p = schema.procurementPos;
+  const w: SQL[] = [];
+  if (f.supplier) w.push(ilike(p.supplierName, `%${f.supplier}%`));
+  if (f.status) w.push(eq(p.status, f.status));
+  return db
+    .select({ id: p.id, poNo: p.poNo, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, total: p.total, lines: sql<number>`(select count(*) from procurement_po_lines l where l.po_id = ${p.id})`.mapWith(Number) })
+    .from(p)
+    .where(w.length ? and(...w) : undefined)
+    .orderBy(desc(p.id))
+    .limit(300);
+}
+
+export async function poFull(id: number) {
+  const db = await getDb();
+  const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, id));
+  if (!po) return null;
+  const lines = await db
+    .select({ id: schema.procurementPoLines.id, fabricCode: schema.procurementPoLines.fabricCode, description: schema.procurementPoLines.description, metres: schema.procurementPoLines.metres, rate: schema.procurementPoLines.rate, amount: schema.procurementPoLines.amount, requestId: schema.procurementPoLines.requestId, reqNo: schema.procurementRequests.reqNo, orderId: schema.procurementRequests.orderId, orderNo: schema.orders.orderNo, customerName: schema.customers.name })
+    .from(schema.procurementPoLines)
+    .leftJoin(schema.procurementRequests, eq(schema.procurementRequests.id, schema.procurementPoLines.requestId))
+    .leftJoin(schema.orders, eq(schema.orders.id, schema.procurementRequests.orderId))
+    .leftJoin(schema.customers, eq(schema.customers.id, schema.procurementRequests.customerId))
+    .where(eq(schema.procurementPoLines.poId, id))
+    .orderBy(asc(schema.procurementPoLines.id));
+  return { ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines };
+}
+
+/** Requests for one stitching order / website order (the panels on those pages). Empty before migration 0039. */
+export async function requestsFor(where: { orderId?: number; webOrderId?: number }) {
+  if (!(await features()).procurement) return null;
+  const t = schema.procurementRequests;
+  return selectRequests(where.orderId ? eq(t.orderId, where.orderId) : eq(t.webOrderId, where.webOrderId!), 50);
+}
+
+/** Supplier-wise catalogue: each supplier PDF with its swatch counts and the linked supplier. */
+export async function supplierCatalogues() {
+  const db = await getDb();
+  const v = schema.catalogueVersions;
+  const t = schema.catalogueItems;
+  return db
+    .select({ id: v.id, supplierName: v.supplierName, supplierId: v.supplierId, linkedName: schema.suppliers.name, sourcePdf: v.sourcePdf, label: v.versionLabel, n: sql<number>`count(${t.id})`.mapWith(Number), confirmed: sql<number>`count(${t.id}) filter (where ${t.identifierType} = 'confirmed_fabric_code')`.mapWith(Number) })
+    .from(v)
+    .leftJoin(t, eq(t.versionId, v.id))
+    .leftJoin(schema.suppliers, eq(schema.suppliers.id, v.supplierId))
+    .groupBy(v.id, schema.suppliers.name)
+    .orderBy(asc(v.supplierName), asc(v.sourcePdf));
+}

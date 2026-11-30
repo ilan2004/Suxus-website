@@ -61,6 +61,8 @@ const REQUIRED: [string, string][] = [
   ["web_orders", "order_id"],
   ["web_orders", "country_iso"],
   ["catalogue_items", "review_status"],
+  ["procurement_requests", "req_no"],
+  ["procurement_po_lines", "po_id"],
 ];
 
 async function main() {

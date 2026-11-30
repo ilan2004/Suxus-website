@@ -32,6 +32,9 @@ export const measurementsPocket = pgTable("measurements", { id: integer("id").pr
 export const measurementsPantStyle = pgTable("measurements", { id: integer("id").primaryKey(), pantStyle: jsonb("pant_style").$type<PantStyle | null>() });
 export const draftsPantStyle = pgTable("measurement_drafts", { id: integer("id").primaryKey(), pantStyle: jsonb("pant_style").$type<PantStyle | null>() });
 export const draftsPocket = pgTable("measurement_drafts", { id: integer("id").primaryKey(), pocket: jsonb("pocket").$type<Pocket | null>() });
+/** orders.web_order_id / web_orders.order_id + country — Website order ↔ stitching order link (0037) */
+export const ordersWebLink = pgTable("orders", { id: integer("id").primaryKey(), webOrderId: integer("web_order_id") });
+export const webOrdersLink = pgTable("web_orders", { id: integer("id").primaryKey(), orderId: integer("order_id"), countryIso: text("country_iso"), countryName: text("country_name"), countryDial: text("country_dial") });
 
 /** fabrics.suitable_for / colour_bucket — Shirt + trouser combinations (owner's corrections in Settings) */
 export const fabricsCombo = pgTable("fabrics", { id: integer("id").primaryKey(), suitableFor: text("suitable_for").notNull(), colourBucket: text("colour_bucket") });
@@ -39,6 +42,7 @@ export const fabricsCombo = pgTable("fabrics", { id: integer("id").primaryKey(),
 /** For a select list on the un-aliased table: e.g. { wearerId: col.measurementWearer } */
 export const col = {
   measurementWearer: sql<number | null>`"measurements"."wearer_id"`.mapWith((v) => (v == null ? null : Number(v))),
+  orderWebOrder: sql<number | null>`"orders"."web_order_id"`.mapWith((v) => (v == null ? null : Number(v))),
   orderItemWearer: sql<number | null>`"order_items"."wearer_id"`.mapWith((v) => (v == null ? null : Number(v))),
   orderItemVariant: sql<string | null>`"order_items"."variant"`,
   orderItemListRate: sql<number | null>`"order_items"."list_rate"`.mapWith((v) => (v == null ? null : Number(v))),

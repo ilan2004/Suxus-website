@@ -9,6 +9,8 @@ import { nextDocNo } from "@/lib/numbering";
 import { today } from "@/lib/utils";
 import { erpMeasurement, type Unit, type WebOrderItem } from "@/lib/web-order";
 import { saveMeasurement } from "./measurements";
+import { features } from "@/lib/db/features";
+import { stitchingOrdersFor } from "@/lib/web-orders";
 import { fail, ok, type Result } from "./util";
 
 /**
@@ -55,10 +57,34 @@ export async function saveWebOrderToCustomer(id: number): Promise<Result<{ custo
 export async function setWebOrderStatus(id: number, status: "new" | "confirmed" | "cancelled"): Promise<Result<null>> {
   const user = await requireUser();
   if (!["new", "confirmed", "cancelled"].includes(status)) return fail("Unknown status");
+  // once a stitching order is made from it, the website order stays confirmed (change or cancel the stitching order instead)
+  const made = status !== "confirmed" ? (await stitchingOrdersFor([id])).get(id) : undefined;
+  if (made) return fail(`Stitching order ${made.orderNo} is made from this website order — it stays confirmed`);
   const db = await getDb();
   await db.update(schema.webOrders).set({ status, handledBy: user.name, handledAt: new Date() }).where(eq(schema.webOrders.id, id));
   await audit(db, user, "update", "web-order", id, status);
   revalidatePath("/web-orders");
   revalidatePath(`/web-orders/${id}`);
   return ok(null);
+}
+
+/**
+ * "Create stitching order" on a CONFIRMED website order: makes sure the customer and the measurements are saved (as
+ * "Save to customer & measurements" does), then the order form opens filled from the website order. Nothing is
+ * made automatically — staff check and save the form. One stitching order per website order.
+ */
+export async function startStitchingOrder(id: number): Promise<Result<{ href: string }>> {
+  await requireUser();
+  if (!(await features()).webOrderLink) return fail("Update the database first (migration 0037)");
+  const db = await getDb();
+  const [o] = await db.select({ status: schema.webOrders.status, customerId: schema.webOrders.customerId }).from(schema.webOrders).where(eq(schema.webOrders.id, id));
+  if (!o) return fail("Order not found");
+  if (o.status !== "confirmed") return fail("Confirm the website order first");
+  const made = (await stitchingOrdersFor([id])).get(id);
+  if (made) return fail(`Stitching order ${made.orderNo} is already made from this website order`);
+  if (!o.customerId) {
+    const r = await saveWebOrderToCustomer(id);
+    if (!r.ok) return fail(r.error);
+  }
+  return ok({ href: `/orders/new?web=${id}` });
 }

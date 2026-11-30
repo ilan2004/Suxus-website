@@ -4,6 +4,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
+import { webOrdersLink } from "@/lib/db/ext";
 import { toIntlPhone } from "@/lib/phone";
 import { countryOf, postalOk } from "@/lib/countries";
 import { ipHash, todayStartIST, tryonFabrics } from "@/lib/tryon";
@@ -66,7 +67,8 @@ export function OPTIONS() {
 
 /** An order from suxus.shop/order. Checked here: fabrics in stock, every needed figure given and in range. */
 export async function POST(req: Request) {
-  if (!(await features()).webOrders) return json({ ok: false, error: "unavailable" }, 503);
+  const feat = await features();
+  if (!feat.webOrders) return json({ ok: false, error: "unavailable" }, 503);
   const parsed = Order.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ ok: false, error: "invalid", detail: parsed.error.issues.slice(0, 3).map((i) => i.path.join(".")) }, 400);
   const o = parsed.data;
@@ -113,6 +115,12 @@ export async function POST(req: Request) {
     .insert(schema.webOrders)
     .values({ name: o.name, phone, address: o.address, pincode: o.pincode, note: o.note || null, unit, items, ip })
     .returning({ id: schema.webOrders.id });
+  // the country it came from: ISO code, name and dialling code (an "Other country" keeps the name the customer typed)
+  if (feat.webOrderLink)
+    await db
+      .update(webOrdersLink)
+      .set({ countryIso: ctry.iso, countryName: ctry.iso === "XX" ? o.countryName || ctry.name : ctry.name, countryDial: ctry.dial ? `+${ctry.dial}` : null })
+      .where(eq(webOrdersLink.id, row.id));
   console.log(`[web-order] new #${row.id} items=${items.map((i) => `${i.garment}:${i.fabricCode}x${i.qty}`).join(",")}`);
   return json({ ok: true, id: row.id });
 }

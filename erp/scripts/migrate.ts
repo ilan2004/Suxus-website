@@ -55,6 +55,9 @@ const REQUIRED: [string, string][] = [
   ["web_orders", "items"],
   ["measurements", "pant_style"],
   ["measurement_drafts", "pant_style"],
+  ["orders", "web_order_id"],
+  ["web_orders", "order_id"],
+  ["web_orders", "country_iso"],
 ];
 
 async function main() {

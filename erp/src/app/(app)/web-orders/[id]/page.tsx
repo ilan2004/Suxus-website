@@ -44,6 +44,13 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
               </a>
             )}
           </p>
+          {o.country && (
+            <p data-testid="web-order-country">
+              <span className="text-xs text-muted-foreground">Country </span>
+              {o.country.name} {o.country.dial && <span className="tabular-nums text-muted-foreground">({o.country.dial})</span>}
+              {!o.country.saved && <span className="text-xs text-muted-foreground"> · from the phone number</span>}
+            </p>
+          )}
           <div>
             <p className="text-xs text-muted-foreground">Courier address</p>
             <p className="whitespace-pre-line">{o.address}</p>
@@ -60,7 +67,7 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
             </div>
           )}
           <p className="text-xs text-muted-foreground">Typed in {unit === "cm" ? "centimetres" : "inches"} — ERP values below are in inches.</p>
-          <WebOrderActions id={o.id} status={o.status} customer={o.customer} handled={o.handledBy ? `${o.handledBy}${o.handledAt ? `, ${new Date(o.handledAt).toLocaleDateString("en-IN")}` : ""}` : null} />
+          <WebOrderActions linkReady={(await features()).webOrderLink} stitchingOrder={o.stitchingOrder} id={o.id} status={o.status} customer={o.customer} handled={o.handledBy ? `${o.handledBy}${o.handledAt ? `, ${new Date(o.handledAt).toLocaleDateString("en-IN")}` : ""}` : null} />
         </section>
         <section className="grid content-start gap-3">
           {o.items.map((it, i) => {

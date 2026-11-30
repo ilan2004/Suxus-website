@@ -44,7 +44,10 @@ export function OrderView({
   slipLog,
   fabricPlan,
   pricesOn = false,
+  webOrderId = null,
 }: {
+  /** the website order this stitching order was made from */
+  webOrderId?: number | null;
   /** the stitching price list exists (the "no rate" warning applies) */
   pricesOn?: boolean;
   order: OrderFull;
@@ -252,6 +255,16 @@ export function OrderView({
             <Info label="With" value={order.tailorName ?? <span className="text-muted-foreground">Not assigned</span>} />
             <Info label="Brought by" value={order.broughtByName ? (isPartner ? <Link href={`/staff/${order.broughtById}`} className="hover:underline">{order.broughtByName}</Link> : order.broughtByName) : "—"} />
             <Info label="Delivered on" value={fmtDate(order.deliveredOn) || "—"} />
+            {webOrderId && (
+              <Info
+                label="From website order"
+                value={
+                  <Link href={`/web-orders/${webOrderId}`} className="hover:underline" data-testid="order-web-link">
+                    #{webOrderId}
+                  </Link>
+                }
+              />
+            )}
             {order.remarks && <Info label="Remarks" value={order.remarks} className="sm:col-span-3" />}
           </div>
 

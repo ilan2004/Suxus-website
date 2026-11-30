@@ -223,9 +223,7 @@ export const saleItems = pgTable(
 
 /* ───────────────────────── Stitching / alteration orders ───────────────────────── */
 
-export const orders = pgTable(
-  "orders",
-  {
+export const ordersColumns = () => ({
     id: serial("id").primaryKey(),
     orderNo: text("order_no").notNull().unique(), // SO-0001
     date: date("date").notNull(),
@@ -253,9 +251,9 @@ export const orders = pgTable(
     updatedBy: text("updated_by"),
     createdAt: created(),
     updatedAt: updated(),
-  },
-  (t) => [index("orders_date_idx").on(t.date), index("orders_status_idx").on(t.status)],
-);
+});
+export const ordersIndexes = (t: { date: AnyPgColumn; status: AnyPgColumn }) => [index("orders_date_idx").on(t.date), index("orders_status_idx").on(t.status)];
+export const orders = pgTable("orders", ordersColumns(), ordersIndexes);
 
 export const orderItemsColumns = () => ({
   id: serial("id").primaryKey(),
@@ -871,9 +869,7 @@ export const tryonEnquiries = pgTable(
  * customer's measurements taken on a well-fitting garment of their own (laid flat). Confirmed by phone / WhatsApp,
  * sent by courier. items holds what the customer typed (in their unit) and the same figures as ERP measurement values.
  */
-export const webOrders = pgTable(
-  "web_orders",
-  {
+export const webOrdersColumns = () => ({
     id: serial("id").primaryKey(),
     createdAt: created(),
     name: text("name").notNull(),
@@ -893,6 +889,6 @@ export const webOrders = pgTable(
     handledAt: timestamp("handled_at", { withTimezone: true }),
     /** HMAC of the IP address (a few orders per day per network) */
     ip: text("ip"),
-  },
-  (t) => [index("web_orders_created_idx").on(t.createdAt)],
-);
+});
+export const webOrdersIndexes = (t: { createdAt: AnyPgColumn }) => [index("web_orders_created_idx").on(t.createdAt)];
+export const webOrders = pgTable("web_orders", webOrdersColumns(), webOrdersIndexes);

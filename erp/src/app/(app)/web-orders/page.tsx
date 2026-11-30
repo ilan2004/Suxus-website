@@ -41,6 +41,11 @@ export default async function WebOrdersPage() {
                 {r.pincode ? ` · ${r.phone.startsWith("+91") ? "PIN" : "Postal"} ${r.pincode}` : ""}
                 {!r.phone.startsWith("+91") && ` · ${r.phone.slice(0, 4)}`}
               </span>
+              {r.stitchingOrder && (
+                <span className="rounded-full border px-2.5 py-0.5 font-mono text-xs" data-testid="list-linked-order">
+                  {r.stitchingOrder.orderNo}
+                </span>
+              )}
               <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", STATUS[r.status]?.cls)}>{STATUS[r.status]?.en ?? r.status}</span>
             </Link>
           ))}

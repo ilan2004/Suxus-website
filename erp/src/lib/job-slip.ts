@@ -230,24 +230,52 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     };
 
     // What comes after the measurements (fabric, remarks) — reserved so the page holds everything
-    doc.font("B").fontSize(16);
-    const remarksH = p.remarks.reduce((h, r) => h + doc.heightOfString(r, { width: W }) + 2, p.remarks.length ? 22 : 0);
+    const rows = p.measures.reduce((n, m) => n + 1 + (GARMENTS[m.garmentType] ? GARMENTS[m.garmentType] : fieldsFor(m.garmentType, m.values)).filter((f) => m.values[f.key] != null).length, 0);
+    const remarksHAt = (size: number) => {
+      doc.font("B").fontSize(size);
+      return p.remarks.reduce((h, r) => h + doc.heightOfString(r, { width: W }) + 2, p.remarks.length ? 22 : 0);
+    };
     const pocketLines = pocketWords(p.pocket);
     // heights as drawn below (pocket: heading + a Malayalam and an English line per choice, beside the drawing)
-    const pocketH = pocketLines ? 32 + Math.max(pocketLines.length * 28, p.pocket?.shape && p.pocket.count !== "none" ? 92 : 0) : 0;
-    // fabric: heading + swatch block (the metres sit beside the name); requirement: the one rule line under it
+    const pocketH = pocketLines ? 24 + Math.max(pocketLines.length * 28, p.pocket?.shape && p.pocket.count !== "none" ? 92 : 0) : 0;
     const pantLines = pantStyleWords(p.pantStyle, p.pantFit);
     // pant style in two columns (closure lines full width): heading + rows of (Malayalam 13 + English 8.5)
     const pantCells = pantLines ? pantLines.filter((l) => !/^അടയ്ക്കൽ|^എക്സ്റ്റൻഡഡ്/.test(l.ml)) : [];
     const pantFull = pantLines ? pantLines.filter((l) => /^അടയ്ക്കൽ|^എക്സ്റ്റൻഡഡ്/.test(l.ml)) : [];
-    const pantH = pantLines ? 24 + Math.ceil(pantCells.length / 2) * 27 + pantFull.length * 30 : 0;
-    const footerH = 24 + (p.fabric ? 60 : 22 + (p.requirement ? 22 : 0)) + (p.requirement ? 18 : 0) + remarksH + pocketH + pantH;
-    const rows = p.measures.reduce((n, m) => n + 1 + (GARMENTS[m.garmentType] ? GARMENTS[m.garmentType] : fieldsFor(m.garmentType, m.values)).filter((f) => m.values[f.key] != null).length, 0);
-    // Row height from the space left: large when there is room, never smaller than readable on a phone
-    // Tight page (long style / remarks): rows down to 28 with the English beside the Malayalam, so it stays one page
-    const fitH = (BOTTOM - doc.y - footerH) / Math.max(1, rows);
+    const pantH = pantLines ? 28 + Math.ceil(pantCells.length / 2) * 30 + pantFull.length * 34 : 0;
+    // fabric block as drawn below: heading, then the code (20) and the name line (14, may wrap to two lines) beside the swatch
+    const reqWords = p.requirement ? ("text" in p.requirement ? p.requirement.text.replace("തുണി വേണ്ടത്: ", "വേണ്ടത് ") : p.requirement.missing) : null;
+    doc.font("M").fontSize(14);
+    const fabricLine = p.fabric ? `${p.fabric.name}${reqWords ? `   —   ${reqWords}` : ""}` : "";
+    const fabricH = p.fabric ? 20 + Math.max(38, 26 + doc.heightOfString(fabricLine, { width: W - 44 })) : 22 + (p.requirement ? 22 : 0);
+    doc.font("B").fontSize(15);
+    const fabricCompactH = p.fabric ? 20 + Math.max(20, doc.heightOfString(`${p.fabric.code}  ·  ${fabricLine}`, { width: W - 26 }) + 4) : fabricH;
+    doc.font("M").fontSize(14);
+    const noteH = p.measuresNote ? doc.heightOfString(p.measuresNote, { width: W }) + 4 : 0;
+    // Row height from the space left (the note above the numbers and a little slack for the garment heading lines are
+    // kept free too, so the rows never take the exact remaining space and push the rest onto a second page)
+    const fit = (footer: number) => (BOTTOM - doc.y - footer - noteH - 14) / Math.max(1, rows);
+    // the rule under the numbers (12), the requirement rule line (18), pocket and pant style — as measured on the page
+    const base = 12 + (p.requirement ? 18 : 0) + pocketH + pantH;
+    // Step by step only while the page would not hold everything at the smallest readable rows (26):
+    // 1) the fabric on one compact line, 2) remarks in a smaller type and rows down to 23
+    let fabricCompact = false;
+    let remarksSize = 16;
+    let minRow = 26;
+    let footerH = base + fabricH + remarksHAt(16);
+    if (p.fabric && fit(footerH) < 26) {
+      fabricCompact = true;
+      footerH = base + fabricCompactH + remarksHAt(16);
+    }
+    if (fit(footerH) < 26 && p.remarks.length) {
+      remarksSize = 12.5;
+      minRow = 23;
+      footerH = base + (fabricCompact ? fabricCompactH : fabricH) + remarksHAt(12.5);
+    }
+    const fitH = fit(footerH);
+    // Tight page (long style / remarks): smaller rows with the English beside the Malayalam, so it stays one page
     const tight = fitH < 34;
-    const rowH = tight ? Math.max(26, fitH) : Math.min(48, fitH);
+    const rowH = tight ? Math.max(minRow, fitH) : Math.min(48, fitH);
     const k = rowH / 48; // 1 = full size
     const numSize = tight ? 22 : Math.max(26, Math.round(34 * k));
     const mlSize = Math.max(17, Math.round(21 * k));
@@ -345,7 +373,16 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
     }
     // Required metres next to the fabric name (one fabric), or on its own line
     const reqText = p.requirement ? ("text" in p.requirement ? `${p.requirement.text.replace("തുണി വേണ്ടത്: ", "വേണ്ടത് ")}` : p.requirement.missing) : null;
-    if (p.fabric) {
+    if (p.fabric && fabricCompact) {
+      // full page: swatch, code, name and metres on one line
+      text("Fabric · തുണി", 13, "M");
+      const f = p.fabric;
+      const y = doc.y + 2;
+      if (f.hex) doc.rect(L, y + 1, 16, 16).fillAndStroke(f.hex, black);
+      const x = L + (f.hex ? 24 : 0);
+      doc.font("B").fontSize(15).fillColor(black).text(`${f.code}  ·  ${f.name}${reqText ? `   —   ${reqText}` : ""}`, x, y, { width: W - 26 });
+      doc.y = Math.max(doc.y, y + 20) + 2;
+    } else if (p.fabric) {
       // This garment's fabric: a colour swatch, then code and name large, the metres needed beside them
       text("Fabric · തുണി", 13, "M");
       const f = p.fabric;
@@ -365,7 +402,7 @@ export async function renderJobSlipPdf(pages: JobSlipPage[]): Promise<Buffer> {
       text("Remarks", 13, "M");
       for (const r of p.remarks) {
         ensure(24);
-        text(r, 16);
+        text(r, remarksSize);
       }
     }
   }

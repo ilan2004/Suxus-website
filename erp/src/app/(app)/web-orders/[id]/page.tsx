@@ -8,6 +8,8 @@ import { FIGURE_LABEL, erpMeasurement, pantStyleText, type Unit } from "@/lib/we
 import { GARMENTS, measureText } from "@/lib/measurements";
 import { PageHeader } from "@/components/app/page-header";
 import { WebOrderActions } from "./actions";
+import { requestsFor } from "@/lib/procurement";
+import { LinkedProcurement } from "../../procurement/linked";
 
 export const metadata = { title: "Website order" };
 
@@ -18,6 +20,7 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
   const o = await webOrder(Number((await params).id));
   if (!o) notFound();
   const unit = o.unit as Unit;
+  const procurement = await requestsFor({ webOrderId: o.id });
   const wa = waMeLink(o.phone, `SUXUS Heritage Tailor — നിങ്ങളുടെ വെബ്സൈറ്റ് ഓർഡർ #${o.id} കിട്ടി. Thank you for your order #${o.id}.`);
   return (
     <>
@@ -70,6 +73,7 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
           <WebOrderActions linkReady={(await features()).webOrderLink} stitchingOrder={o.stitchingOrder} id={o.id} status={o.status} customer={o.customer} handled={o.handledBy ? `${o.handledBy}${o.handledAt ? `, ${new Date(o.handledAt).toLocaleDateString("en-IN")}` : ""}` : null} />
         </section>
         <section className="grid content-start gap-3">
+          {procurement && <LinkedProcurement rows={procurement} askHref={`/procurement/new?web=${o.id}`} />}
           {o.items.map((it, i) => {
             const f = o.fabrics[it.fabricCode];
             const m = erpMeasurement(it, unit);

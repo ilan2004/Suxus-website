@@ -10,6 +10,8 @@ import { getSettings } from "@/lib/settings";
 import { OrderView } from "./order-view";
 import { jobSlipFileName, jobSlipPages, jobSlipToken } from "@/lib/job-slip";
 import { orderFabricPlan } from "@/lib/order-fabric";
+import { requestsFor } from "@/lib/procurement";
+import { LinkedProcurement } from "../../procurement/linked";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ print?: string }> }) {
   const session = await requireUser();
@@ -50,7 +52,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const fabricPlan = await orderFabricPlan(order);
   // made from a website order ("Create stitching order") — 0037
   const [web] = (await features()).webOrderLink ? await db.select({ id: col.orderWebOrder }).from(schema.orders).where(eq(schema.orders.id, order.id)) : [];
+  // fabric asked from suppliers for this order (procurement, 0039) — shown under the order
+  const procurement = await requestsFor({ orderId: order.id });
   return (
+    <>
     <OrderView
       fabricPlan={fabricPlan}
       webOrderId={web?.id ?? null}
@@ -68,5 +73,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       isPartner={can(session.role, "delete")}
       lastChange={last ? { from: last.fromStatus, to: last.toStatus, by: last.changedBy, at: new Date(last.changedAt).toISOString() } : null}
     />
+    {procurement && (
+      <div className="mt-4">
+        <LinkedProcurement rows={procurement} askHref={`/procurement/new?order=${order.id}`} />
+      </div>
+    )}
+    </>
   );
 }

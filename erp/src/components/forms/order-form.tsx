@@ -43,7 +43,10 @@ export function OrderForm({
   fabricReq,
   variants,
   prices,
+  webOrder,
 }: {
+  /** "Create stitching order" from this website order: the form is filled from it, and saving links the two */
+  webOrder?: { id: number; customerName: string } | null;
   initial?: OrderInitial;
   customers: CustomerLite[];
   staff: { id: number; name: string; role: string | null }[];
@@ -229,6 +232,7 @@ export function OrderForm({
         items: items.map((i) => ({ id: i.id, fabricId: fabricReq?.enabled ? (i.fabricId ?? null) : null, item: i.item, qty: Number(i.qty), rate: Number(i.rate) || 0, tailorId: i.tailorId, wearerId: customer ? whoOf(i) : null, variant: variants ? i.variant : null })),
         advance: editing ? 0 : adv,
         advanceMode,
+        webOrderId: !editing && webOrder ? webOrder.id : null,
       });
       if (!r.ok) return void toast.error(r.error);
       toast.success(editing ? "Order updated" : `Order ${r.data.orderNo} booked`);
@@ -241,6 +245,16 @@ export function OrderForm({
   return (
     <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[1fr_360px]">
       <div className="grid content-start gap-5">
+        {webOrder && !editing && (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="from-web-order">
+            Filled from{" "}
+            <Link href={`/web-orders/${webOrder.id}`} className="font-semibold underline">
+              website order #{webOrder.id}
+            </Link>{" "}
+            ({webOrder.customerName}) — garments, sleeve / pant model, fabric and stitching charge. Measurements, pocket and pant style are on the
+            customer&apos;s measurement records. Check and save; the two stay linked. <span className="ml">വെബ്സൈറ്റ് ഓർഡറിൽ നിന്ന് — നോക്കി സേവ് ചെയ്യുക.</span>
+          </p>
+        )}
         <section className="grid gap-4 rounded-xl border bg-card p-5 shadow-xs">
           <h2 className="font-display font-semibold">Customer & work <span className="ml">കസ്റ്റമർ / വർക്ക്</span></h2>
           <Field label="Customer" ml="കസ്റ്റമർ" required>

@@ -24,7 +24,7 @@ import { getDb } from "./index";
  *   pantStyle 0035 Pant style on a pant record         measurements.pant_style
  *   pantDraft 0036 Pant style in simple-mode drafts     measurement_drafts.pant_style
  */
-export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean };
+export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean };
 
 const NEEDS: Record<keyof Features, string[]> = {
   stock: ["fabrics.opening_mtr", "fabrics.opening_cost_per_mtr", "fabric_stock_moves.id"],
@@ -45,6 +45,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   webOrders: ["web_orders.items", "web_orders.status"],
   pantStyle: ["measurements.pant_style"],
   pantDraft: ["measurement_drafts.pant_style"],
+  webOrderLink: ["orders.web_order_id", "web_orders.order_id", "web_orders.country_iso", "web_orders.country_name", "web_orders.country_dial"],
 };
 
 const g = globalThis as unknown as { __suxusFeatures?: { at: number; f: Features } };
@@ -53,11 +54,11 @@ export async function features(): Promise<Features> {
   const c = g.__suxusFeatures;
   const all = c && Object.values(c.f).every(Boolean);
   if (c && (all || Date.now() - c.at < 60_000)) return c.f;
-  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false };
+  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false };
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
-      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders')`);
+      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders')`);
     const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { k: string }[];
     const have = new Set(rows.map((r) => r.k));
     f = Object.fromEntries(Object.entries(NEEDS).map(([k, cols]) => [k, cols.every((x) => have.has(x))])) as Features;

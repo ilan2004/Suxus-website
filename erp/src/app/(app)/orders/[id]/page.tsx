@@ -48,9 +48,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     .limit(200);
   // Fabric requirement per garment + totals per fabric (estimate; stock is reduced only by the bill)
   const fabricPlan = await orderFabricPlan(order);
+  // made from a website order ("Create stitching order") — 0037
+  const [web] = (await features()).webOrderLink ? await db.select({ id: col.orderWebOrder }).from(schema.orders).where(eq(schema.orders.id, order.id)) : [];
   return (
     <OrderView
       fabricPlan={fabricPlan}
+      webOrderId={web?.id ?? null}
       pricesOn={(await features()).prices}
       order={order}
       shop={settings.shop}

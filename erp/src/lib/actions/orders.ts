@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getSetting } from "@/lib/settings";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Tx } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { resetCounterToMax, nextFreeDocNo, dbErrorText } from "@/lib/numbering";
@@ -14,7 +14,7 @@ import { intlOrAsTyped } from "@/lib/phone";
 import { fail, money, ok, optDate, optId, optText, reqDate, zodError, type Result } from "./util";
 import { recalcOrder } from "@/lib/order-calc";
 import { wearerFor } from "@/lib/wearer-db";
-import { col, orderItemsExt, orderItemsPrice, orderItemsVariant } from "@/lib/db/ext";
+import { col, orderItemsExt, orderItemsPrice, orderItemsVariant, ordersWebLink, webOrdersLink } from "@/lib/db/ext";
 import { listPriceFor, rateChanged } from "@/lib/stitching-prices";
 import { loadPrices } from "./prices";
 import { variantRequired, variantsFor } from "@/lib/variants";
@@ -41,8 +41,30 @@ const OrderInput = z.object({
     .min(1, "Add at least one item"),
   advance: money,
   advanceMode: z.string().default("Cash"),
+  /** made from this website order ("Create stitching order") — linked once, on a new order only */
+  webOrderId: optId,
 });
 export type OrderInput = z.input<typeof OrderInput>;
+
+class LinkError extends Error {}
+
+/**
+ * Website order → stitching order: both sides keep the other's id. The website order must be confirmed and not yet
+ * have a stitching order; the unique indexes (0037) also stop a second one made at the same moment.
+ */
+async function linkWebOrder(tx: Tx, webOrderId: number, orderId: number, enabled: boolean) {
+  if (!enabled) throw new LinkError("Update the database first (migration 0037)");
+  const [w] = await tx.select({ id: webOrdersLink.id, orderId: webOrdersLink.orderId }).from(webOrdersLink).where(eq(webOrdersLink.id, webOrderId)).for("update");
+  if (!w) throw new LinkError(`Website order #${webOrderId} not found`);
+  const [st] = await tx.select({ status: schema.webOrders.status }).from(schema.webOrders).where(eq(schema.webOrders.id, webOrderId));
+  if (st?.status !== "confirmed") throw new LinkError(`Website order #${webOrderId} is not confirmed`);
+  if (w.orderId) {
+    const [o] = await tx.select({ orderNo: schema.orders.orderNo }).from(schema.orders).where(eq(schema.orders.id, w.orderId));
+    throw new LinkError(`Website order #${webOrderId} already has stitching order ${o?.orderNo ?? w.orderId}`);
+  }
+  await tx.update(ordersWebLink).set({ webOrderId }).where(eq(ordersWebLink.id, orderId));
+  await tx.update(webOrdersLink).set({ orderId }).where(eq(webOrdersLink.id, webOrderId));
+}
 
 export async function saveOrder(input: OrderInput): Promise<Result<{ id: number; orderNo: string }>> {
   const user = await requireUser();
@@ -106,6 +128,7 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
       } else {
         const orderNo = await nextFreeDocNo(tx, "SO", "orders", "order_no");
         [order] = await tx.insert(schema.orders).values({ ...values, orderNo, createdBy: user.name }).returning();
+        if (d.webOrderId) await linkWebOrder(tx, d.webOrderId, order.id, feat.webOrderLink);
       }
 
       // Each item is someone's garment: one of the customer's wearers (empty = Self). Walk-ins without a customer have none.
@@ -186,8 +209,11 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
     });
     revalidatePath("/orders");
     revalidatePath("/");
+    if (d.webOrderId) revalidatePath("/web-orders");
     return ok(res);
   } catch (e) {
+    if (e instanceof LinkError) return fail(e.message);
+    if (/orders_web_order_idx|web_orders_order_idx/.test(String((e as { message?: string })?.message ?? "") + String((e as { cause?: { message?: string } })?.cause?.message ?? ""))) return fail("A stitching order is already made from this website order");
     console.error("[orders] save failed", e);
     return fail(dbErrorText(e));
   }

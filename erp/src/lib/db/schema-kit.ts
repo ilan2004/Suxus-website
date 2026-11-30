@@ -3,8 +3,8 @@
  * columns the app reaches only through ./ext.ts. The app itself never imports this file.
  * Local declarations below take precedence over the `export *` names, so drizzle-kit sees the full tables.
  */
-import { boolean, integer, jsonb, numeric, pgTable, text } from "drizzle-orm/pg-core";
-import { measurementDraftsColumns, measurementDraftsIndexes, bulkOrderItemsColumns, fabricsColumns, fabricsIndexes, measurementsColumns, measurementsIndexes, orderItemsColumns, staffColumns, wearers } from "./schema";
+import { boolean, integer, jsonb, numeric, pgTable, text, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { measurementDraftsColumns, measurementDraftsIndexes, bulkOrderItemsColumns, fabricsColumns, fabricsIndexes, measurementsColumns, measurementsIndexes, orderItemsColumns, ordersColumns, ordersIndexes, staffColumns, wearers, webOrdersColumns, webOrdersIndexes } from "./schema";
 
 export * from "./schema";
 
@@ -74,4 +74,27 @@ export const measurementDrafts = pgTable(
     pantStyle: jsonb("pant_style"),
   },
   measurementDraftsIndexes,
+);
+
+/** Stitching order made from a website order — migration 0037 (one order per website order) */
+export const orders = pgTable(
+  "orders",
+  {
+    ...ordersColumns(),
+    webOrderId: integer("web_order_id").references((): AnyPgColumn => webOrders.id, { onDelete: "set null" }),
+  },
+  (t) => [...ordersIndexes(t), uniqueIndex("orders_web_order_idx").on(t.webOrderId)],
+);
+
+/** Website order: the country it came from, and the stitching order made from it — migration 0037 */
+export const webOrders = pgTable(
+  "web_orders",
+  {
+    ...webOrdersColumns(),
+    countryIso: text("country_iso"),
+    countryName: text("country_name"),
+    countryDial: text("country_dial"),
+    orderId: integer("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
+  },
+  (t) => [...webOrdersIndexes(t), uniqueIndex("web_orders_order_idx").on(t.orderId)],
 );

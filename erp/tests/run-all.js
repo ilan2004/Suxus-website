@@ -86,6 +86,11 @@ let mediaServer = null;
     const fail = failM + failU;
     if (fail) console.log((o.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 220)).join("\n"));
   }
+  if (want("rehearsal") || !only) {
+    const SRC = process.env.TEST_RELEASE_SRC || "";
+    if (!SRC) note("release rehearsal (backup → restore → upgrade → rollback on a production-like copy)", "SKIP", "TEST_RELEASE_SRC not set");
+    else { const r = run("node", [path.join(ROOT, "tests/db/release-rehearsal.js")], { cwd: SCRATCH, env: { PGBASE: PG, SRC }, timeout: 1200000 }); const o = (r.stdout || "") + (r.stderr || ""); const p = (o.match(/^PASS /gm) || []).length, f = (o.match(/^FAIL /gm) || []).length + (r.status !== 0 && !/^FAIL /m.test(o) ? 1 : 0); note("release rehearsal (backup → restore → upgrade → rollback on a production-like copy)", f ? "FAIL" : "PASS", `${p} pass / ${p + f}`); if (f) console.log((o.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 220)).join("\n")); }
+  }
   const needE2E = ["e2e", "p3", "p1", "p2", "stage"].some(want) || !only;
   if (needE2E) {
     if (!TEMPLATE) { for (const s of ["e2e: P3 stages 1-5 + permission matrix", "e2e: P3 workflow regression", "e2e: P1 regression", "e2e: P2 regression"]) note(s, "SKIP", "TEST_TEMPLATE_DB not set"); }
@@ -102,7 +107,7 @@ let mediaServer = null;
             const extra = {};
             if (OLD && dbExists(OLD)) { const O = `t_e2e_old_${process.pid}`; psql("postgres", `drop database if exists "${O}"`); psql("postgres", `create database "${O}" template "${OLD}"`); sOld = await start(O, OLD_PORT); extra.TEST_BASE_URL_OLD = `http://localhost:${OLD_PORT}`; }
             else note("e2e: new code on an OLDER database (stage 1 safety check)", "SKIP", "TEST_OLD_DB not set");
-            for (const [f, l] of [["e2e/stage1-supplier-identity.js", "e2e P3 stage 1 — supplier identity"], ["e2e/stage2-groups-moq.js", "e2e P3 stage 2 — groups + MOQ"], ["e2e/stage3-moq-total.js", "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only"], ["e2e/stage4-approvals-supply-receipts.js", "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency"], ["e2e/stage5-moq-at-risk.js", "e2e P3 stage 5 — MOQ at risk after a supplier cut"], ["e2e/stage5-permissions.js", "e2e P3 stage 5 — permission matrix"]]) suite(f, e2eEnv(D1, extra), l);
+            for (const [f, l] of [["e2e/stage1-supplier-identity.js", "e2e P3 stage 1 — supplier identity"], ["e2e/stage2-groups-moq.js", "e2e P3 stage 2 — groups + MOQ"], ["e2e/stage3-moq-total.js", "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only"], ["e2e/stage4-approvals-supply-receipts.js", "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency"], ["e2e/po-pdf.js", "e2e P3 — the REAL purchase-order PDF (Chromium print → pdftotext): no customer / school / free text / selling rate"], ["e2e/stage5-moq-at-risk.js", "e2e P3 stage 5 — MOQ at risk after a supplier cut"], ["e2e/stage5-permissions.js", "e2e P3 stage 5 — permission matrix"], ["e2e/stage6-release-review-probes.js", "e2e P3 release review — MOQ rule raised / deleted after a PO, approved exception kept"]]) suite(f, e2eEnv(D1, extra), l);
             stop(s); if (sOld) stop(sOld);
             drop(D1);
           }

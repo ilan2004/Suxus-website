@@ -32,7 +32,7 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
               <p className="text-lg font-bold">{shop.name}</p>
               <p className="text-xs text-muted-foreground">{[shop.address1, shop.address2, shop.phone].filter(Boolean).join(" · ")}</p>
             </div>
-            <div className="text-right">
+            <div className="whitespace-nowrap text-right">
               <p className="text-lg font-bold">PURCHASE ORDER</p>
               <p className="font-mono">{po.poNo}</p>
               <p>Date {fmtDate(po.orderDate)}</p>
@@ -46,11 +46,11 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
               {po.lines.map((l, i) => (
                 <tr key={l.id} className="border-b" data-testid="po-row">
                   <td className="py-1">{i + 1}</td><td><b>{l.fabricCode}</b></td><td className="text-xs" data-testid="po-identity">{[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" · ")}</td><td className="text-right">{l.metres}</td>
-                  {prices && <td className="text-right">{rupees(l.rate)}</td>}{prices && <td className="text-right">{rupees(l.amount)}</td>}
+                  {prices && <td className="text-right">{rupees(l.rate, true)}</td>}{prices && <td className="text-right">{rupees(l.amount, true)}</td>}
                 </tr>
               ))}
             </tbody>
-            {prices && <tfoot><tr><td colSpan={5} className="py-1 text-right font-semibold">Total</td><td className="text-right font-semibold">{rupees(po.total)}</td></tr></tfoot>}
+            {prices && <tfoot><tr><td colSpan={5} className="py-1 text-right font-semibold">Total</td><td className="text-right font-semibold">{rupees(po.total, true)}</td></tr></tfoot>}
           </table>
           {instructionText(po.instructionCodes).length > 0 && (
             <div data-testid="po-instructions">

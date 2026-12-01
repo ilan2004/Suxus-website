@@ -863,7 +863,14 @@ export async function voidMoqException(input: { id: number; reason: string }): P
   if (!ex) return fail("Exception not found");
   if (ex.poId) return fail("It is on a purchase order — cancel the purchase order first");
   if (ex.status === "void" || ex.status === "rejected") return fail(`This exception is already ${ex.status}`);
-  await db.update(e).set({ status: "void", ownerNote: reason, ownerDecidedBy: user.name, ownerDecidedAt: new Date(), updatedAt: new Date() }).where(eq(e.id, ex.id));
+  if (ex.status === "approved" && ex.afterPo) {
+    // an approval that let a purchase order be closed is part of the record: it cannot be withdrawn afterwards
+    const closed = await db.select({ id: schema.procurementPos.id }).from(schema.procurementPos).where(and(eq(schema.procurementPos.groupKey, ex.groupKey), eq(schema.procurementPos.supplierId, ex.supplierId), eq(schema.procurementPos.status, "received")));
+    if (closed.length) return fail("A purchase order of this group was closed on the strength of this approval — it can no longer be withdrawn");
+  }
+  // the original decision (who / when / the owner's words) is KEPT; the withdrawal is added to the note
+  const note = `${ex.ownerNote ? `${ex.ownerNote} — ` : ""}withdrawn by ${user.name}: ${reason}`;
+  await db.update(e).set({ status: "void", ownerNote: note, ...(ex.ownerDecidedBy ? {} : { ownerDecidedBy: user.name, ownerDecidedAt: new Date() }), updatedAt: new Date() }).where(eq(e.id, ex.id));
   await refreshSupplyFlags(db, ex.groupKey, ex.supplierId);
   await audit(db, user, "update", "moq-exception", ex.id, `${ex.unitLabel} (${ex.groupKey}): withdrawn — ${reason}`);
   revalidatePath("/procurement");

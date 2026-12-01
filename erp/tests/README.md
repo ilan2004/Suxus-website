@@ -6,6 +6,7 @@ export PGBASE=postgres://postgres:pw@127.0.0.1:5432      # local Postgres (the r
 export TEST_TEMPLATE_DB=<local db with the P2 catalogue data + earlier orders>        # required for the browser suites
 export TEST_UPGRADE_DBS=<older local databases, comma list>                           # upgrade tests (SKIPPED when unset)
 export TEST_MEDIA_DIR=<folder holding swatches/thumb/…>                               # P2 pictures (P2 SKIPPED when unset)
+export TEST_RELEASE_SRC=<local db in the PRODUCTION state, e.g. migrated to main's newest migration>  # release rehearsal (SKIPPED when unset)
 export TEST_OLD_DB=<a local db at an older migration>                                 # old-database safety check (SKIPPED when unset)
 npm test                      # typecheck · unit · migrations (fresh + upgrades) · build · all e2e suites · summary
 npm test -- --only=unit       # one step    (npm run test:unit = unit tests only, no database)
@@ -47,5 +48,8 @@ WITHOUT the newest migration, to prove the new code degrades safely there.
 | `e2e/stage5-permissions.js` | Permission matrix by server-side replay (staff refused, partner / owner allowed) for price approval and purchase orders; page access; the partner as the positive control for rate visibility |
 | `e2e/p1-regression.js` | P1: website order → stitching order, manual orders, measurements, job slips (ported from the release test run) |
 | `e2e/p2-regression.js` | P2: catalogue review, approvals, publishing flags, thumbnails, staff view (needs the media pictures) |
+| `db/release-rehearsal.js` | Release rehearsal on a copy of the production-like database: pg_dump backup restores identically; upgrade 0037 → newest (timed, only additions, every old table byte-identical); rollback scripts (`scripts/rollback/`) restore the exact old schema and data, refuse while data exists; the upgrade can be run again |
+| `e2e/po-pdf.js` | The real supplier purchase-order PDF (Chromium print → `pdftotext`, needs poppler): no customer / school / group names, no free-text note, no selling rate; page image written for inspection |
+| `e2e/stage6-release-review-probes.js` | Release-review edge cases of the MOQ-at-risk workflow: MOQ rule raised / deleted after a PO, approved exceptions keep the owner's record and cannot be withdrawn after the PO closed |
 | `db/migrations.js` | Fresh empty database migrated 0000 → newest (each migration once, triggers / constraints / indexes present, idempotent, no Drizzle schema drift) and upgrades from older databases (data intact, idempotent) |
 | `e2e/p3-workflow-regression.js` | ask → answer → customer OK → PO → receive / cancel, stale confirmation, staff permissions, stock untouched |

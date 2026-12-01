@@ -347,6 +347,7 @@ export async function lotMoqStatus(rows: { supplierId: number | null; groupKey: 
  *   - moq_at_risk     : a purchase order exists and the group's committed total has fallen below its MOQ (not covered by an approved exception)
  * and every other request is unflagged. Always consistent with the data — never set by hand.
  */
+const groupKind = (k: string | null) => (k ?? "").split(":")[0];
 export async function refreshSupplyFlags(db: Dbx, groupKey: string | null, supplierId: number | null): Promise<void> {
   if (!groupKey || supplierId == null) return;
   const t = schema.procurementRequests;
@@ -371,6 +372,10 @@ export async function refreshSupplyFlags(db: Dbx, groupKey: string | null, suppl
         const u = units.find((x) => x.requestIds.includes(r.id));
         if (u && u.status === "short" && u.hasPo && !coveredBy(u, exceptions)) {
           flag = "moq_at_risk"; mtr = u.shortBy; note = `${u.label}: ${u.metres} m committed of the ${u.moq} m MOQ — ${u.shortBy} m short while a purchase order exists.`;
+        }
+        else if (u && u.status === "not_set" && u.hasPo && groupKind(r.groupKey) === "bulk") {
+          // the MOQ rule was deleted / changed after the order was placed: the group is "MOQ Not Set" again — the owner must record the supplier's MOQ (or "no MOQ required") before the order can be closed
+          flag = "moq_at_risk"; mtr = null; note = `${u.label}: MOQ Not Set (the rule was removed after the order was placed) — the owner records the supplier's MOQ, or that the supplier confirmed no MOQ.`;
         }
       }
     }

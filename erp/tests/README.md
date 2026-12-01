@@ -1,5 +1,19 @@
 # SUXUS ERP — repository tests
 
+## `npm test` — the complete suite (local databases only)
+```bash
+export PGBASE=postgres://postgres:pw@127.0.0.1:5432      # local Postgres (the runner refuses anything else)
+export TEST_TEMPLATE_DB=<local db with the P2 catalogue data + earlier orders>        # required for the browser suites
+export TEST_UPGRADE_DBS=<older local databases, comma list>                           # upgrade tests (SKIPPED when unset)
+export TEST_MEDIA_DIR=<folder holding swatches/thumb/…>                               # P2 pictures (P2 SKIPPED when unset)
+export TEST_OLD_DB=<a local db at an older migration>                                 # old-database safety check (SKIPPED when unset)
+npm test                      # typecheck · unit · migrations (fresh + upgrades) · build · all e2e suites · summary
+npm test -- --only=unit       # one step    (npm run test:unit = unit tests only, no database)
+```
+Exit code: `0` everything passed · `1` a failure · `2` nothing failed but steps were SKIPPED (the summary lists every FAIL and every SKIP).
+Every browser suite runs on its OWN fresh copy of `TEST_TEMPLATE_DB`, migrated to the newest migration, against a production build.
+Playwright must be installed globally (it is not a project dependency).
+
 Permanent tests for the ERP. They run against a **local** test copy of the database — never production (the harness refuses any non-local host).
 
 ## Unit tests (no database, no browser)
@@ -29,4 +43,9 @@ WITHOUT the newest migration, to prove the new code degrades safely there.
 | `e2e/stage2-groups-moq.js` | Order groups and MOQ: every school Bulk Order is its own group; different schools — and different Bulk Orders of one school — are never combined (for MOQ or on one PO; refused by the screen, the server AND a database trigger); per-quality / per-shade configurable MOQ; "MOQ Not Set"; individual orders not forced into MOQ; below-MOQ blocked unless supplier agreement + owner approval are both recorded; owner-only approval |
 | `e2e/stage3-moq-total.js` | MOQ on the TOTAL committed quantity: only supplier-confirmed + customer-approved quantities count (lower of the two); splitting a Bulk Order into POs cannot bypass MOQ; cancel / approval-withdrawal guard after a PO exists (blocked unless supplier agreement + owner approval); MOQ Not Set blocks school Bulk Order POs (individual orders never blocked); "No MOQ required" and rule deletion are owner-only — partner and staff refused by the server (replayed requests); staff view-only |
 | `e2e/stage4-approvals-supply-receipts.js` | Customer approval snapshots (exact metres + rate, versions, history, DB trigger refuses silent reuse); supplier availability reductions (approval withdrawn, PO shortfall flagged, amend needs supplier re-confirmation + customer re-approval, never above the latest confirmation); cancellation permissions + mandatory reasons; staff record / owner-partner confirm receipts; supplier PO print has only coded instructions and no customer / school names / free text; sentinel supplier + selling rates absent from staff HTML and RSC payloads; concurrency (parallel cancels vs MOQ, parallel POs, parallel confirm, stale screen) |
+| `e2e/stage5-moq-at-risk.js` | A supplier cut after the PO takes the group below MOQ: PO flagged "Shortfall / MOQ at risk"; only owner / partner can resolve; supplier's updated confirmation + reason + customer re-approval recorded; going ahead below MOQ needs the owner's approval with a reason; final receipt confirmation refused until resolved; audit trail; shortfall block + amend |
+| `e2e/stage5-permissions.js` | Permission matrix by server-side replay (staff refused, partner / owner allowed) for price approval and purchase orders; page access; the partner as the positive control for rate visibility |
+| `e2e/p1-regression.js` | P1: website order → stitching order, manual orders, measurements, job slips (ported from the release test run) |
+| `e2e/p2-regression.js` | P2: catalogue review, approvals, publishing flags, thumbnails, staff view (needs the media pictures) |
+| `db/migrations.js` | Fresh empty database migrated 0000 → newest (each migration once, triggers / constraints / indexes present, idempotent, no Drizzle schema drift) and upgrades from older databases (data intact, idempotent) |
 | `e2e/p3-workflow-regression.js` | ask → answer → customer OK → PO → receive / cancel, stale confirmation, staff permissions, stock untouched |

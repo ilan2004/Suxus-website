@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+/**
+ * `npm test` — the complete SUXUS ERP test suite, on LOCAL databases only (the harness refuses anything else):
+ *   1 typecheck · 2 unit tests · 3 migrations on a fresh database + upgrades from older databases · 4 production build ·
+ *   5 end-to-end suites in a real browser: P3 stages 1-5 + permission matrix (one fresh copy), P3 workflow regression (clean procurement),
+ *     P1 regression and P2 regression (fresh copies of the P2 data) · 6 a summary that lists every FAIL and every SKIP.
+ *
+ * Needs: a local Postgres (PGBASE, default postgres://postgres:pw@127.0.0.1:5432), Playwright (global install), psql, and
+ *   TEST_TEMPLATE_DB   a local database that already holds the P2 catalogue data + earlier orders (migrated to ANY version; the suite migrates its copies)
+ *   TEST_UPGRADE_DBS   comma list of older local databases for the upgrade tests (optional but reported as SKIP when absent)
+ *   TEST_MEDIA_DIR     a directory with the catalogue swatch pictures (…/swatches/thumb/…) for P2 — served on 127.0.0.1:3601 (optional: P2 is SKIPPED without it)
+ *   TEST_OLD_DB        a local database one or more migrations behind (optional: the old-database safety check is SKIPPED without it)
+ * Options:  --only=<step substring>   run only the matching steps      --keep   leave the temporary databases
+ * Exit code: 0 all passed · 1 a failure · 2 nothing failed but something was SKIPPED (incomplete)
+ */
+const { spawnSync, spawn, execSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+
+const ROOT = path.join(__dirname, "..");
+const PG = process.env.PGBASE || "postgres://postgres:pw@127.0.0.1:5432";
+if (!/@(127\.0\.0\.1|localhost)[:/]/.test(PG + "/")) { console.error("REFUSED: PGBASE must be a local Postgres"); process.exit(2); }
+const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
+const keep = process.argv.includes("--keep");
+const TEMPLATE = process.env.TEST_TEMPLATE_DB || "";
+const UPGRADES = process.env.TEST_UPGRADE_DBS || "";
+const MEDIA = process.env.TEST_MEDIA_DIR || "";
+const OLD = process.env.TEST_OLD_DB || "";
+const SCRATCH = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "suxus-test-"));
+const PORT = 3500, OLD_PORT = 3501, MEDIA_PORT = 3601;
+const results = [];
+const note = (step, status, detail = "") => { results.push({ step, status, detail }); console.log(`\n=== ${status}  ${step}${detail ? `  — ${detail}` : ""}`); };
+const want = (s) => !only || s.toLowerCase().includes(only.toLowerCase());
+const psql = (db, sql) => execSync(`psql "${PG}/${db}" -At -v ON_ERROR_STOP=1`, { input: sql, stdio: ["pipe", "pipe", "pipe"] }).toString().trim();
+const dbExists = (db) => psql("postgres", `select count(*) from pg_database where datname='${db}'`) === "1";
+const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: opts.cwd || ROOT, env: { ...process.env, ...(opts.env || {}) }, encoding: "utf8", maxBuffer: 1 << 28, timeout: opts.timeout || 1800000 });
+const tail = (r, n = 25) => ((r.stdout || "") + (r.stderr || "")).split("\n").slice(-n).join("\n");
+
+/** a suite = a node script from tests/e2e; its output is parsed for PASS/FAIL lines */
+function suite(file, env, label) {
+  const r = run("node", [path.join(ROOT, "tests", file)], { cwd: SCRATCH, env, timeout: 2400000 });
+  const out = (r.stdout || "") + (r.stderr || "");
+  const pass = (out.match(/^PASS /gm) || []).length, fail = (out.match(/^FAIL /gm) || []).length;
+  const fails = (out.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 200));
+  const crashed = r.status !== 0 && fail === 0;
+  note(label, fail || crashed ? "FAIL" : "PASS", `${pass} pass / ${pass + fail}${crashed ? " — script crashed: " + tail(r, 6).replace(/\n/g, " | ").slice(0, 300) : ""}`);
+  if (fails.length) console.log(fails.join("\n"));
+  return { pass, fail: fail + (crashed ? 1 : 0) };
+}
+
+const servers = [];
+async function start(db, port) {
+  const child = spawn("npx", ["next", "start", "-p", String(port)], { cwd: ROOT, detached: true, stdio: "ignore", env: { ...process.env, DATABASE_URL: `${PG}/${db}`, ERP_SECRET: "local_test_secret_local_test_secret", CATALOGUE_MEDIA_URL: `http://127.0.0.1:${MEDIA_PORT}` } });
+  servers.push(child);
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const ok = await new Promise((res) => http.get({ host: "127.0.0.1", port, path: "/login" }, (rs) => { rs.resume(); res(rs.statusCode === 200); }).on("error", () => res(false)));
+    if (ok) return child;
+  }
+  throw new Error(`the app did not start on :${port}`);
+}
+function stop(child) { try { process.kill(-child.pid, "SIGKILL"); } catch {} const i = servers.indexOf(child); if (i >= 0) servers.splice(i, 1); }
+const freshCopy = (tmpl, db) => { psql("postgres", `drop database if exists "${db}"`); psql("postgres", `create database "${db}" template "${tmpl}"`); const r = run("npx", ["tsx", "scripts/migrate.ts"], { env: { DATABASE_URL: `${PG}/${db}` } }); if (r.status !== 0) throw new Error("migrating the copy failed: " + tail(r, 8)); };
+const drop = (db) => { if (!keep) { try { psql("postgres", `drop database if exists "${db}"`); } catch {} } };
+const e2eEnv = (db, extra = {}) => ({ TEST_DATABASE_URL: `${PG}/${db}`, TEST_BASE_URL: `http://localhost:${PORT}`, ...extra });
+let mediaServer = null;
+
+(async () => {
+  const t0 = Date.now();
+  if (want("typecheck")) { const r = run("npx", ["tsc", "--noEmit"]); note("typecheck (tsc --noEmit)", r.status === 0 ? "PASS" : "FAIL", r.status === 0 ? "" : tail(r, 8).replace(/\n/g, " | ").slice(0, 300)); }
+  if (want("unit")) {
+    const r = run("npx", ["tsx", "--test", ...fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/unit/${f}`)]);
+    const o = (r.stdout || "") + (r.stderr || ""), p = (o.match(/^# pass (\d+)/m) || [])[1], f = (o.match(/^# fail (\d+)/m) || [])[1];
+    note("unit tests", r.status === 0 ? "PASS" : "FAIL", `${p} pass / ${Number(p) + Number(f)}`);
+  }
+  if (want("migrations")) {
+    const r = run("node", [path.join(ROOT, "tests/db/migrations.js")], { cwd: SCRATCH, env: { PGBASE: PG, TEST_UPGRADE_DBS: UPGRADES }, timeout: 3000000 });
+    const o = (r.stdout || "") + (r.stderr || "");
+    const crashed = r.status !== 0 && !/^FAIL /m.test(o);
+    if (crashed) console.log("    the migration test script crashed: " + tail(r, 6));
+    const cnt = (re) => (o.match(re) || []).length;
+    const failM = cnt(/^FAIL M-/gm) + (crashed ? 1 : 0), failU = cnt(/^FAIL U-/gm);
+    note("migrations: fresh database 0000 → newest, idempotency, schema drift", failM ? "FAIL" : "PASS", `${cnt(/^PASS M-/gm)} checks passed`);
+    if (UPGRADES) note(`migrations: upgrades from ${UPGRADES.split(",").length} older databases`, failU || crashed ? "FAIL" : "PASS", `${cnt(/^PASS U-/gm)} checks passed`); else note("migrations: upgrades from older databases", "SKIP", "TEST_UPGRADE_DBS not set");
+    const fail = failM + failU;
+    if (fail) console.log((o.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 220)).join("\n"));
+  }
+  const needE2E = ["e2e", "p3", "p1", "p2", "stage"].some(want) || !only;
+  if (needE2E) {
+    if (!TEMPLATE) { for (const s of ["e2e: P3 stages 1-5 + permission matrix", "e2e: P3 workflow regression", "e2e: P1 regression", "e2e: P2 regression"]) note(s, "SKIP", "TEST_TEMPLATE_DB not set"); }
+    else {
+      const b = run("npx", ["next", "build"], { env: { ERP_SKIP_MIGRATIONS: "1", DATABASE_URL: `${PG}/${TEMPLATE}` }, timeout: 1500000 });
+      note("production build (next build)", b.status === 0 ? "PASS" : "FAIL", b.status === 0 ? "" : tail(b, 10).replace(/\n/g, " | ").slice(0, 300));
+      if (b.status === 0) {
+        if (MEDIA && fs.existsSync(MEDIA)) { mediaServer = spawn("python3", ["-m", "http.server", String(MEDIA_PORT), "--bind", "127.0.0.1"], { cwd: MEDIA, detached: true, stdio: "ignore" }); await new Promise((r) => setTimeout(r, 1500)); }
+        const D1 = `t_e2e_p3_${process.pid}`, D2 = `t_e2e_wf_${process.pid}`, D3 = `t_e2e_p12_${process.pid}`;
+        try {
+          if (want("p3") || want("e2e") || want("stage") || !only) {
+            freshCopy(TEMPLATE, D1);
+            let s = await start(D1, PORT), sOld = null;
+            const extra = {};
+            if (OLD && dbExists(OLD)) { const O = `t_e2e_old_${process.pid}`; psql("postgres", `drop database if exists "${O}"`); psql("postgres", `create database "${O}" template "${OLD}"`); sOld = await start(O, OLD_PORT); extra.TEST_BASE_URL_OLD = `http://localhost:${OLD_PORT}`; }
+            else note("e2e: new code on an OLDER database (stage 1 safety check)", "SKIP", "TEST_OLD_DB not set");
+            for (const [f, l] of [["e2e/stage1-supplier-identity.js", "e2e P3 stage 1 — supplier identity"], ["e2e/stage2-groups-moq.js", "e2e P3 stage 2 — groups + MOQ"], ["e2e/stage3-moq-total.js", "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only"], ["e2e/stage4-approvals-supply-receipts.js", "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency"], ["e2e/stage5-moq-at-risk.js", "e2e P3 stage 5 — MOQ at risk after a supplier cut"], ["e2e/stage5-permissions.js", "e2e P3 stage 5 — permission matrix"]]) suite(f, e2eEnv(D1, extra), l);
+            stop(s); if (sOld) stop(sOld);
+            drop(D1);
+          }
+          if (want("workflow") || want("e2e") || want("p3") || !only) {
+            freshCopy(TEMPLATE, D2);
+            psql(D2, "delete from procurement_po_lines; delete from procurement_receipts; delete from procurement_responses; delete from moq_exceptions; delete from procurement_pos; delete from procurement_requests");
+            const s = await start(D2, PORT);
+            suite("e2e/p3-workflow-regression.js", e2eEnv(D2), "e2e P3 workflow regression (ask → answer → OK → PO → receive / cancel)");
+            stop(s); drop(D2);
+          }
+          if (want("p1") || want("p2") || want("e2e") || !only) {
+            freshCopy(TEMPLATE, D3);
+            const s = await start(D3, PORT);
+            suite("e2e/p1-regression.js", e2eEnv(D3), "e2e P1 regression");
+            if (MEDIA && fs.existsSync(MEDIA)) { psql(D3, "update catalogue_items set review_status='pending' where review_status<>'pending'"); suite("e2e/p2-regression.js", e2eEnv(D3), "e2e P2 regression"); }
+            else note("e2e P2 regression", "SKIP", "TEST_MEDIA_DIR not set (the swatch pictures are not in the repository)");
+            stop(s); drop(D3);
+          }
+        } catch (e) { note("e2e infrastructure", "FAIL", String(e.message || e).slice(0, 300)); }
+      }
+    }
+  }
+  for (const s of [...servers]) stop(s);
+  if (mediaServer) { try { process.kill(-mediaServer.pid, "SIGKILL"); } catch {} }
+  const f = results.filter((r) => r.status === "FAIL"), sk = results.filter((r) => r.status === "SKIP");
+  console.log("\n──────────────── SUMMARY ────────────────");
+  for (const r of results) console.log(`${r.status.padEnd(5)} ${r.step}${r.detail ? `  (${r.detail})` : ""}`);
+  console.log(`\n${results.length - f.length - sk.length} passed · ${f.length} FAILED · ${sk.length} SKIPPED · ${Math.round((Date.now() - t0) / 60000)} min`);
+  fs.writeFileSync(path.join(process.cwd(), "test-summary.json"), JSON.stringify(results, null, 1));
+  if (f.length) { console.log("RESULT: FAIL"); process.exit(1); }
+  if (sk.length) { console.log("RESULT: INCOMPLETE — nothing failed, but steps were skipped (see SKIP lines)"); process.exit(2); }
+  console.log("RESULT: PASS"); process.exit(0);
+})().catch((e) => { console.error(e); for (const s of servers) stop(s); process.exit(1); });

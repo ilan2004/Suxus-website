@@ -10,7 +10,9 @@ const path = require("node:path");
 const PG = process.env.PGBASE || "postgres://postgres:pw@127.0.0.1:5432";
 if (!/@(127\.0\.0\.1|localhost)[:/]/.test(PG + "/")) { console.error("REFUSED: local Postgres only"); process.exit(2); }
 const SRC = process.env.SRC || "rel_base";
-const ROOT = path.join(__dirname, "..", "..");
+const ROOT = process.env.CODE_ROOT || path.join(__dirname, "..", ".."); // CODE_ROOT = another checkout (e.g. the P1 release branch) whose migrations are rehearsed
+const ROLLBACK_DIR = path.join(__dirname, "..", "..", "scripts", "rollback");
+const P1_ONLY = process.env.P1_ONLY === "1"; // rehearse the P1 release (0037 only): no supplier masters, no procurement data
 const psql = (db, sql) => execSync(`psql "${PG}/${db}" -At -v ON_ERROR_STOP=1`, { input: sql, stdio: ["pipe", "pipe", "pipe"] }).toString().trim();
 const R = []; const check = (n, c, i = "") => { R.push([c ? "PASS" : "FAIL", n, i]); console.log(c ? "PASS" : "FAIL", n, i === "" ? "" : `— ${String(i).slice(0, 300)}`); };
 const drop = (d) => psql("postgres", `drop database if exists "${d}"`);
@@ -47,9 +49,9 @@ const STG = `t_stage_${process.pid}`, ROLL = `t_roll_${process.pid}`;
   const grew = changed.filter((c) => GROW[c]), altered = changed.filter((c) => !GROW[c]);
   const keptBad = grew.filter((t) => keptHash(STG, t, SRC) !== hSrc[t]);
   check(`R-03 every pre-existing table is byte-identical after the upgrade (rows and the columns that already existed); only ${grew.join(", ") || "nothing"} gained rows, and their old rows are unchanged`, altered.length === 0 && keptBad.length === 0, [...altered, ...keptBad].join(", "));
-  const sup = psql(STG, "select id||':'||name||':'||coalesce(code,'-') from suppliers order by id").split("\n"), ctr = psql(STG, "select key from counters order by 1").split("\n");
+  const sup = P1_ONLY ? [] : psql(STG, "select id||':'||name||':'||coalesce(code,'-') from suppliers order by id").split("\n"), ctr = psql(STG, "select key from counters order by 1").split("\n");
   const supSrc = psql(SRC, "select id||':'||name from suppliers order by id").split("\n");
-  check("R-04 the only data written: the two supplier masters (code on new rows) and one data-fix marker; existing suppliers keep id and name", supSrc.every((s) => sup.some((x) => x.startsWith(s))) && sup.length === supSrc.length + 2 && ctr.includes("fix:p3-supplier-identity"), `${sup.join(" | ")} / ${ctr.join(",")}`);
+  if (!P1_ONLY) check("R-04 the only data written: the two supplier masters (code on new rows) and one data-fix marker; existing suppliers keep id and name", supSrc.every((s) => sup.some((x) => x.startsWith(s))) && sup.length === supSrc.length + 2 && ctr.includes("fix:p3-supplier-identity"), `${sup.join(" | ")} / ${ctr.join(",")}`);
   const sigNew = sig(STG);
   const removed = sigSrc.filter((x) => !sigNew.includes(x)), added = sigNew.filter((x) => !sigSrc.includes(x));
   const removedReal = removed.filter((x) => !/^idx /.test(x) && !/^col suppliers\./.test(x));
@@ -58,20 +60,22 @@ const STG = `t_stage_${process.pid}`, ROLL = `t_roll_${process.pid}`;
   const bad = dest.flatMap(([f, s]) => (s.match(/^\s*(DROP\s+(TABLE|COLUMN)|TRUNCATE|DELETE\s+FROM)\b.*$/gim) || []).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
   check("R-06 migrations 0037–0044 contain no DROP TABLE / DROP COLUMN / TRUNCATE / DELETE", bad.length === 0, bad.join(" | "));
   /* 3. rollback */
-  const roll = (db, files, force) => { for (const f of files) { const r = spawnSync("psql", [`${PG}/${db}`, "-v", "ON_ERROR_STOP=1", "-At"], { input: (force ? "SET rollback.force = 'yes';\n" : "") + fs.readFileSync(path.join(ROOT, "scripts/rollback", f), "utf8"), encoding: "utf8" }); if (r.status !== 0) return { ok: false, err: (r.stderr || "").trim() }; } return { ok: true }; };
+  const roll = (db, files, force) => { for (const f of files) { const r = spawnSync("psql", [`${PG}/${db}`, "-v", "ON_ERROR_STOP=1", "-At"], { input: (force ? "SET rollback.force = 'yes';\n" : "") + fs.readFileSync(path.join(ROLLBACK_DIR, f), "utf8"), encoding: "utf8" }); if (r.status !== 0) return { ok: false, err: (r.stderr || "").trim() }; } return { ok: true }; };
   drop(ROLL); psql("postgres", `create database "${ROLL}" template "${STG}"`);
-  const rb = roll(ROLL, ["rollback_0038_0044_p2_p3.sql", "rollback_0037_p1.sql"]);
+  const rb = roll(ROLL, P1_ONLY ? ["rollback_0037_p1.sql"] : ["rollback_0038_0044_p2_p3.sql", "rollback_0037_p1.sql"]);
   psql(ROLL, "drop table if exists _rollback_0037_links"); // the P1 script keeps a safety copy of what it drops; removed here only so the schemas can be compared
   const hRoll = hashes(ROLL, SRC), diffR = Object.keys(hSrc).filter((k) => hSrc[k] !== hRoll[k] && !(GROW[k] && keptHash(ROLL, k, SRC) === hSrc[k]));
   const sigRoll = sig(ROLL);
-  check("R-07 rollback scripts (P2/P3 0038–0044, then P1 0037) on the empty staging copy: ran in one transaction each, no error", rb.ok, rb.err);
+  check(`R-07 rollback scripts (${P1_ONLY ? "P1 0037" : "P2/P3 0038–0044, then P1 0037"}) on the empty staging copy: ran in one transaction each, no error`, rb.ok, rb.err);
   check("R-08 after the rollback the database equals the production-like source again — same data in every table and the SAME schema (columns, constraints, indexes, triggers, functions)", diffR.length === 0 && JSON.stringify(sigRoll) === JSON.stringify(sigSrc) && psql(ROLL, "select count(*) from drizzle.__drizzle_migrations") === psql(SRC, "select count(*) from drizzle.__drizzle_migrations"), `${diffR.join(",")} ${sigSrc.filter((x) => !sigRoll.includes(x)).slice(0, 3).join(" | ")} ${sigRoll.filter((x) => !sigSrc.includes(x)).slice(0, 3).join(" | ")}`);
   const m2 = migrate(ROLL);
   check("R-09 after the rollback the upgrade can simply be run again (round trip) and gives the same schema", m2.ok && JSON.stringify(sig(ROLL)) === JSON.stringify(sigNew), m2.ok ? "" : m2.out.slice(-200));
+  if (!P1_ONLY) {
   /* 4. the rollback refuses to destroy data */
   psql(STG, "insert into procurement_requests (req_no, fabric_code, supplier_name, metres, status, created_by) values ('PR-ROLLTEST','X','Y',1,'pending','t')");
   const guard = roll(STG, ["rollback_0038_0044_p2_p3.sql"]);
   check("R-10 the rollback REFUSES while procurement data exists (nothing is dropped)", !guard.ok && /REFUSED/.test(guard.err || "") && psql(STG, "select count(*) from procurement_requests") === "1", (guard.err || "").slice(0, 160));
+  }
   drop(STG); drop(ROLL); fs.rmSync(dumpFile, { force: true });
   const fail = R.filter((r) => r[0] === "FAIL").length;
   console.log(`\n${R.length - fail} pass / ${R.length}`);

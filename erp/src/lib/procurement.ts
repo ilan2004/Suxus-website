@@ -4,7 +4,7 @@ import { getDb, schema } from "./db";
 import { features } from "./db/features";
 import { getSession } from "./auth";
 import { can } from "./permissions";
-import { RATE_KEYS } from "./procurement-rules";
+import { RATE_KEYS, TEXT_KEYS } from "./procurement-rules";
 import { mediaUrl } from "./catalogue";
 import { committedMetres, coveredBy, evaluateUnits, moqText, type MoqException, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
 
@@ -75,11 +75,12 @@ export async function mayPrice() {
   const u = await getSession();
   return !!u && can(u.role, "prices");
 }
-/** Remove the rate fields from a row (the keys are deleted, not blanked: they are not in the payload at all). */
+/** Remove the rate fields AND the free-text fields (notes, reasons, evidence) from a row for users without "prices" (the keys are deleted, not blanked: they are not in the payload at all). */
 function strip<T extends object>(row: T, prices: boolean): T {
   if (prices) return row;
   const o = { ...row } as Record<string, unknown>;
   for (const k of RATE_KEYS) delete o[k];
+  for (const k of TEXT_KEYS) delete o[k];
   return o as T;
 }
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
@@ -232,8 +233,8 @@ export async function poFull(id: number) {
     db.select().from(schema.procurementReceipts).where(eq(schema.procurementReceipts.poId, id)).orderBy(asc(schema.procurementReceipts.id)),
     db.select({ c: schema.procurementPoLineChanges, fabricCode: schema.procurementPoLines.fabricCode }).from(schema.procurementPoLineChanges).innerJoin(schema.procurementPoLines, eq(schema.procurementPoLines.id, schema.procurementPoLineChanges.poLineId)).where(eq(schema.procurementPoLines.poId, id)).orderBy(asc(schema.procurementPoLineChanges.id)),
   ]);
-  const flags = await db.select({ id: schema.procurementRequests.id, reqNo: schema.procurementRequests.reqNo, fabricCode: schema.procurementRequests.fabricCode, flag: schema.procurementRequests.supplyFlag, mtr: schema.procurementRequests.supplyFlagMtr, note: schema.procurementRequests.supplyFlagNote }).from(schema.procurementRequests).where(and(eq(schema.procurementRequests.poId, id), isNotNull(schema.procurementRequests.supplyFlag)));
-  return strip({ ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines: lines.map((l) => strip(l, prices)), receipts: receipts.map((x) => ({ ...x, recordedAt: iso(x.recordedAt)! })), changes: changes.map((x) => ({ ...x.c, fabricCode: x.fabricCode, at: iso(x.c.at)! })), flags }, prices);
+  const flags = await db.select({ id: schema.procurementRequests.id, reqNo: schema.procurementRequests.reqNo, fabricCode: schema.procurementRequests.fabricCode, flag: schema.procurementRequests.supplyFlag, mtr: schema.procurementRequests.supplyFlagMtr, detail: schema.procurementRequests.supplyFlagNote }).from(schema.procurementRequests).where(and(eq(schema.procurementRequests.poId, id), isNotNull(schema.procurementRequests.supplyFlag)));
+  return strip({ ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines: lines.map((l) => strip(l, prices)), receipts: receipts.map((x) => strip({ ...x, recordedAt: iso(x.recordedAt)! }, prices)), changes: changes.map((x) => strip({ ...x.c, fabricCode: x.fabricCode, at: iso(x.c.at)! }, prices)), flags }, prices);
 }
 
 /** Requests for one stitching order / website order (the panels on those pages). Empty before migration 0039. */
@@ -308,19 +309,22 @@ export async function requestMoq(r: { id: number; supplierId: number | null; gro
 export async function moqRuleList() {
   const db = await getDb();
   const m = schema.moqRules;
-  return db
+  const prices = await mayPrice();
+  const rows = await db
     .select({ id: m.id, supplierId: m.supplierId, supplierName: schema.suppliers.name, scope: m.scope, brandName: m.brandName, catalogueVersionId: m.catalogueVersionId, catalogueName: schema.catalogueVersions.catalogueName, catalogueBrand: schema.catalogueVersions.brandName, quality: m.quality, fabricCode: m.fabricCode, basis: m.basis, minMetres: m.minMetres, noMoqRequired: m.noMoqRequired, noMoqConfirmedBy: m.noMoqConfirmedBy, noMoqConfirmedVia: m.noMoqConfirmedVia, noMoqConfirmedOn: m.noMoqConfirmedOn, noMoqEvidence: m.noMoqEvidence, note: m.note, active: m.active, updatedBy: m.updatedBy, updatedAt: m.updatedAt })
     .from(m)
     .innerJoin(schema.suppliers, eq(schema.suppliers.id, m.supplierId))
     .leftJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, m.catalogueVersionId))
     .orderBy(asc(schema.suppliers.name), desc(m.active), asc(m.scope), asc(m.id));
+  return rows.map((r) => strip(r, prices));
 }
 
 export async function exceptionsForRequest(groupKey: string | null, supplierId: number | null) {
   if (!groupKey || supplierId == null) return [];
   const db = await getDb();
   const e = schema.moqExceptions;
-  return db.select().from(e).where(and(eq(e.groupKey, groupKey), eq(e.supplierId, supplierId))).orderBy(desc(e.id));
+  const prices = await mayPrice();
+  return (await db.select().from(e).where(and(eq(e.groupKey, groupKey), eq(e.supplierId, supplierId))).orderBy(desc(e.id))).map((x) => strip(x, prices));
 }
 
 

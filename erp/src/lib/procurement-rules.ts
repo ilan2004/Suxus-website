@@ -62,3 +62,10 @@ export const reasonProblem = (r: string | null | undefined, what = "Write why") 
  * Used by the redaction of every procurement query (and by the tests, which look for these values in the raw HTML).
  */
 export const RATE_KEYS = ["supplierRate", "sellingRate", "approvedRate", "rate", "amount", "total", "margin"] as const;
+
+/**
+ * Free-text fields typed by people (notes, reasons, supplier evidence, the owner's words). They may contain prices or margins, so — like the rate fields —
+ * they are removed on the SERVER from every procurement query result for users without the "prices" permission. UI warnings are only an extra safeguard.
+ * (System-generated impact / flag texts carry no free text and stay visible.)
+ */
+export const TEXT_KEYS = ["note", "reason", "customerApprovalNote", "cancelledReason", "receiptNote", "supplierEvidence", "ownerNote", "noMoqEvidence"] as const;

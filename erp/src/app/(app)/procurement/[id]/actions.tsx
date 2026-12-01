@@ -79,7 +79,7 @@ export function RequestActions({ r, prices }: { r: R; prices: boolean }) {
               <button key={v} type="button" onClick={() => setVia(v)} className={cn("rounded-full border px-3 py-1", via === v && "bg-primary text-primary-foreground")}>{v}</button>
             ))}
           </div>
-          <input value={anote} onChange={(e) => setAnote(e.target.value)} placeholder="Note (optional)" className="h-10 rounded-md border bg-background px-2" />
+          <input value={anote} onChange={(e) => setAnote(e.target.value)} placeholder="Note (optional) — owner / partners only; never write prices" className="h-10 rounded-md border bg-background px-2" />
           <Button
             disabled={pending}
             data-testid="save-answer"

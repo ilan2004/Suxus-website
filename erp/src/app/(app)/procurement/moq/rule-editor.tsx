@@ -81,7 +81,7 @@ export function RuleEditor({ isOwner, rules, suppliers, catalogues }: { isOwner:
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Active</label>
           <div className="flex gap-2"><Button disabled={pending || !f.supplierId || (f.noMoq ? !(f.noMoqBy && f.noMoqOn && f.noMoqEvidence.length >= 10) : !(Number(f.minMetres) > 0))} onClick={() => save()} data-testid="moq-save">{f.id ? "Save change" : "Add rule"}</Button>{f.id && <Button variant="outline" onClick={() => setF(blank)}>Cancel</Button>}</div>
         </section>
-      ) : <p className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">You can see the MOQ rules but only the owner can add, change or delete them.</p>}
+      ) : <p className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">You can see the MOQ rules but only the owner can add, change or delete them. Notes and the supplier&apos;s evidence on a rule are visible to the owner and partners only.</p>}
     </div>
   );
 }

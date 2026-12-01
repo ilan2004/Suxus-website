@@ -72,6 +72,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             </section>
           )}
 
+          {!prices && <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground" data-testid="notes-hidden">Notes, reasons and the supplier&apos;s evidence on this request are visible to the owner and partners only.</p>}
           <section className="grid gap-2 rounded-xl border bg-card p-4 text-sm" data-testid="group-moq">
             <h2 className="font-semibold">Order group & MOQ <span className="ml">ഓർഡർ ഗ്രൂപ്പ് / മിനിമം ഓർഡർ</span></h2>
             <p data-testid="group-label">{r.groupKind === "bulk" ? "School order" : "Individual order"}: <b>{groupLabel(r)}</b> <span className="text-xs text-muted-foreground">— quantities of other orders are never added to this one</span></p>

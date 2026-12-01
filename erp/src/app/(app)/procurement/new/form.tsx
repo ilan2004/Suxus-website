@@ -147,7 +147,7 @@ export function NewRequestForm({
             </select>
           </label>
         )}
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="min-h-16 rounded-md border bg-background p-2 text-sm" />
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional) — only the owner / partners can read notes; never write prices" className="min-h-16 rounded-md border bg-background p-2 text-sm" />
       </section>
       <Button size="lg" disabled={pending || !fabric || !(Number(metres) > 0)} onClick={submit} data-testid="create-request">
         {pending && <Loader2 className="animate-spin" />} Save — then ask the supplier

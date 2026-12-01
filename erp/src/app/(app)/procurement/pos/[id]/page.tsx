@@ -61,10 +61,11 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
             </div>
           )}
           {po.cancelledReason && <p className="text-destructive">Cancelled — {po.cancelledReason}</p>}
+          {!prices && <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground print:hidden" data-testid="notes-hidden">Notes and reasons on this purchase order are visible to the owner and partners only.</p>}
           {po.flags.length > 0 && (
             <div className="grid gap-1 rounded-lg border-2 border-destructive/70 bg-destructive/10 p-3 print:hidden" data-testid="po-flags">
               <p className="font-semibold text-destructive">⚠ Shortfall / MOQ at risk — this purchase order cannot be closed until it is resolved by the owner or a partner</p>
-              {po.flags.map((f) => <p key={f.id} className="text-xs" data-testid="po-flag" data-flag={f.flag}>{f.fabricCode} (<Link href={`/procurement/${f.id}`} className="underline">{f.reqNo}</Link>): <b>{f.flag === "shortfall_on_po" ? "Supplier shortfall" : "MOQ at risk"}</b> — {f.note}</p>)}
+              {po.flags.map((f) => <p key={f.id} className="text-xs" data-testid="po-flag" data-flag={f.flag}>{f.fabricCode} (<Link href={`/procurement/${f.id}`} className="underline">{f.reqNo}</Link>): <b>{f.flag === "shortfall_on_po" ? "Supplier shortfall" : "MOQ at risk"}</b> — {f.detail}</p>)}
             </div>
           )}
           {(po.receipts.length > 0 || po.receiptConfirmedBy) && (

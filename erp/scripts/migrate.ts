@@ -6,6 +6,8 @@
  *   - no DATABASE_URL                      → fail (it used to skip silently and deploy anyway)
  *   - after migrating, the database is not at the newest migration in ./drizzle → fail
  *   - a column / table the code needs is missing → fail
+ *   - ENVIRONMENT GUARD: a Preview / Development build only runs when ERP_ENV=staging is set (it marks a separate STAGING database); a Production
+ *     build must NOT carry ERP_ENV=staging. So a Preview deployment can never silently migrate (or run against) the production database.
  * Off Vercel (local development) a missing DATABASE_URL still skips: PGlite migrates itself on start.
  * Escape hatch (only if you know why): ERP_SKIP_MIGRATIONS=1.
  */
@@ -81,6 +83,13 @@ async function main() {
   if (process.env.ERP_SKIP_MIGRATIONS === "1") {
     console.warn("[migrate] ERP_SKIP_MIGRATIONS=1 — migrations skipped on purpose.");
     return;
+  }
+  const vercelEnv = process.env.VERCEL_ENV; // production | preview | development (set by Vercel)
+  if (onVercel && vercelEnv && vercelEnv !== "production" && process.env.ERP_ENV !== "staging") {
+    stop(`this is a ${vercelEnv} build but ERP_ENV=staging is not set. Preview builds must use a separate STAGING database: set ERP_ENV=staging together with the staging DATABASE_URL in Vercel → Settings → Environment Variables (Preview only). Never point a Preview at the production database.`);
+  }
+  if (onVercel && vercelEnv === "production" && process.env.ERP_ENV === "staging") {
+    stop("ERP_ENV=staging is set on a PRODUCTION build — that marker belongs to the staging (Preview) environment only. Remove it from the Production environment variables.");
   }
   const url = process.env.DATABASE_URL;
   if (!url) {

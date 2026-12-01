@@ -91,6 +91,17 @@ let mediaServer = null;
     if (!SRC) note("release rehearsal (backup → restore → upgrade → rollback on a production-like copy)", "SKIP", "TEST_RELEASE_SRC not set");
     else { const r = run("node", [path.join(ROOT, "tests/db/release-rehearsal.js")], { cwd: SCRATCH, env: { PGBASE: PG, SRC }, timeout: 1200000 }); const o = (r.stdout || "") + (r.stderr || ""); const p = (o.match(/^PASS /gm) || []).length, f = (o.match(/^FAIL /gm) || []).length + (r.status !== 0 && !/^FAIL /m.test(o) ? 1 : 0); note("release rehearsal (backup → restore → upgrade → rollback on a production-like copy)", f ? "FAIL" : "PASS", `${p} pass / ${p + f}`); if (f) console.log((o.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 220)).join("\n")); }
   }
+  if ((want("preflight") || want("rehearsal") || !only) && process.env.TEST_RELEASE_SRC) {
+    // the release tooling itself: read-only pre-flight (expectations checked both ways) + a backup that is restored and compared with the live counts
+    const SRC = process.env.TEST_RELEASE_SRC, URL = `${PG}/${SRC}`, counts = path.join(SCRATCH, "counts.json"), dump = path.join(SCRATCH, "src.dump");
+    const applied = psql(SRC, "select count(*) from drizzle.__drizzle_migrations"), when = psql(SRC, "select max(created_at) from drizzle.__drizzle_migrations");
+    const ok1 = run("npx", ["tsx", "scripts/preflight.ts", "--expect-applied", applied, "--expect-last-when", when, "--counts", counts], { env: { DATABASE_URL_DIRECT: URL } });
+    const bad = run("npx", ["tsx", "scripts/preflight.ts", "--expect-applied", String(Number(applied) + 1)], { env: { DATABASE_URL_DIRECT: URL } });
+    const leak = ((ok1.stdout || "") + (ok1.stderr || "")).includes(URL) || ((ok1.stdout || "") + (ok1.stderr || "")).includes("pw@");
+    execSync(`pg_dump -Fc "${URL}" -f "${dump}"`);
+    const vb = run("node", [path.join(ROOT, "tests/db/backup-verify.js"), "--dump", dump, "--counts", counts], { env: { PGBASE: PG } });
+    note("release tooling: read-only pre-flight (passes on the right state, FAILS on a wrong one, never prints the URL) + backup restore verification", ok1.status === 0 && bad.status === 1 && !leak && vb.status === 0 ? "PASS" : "FAIL", `preflight ${ok1.status}/${bad.status}, url printed: ${leak}, backup-verify ${vb.status}`);
+  }
   const needE2E = ["e2e", "p3", "p1", "p2", "stage"].some(want) || !only;
   if (needE2E) {
     if (!TEMPLATE) { for (const s of ["e2e: P3 stages 1-5 + permission matrix", "e2e: P3 workflow regression", "e2e: P1 regression", "e2e: P2 regression"]) note(s, "SKIP", "TEST_TEMPLATE_DB not set"); }
@@ -107,7 +118,7 @@ let mediaServer = null;
             const extra = {};
             if (OLD && dbExists(OLD)) { const O = `t_e2e_old_${process.pid}`; psql("postgres", `drop database if exists "${O}"`); psql("postgres", `create database "${O}" template "${OLD}"`); sOld = await start(O, OLD_PORT); extra.TEST_BASE_URL_OLD = `http://localhost:${OLD_PORT}`; }
             else note("e2e: new code on an OLDER database (stage 1 safety check)", "SKIP", "TEST_OLD_DB not set");
-            for (const [f, l] of [["e2e/stage1-supplier-identity.js", "e2e P3 stage 1 — supplier identity"], ["e2e/stage2-groups-moq.js", "e2e P3 stage 2 — groups + MOQ"], ["e2e/stage3-moq-total.js", "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only"], ["e2e/stage4-approvals-supply-receipts.js", "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency"], ["e2e/po-pdf.js", "e2e P3 — the REAL purchase-order PDF (Chromium print → pdftotext): no customer / school / free text / selling rate"], ["e2e/stage5-moq-at-risk.js", "e2e P3 stage 5 — MOQ at risk after a supplier cut"], ["e2e/stage5-permissions.js", "e2e P3 stage 5 — permission matrix"], ["e2e/stage6-release-review-probes.js", "e2e P3 release review — MOQ rule raised / deleted after a PO, approved exception kept"]]) suite(f, e2eEnv(D1, extra), l);
+            for (const [f, l] of [["e2e/stage1-supplier-identity.js", "e2e P3 stage 1 — supplier identity"], ["e2e/stage2-groups-moq.js", "e2e P3 stage 2 — groups + MOQ"], ["e2e/stage3-moq-total.js", "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only"], ["e2e/stage4-approvals-supply-receipts.js", "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency"], ["e2e/po-pdf.js", "e2e P3 — the REAL purchase-order PDF (Chromium print → pdftotext): no customer / school / free text / selling rate"], ["e2e/stage5-moq-at-risk.js", "e2e P3 stage 5 — MOQ at risk after a supplier cut"], ["e2e/stage5-permissions.js", "e2e P3 stage 5 — permission matrix"], ["e2e/stage7-text-redaction.js", "e2e P3 release decision 1 — free text (notes, reasons, evidence) never reaches users without the prices permission"], ["e2e/stage6-release-review-probes.js", "e2e P3 release review — MOQ rule raised / deleted after a PO, approved exception kept"]]) suite(f, e2eEnv(D1, extra), l);
             stop(s); if (sOld) stop(sOld);
             drop(D1);
           }

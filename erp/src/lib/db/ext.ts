@@ -36,6 +36,9 @@ export const draftsPocket = pgTable("measurement_drafts", { id: integer("id").pr
 export const ordersWebLink = pgTable("orders", { id: integer("id").primaryKey(), webOrderId: integer("web_order_id") });
 export const webOrdersLink = pgTable("web_orders", { id: integer("id").primaryKey(), orderId: integer("order_id"), countryIso: text("country_iso"), countryName: text("country_name"), countryDial: text("country_dial") });
 
+/** suppliers.code — stable key of a master supplier (procurement; migration 0040) */
+export const suppliersExt = pgTable("suppliers", { id: integer("id").primaryKey(), code: text("code") });
+
 /** fabrics.suitable_for / colour_bucket — Shirt + trouser combinations (owner's corrections in Settings) */
 export const fabricsCombo = pgTable("fabrics", { id: integer("id").primaryKey(), suitableFor: text("suitable_for").notNull(), colourBucket: text("colour_bucket") });
 

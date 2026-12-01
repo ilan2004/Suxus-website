@@ -3,7 +3,8 @@
  * (scripts/migrate.ts) and on local start (db/index.ts). Each fix runs once: it is marked done in `counters`.
  * Relative imports only: this file also runs under tsx in the deploy script.
  */
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { SUPPLIER_MASTERS, mapCatalogue, NO_SUPPLIER } from "./supplier-map";
 import * as schema from "./db/schema";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -143,11 +144,81 @@ async function fixItemFabricFromBill(db: AnyDb): Promise<ItemFabricResult> {
   return res;
 }
 
+
+/* ───── P3: supplier masters + catalogue → supplier mapping (migration 0040) ───── */
+
+const rowsOf = (r: unknown): Record<string, unknown>[] => (Array.isArray(r) ? r : ((r as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+
+/**
+ * Supplier master records (Shree Uniforms, Erode · AMCOR, Manjeri) and the Owner-approved catalogue → supplier mapping
+ * (all old catalogues → Shree; all new → AMCOR; Accord → pending). Never overwrites without an audit row; never changes
+ * the importer's source label (catalogue_versions.supplier_name); a catalogue in no approved list stays unassigned.
+ */
+export async function fixSupplierIdentity(db: AnyDb) {
+  const res = { masters: { created: 0, adopted: 0, existing: 0 }, catalogues: { mapped: 0, relinked: 0, pending: 0, unmapped: [] as string[] }, requests: 0, poLines: 0 };
+  const log = async (entity: string, id: number | null, summary: string) => db.insert(schema.auditLog).values({ staffName: "system", action: "update", entity, entityId: id == null ? null : String(id), summary });
+  // 1. masters
+  const ids: Record<string, number> = {};
+  for (const m of SUPPLIER_MASTERS) {
+    const byCode = rowsOf(await db.execute(sql`select id from suppliers where code = ${m.code}`));
+    if (byCode[0]) { ids[m.code] = Number(byCode[0].id); res.masters.existing++; continue; }
+    const first = m.name.split(",")[0].trim().toLowerCase();
+    const byName = rowsOf(await db.execute(sql`select id, name from suppliers where code is null and (lower(name) = ${m.name.toLowerCase()} or lower(name) like ${first + "%"}) order by id limit 1`));
+    if (byName[0]) {
+      await db.execute(sql`update suppliers set code = ${m.code}, updated_at = now() where id = ${Number(byName[0].id)}`);
+      ids[m.code] = Number(byName[0].id); res.masters.adopted++;
+      await log("supplier", ids[m.code], `Supplier master: existing supplier "${String(byName[0].name)}" marked as ${m.code} (${m.name})`);
+      continue;
+    }
+    const ins = rowsOf(await db.execute(sql`insert into suppliers (name, type, place, notes) values (${m.name}, ${"Fabric supplier"}, ${m.place}, ${m.note}) returning id`));
+    ids[m.code] = Number(ins[0].id); res.masters.created++;
+    await db.execute(sql`update suppliers set code = ${m.code} where id = ${ids[m.code]}`);
+    await log("supplier", ids[m.code], `Supplier master created: ${m.name} (${m.code})`);
+  }
+  // 2. catalogues
+  const has = (t: string) => db.execute(sql`select to_regclass(${t}) as t`).then((r: unknown) => !!rowsOf(r)[0]?.t);
+  if (await has("catalogue_versions")) {
+    const vs = rowsOf(await db.execute(sql`select id, supplier_id, supplier_name, source_pdf, brand_name, catalogue_name, supplier_assignment from catalogue_versions order by id`));
+    for (const v of vs) {
+      const m = mapCatalogue(String(v.source_pdf)) ?? mapCatalogue(String(v.supplier_name));
+      if (!m) { res.catalogues.unmapped.push(String(v.source_pdf)); continue; }
+      const supplierId = m.supplier ? ids[m.supplier] : null;
+      const catName = (v.catalogue_name as string | null) ?? m.catalogue ?? String(v.source_pdf).replace(/\.pdf$/i, "");
+      const brand = (v.brand_name as string | null) ?? m.brand;
+      const old = v.supplier_id == null ? null : Number(v.supplier_id);
+      await db.execute(sql`update catalogue_versions set supplier_id = ${supplierId}, brand_name = ${brand}, catalogue_name = ${catName}, supplier_assignment = ${m.assignment}, supplier_basis = ${m.basis} where id = ${Number(v.id)}`);
+      if (m.assignment === "pending_identification") res.catalogues.pending++;
+      else res.catalogues.mapped++;
+      if (old !== supplierId) {
+        if (old != null) res.catalogues.relinked++;
+        await log("catalogue-version", Number(v.id), `Supplier of "${String(v.source_pdf)}": ${old ?? "none"} → ${supplierId ?? "none"} (${m.basis}); brand "${brand}", catalogue "${catName}". Source label "${String(v.supplier_name)}" kept.`);
+      }
+    }
+  }
+  // 3. requests / PO lines already made: add the identity; a supplier is filled only where it is empty
+  if (await has("procurement_requests")) {
+    const r1 = rowsOf(await db.execute(sql`update procurement_requests r set
+        catalogue_version_id = coalesce(r.catalogue_version_id, i.version_id),
+        brand_name = coalesce(r.brand_name, v.brand_name),
+        catalogue_name = coalesce(r.catalogue_name, v.catalogue_name),
+        quality = coalesce(r.quality, i.collection_name),
+        supplier_id = coalesce(r.supplier_id, case when v.supplier_assignment = 'assigned' then v.supplier_id end)
+      from catalogue_items i join catalogue_versions v on v.id = i.version_id where r.catalogue_item_id = i.id returning r.id`));
+    res.requests = r1.length;
+    await db.execute(sql`update procurement_requests r set supplier_name = s.name from suppliers s where r.supplier_id = s.id and r.supplier_name <> s.name`);
+    const r2 = rowsOf(await db.execute(sql`update procurement_po_lines l set catalogue_version_id = coalesce(l.catalogue_version_id, r.catalogue_version_id), brand_name = coalesce(l.brand_name, r.brand_name), catalogue_name = coalesce(l.catalogue_name, r.catalogue_name), quality = coalesce(l.quality, r.quality) from procurement_requests r where l.request_id = r.id returning l.id`));
+    res.poLines = r2.length;
+  }
+  await log("supplier", null, `Supplier identity (0040): masters ${JSON.stringify(res.masters)}; catalogues mapped ${res.catalogues.mapped}, pending ${res.catalogues.pending}, re-linked ${res.catalogues.relinked}, left unassigned ${res.catalogues.unmapped.length}; requests ${res.requests}; PO lines ${res.poLines}. "${NO_SUPPLIER}" = no supplier yet.`);
+  return res;
+}
+
 /* ───── Runner ───── */
 
 const FIXES: { key: string; run: (db: AnyDb) => Promise<unknown> }[] = [
   { key: "fix:sleeve-notes", run: fixSleeveNotes },
   { key: "fix:item-fabric-from-bill", run: fixItemFabricFromBill },
+  { key: "fix:p3-supplier-identity", run: fixSupplierIdentity },
 ];
 
 export async function runDataFixes(db: AnyDb, log: (s: string) => void = () => {}) {

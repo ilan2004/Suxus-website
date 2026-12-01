@@ -4,7 +4,7 @@
  * Local declarations below take precedence over the `export *` names, so drizzle-kit sees the full tables.
  */
 import { boolean, integer, jsonb, numeric, pgTable, text, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { measurementDraftsColumns, measurementDraftsIndexes, bulkOrderItemsColumns, fabricsColumns, fabricsIndexes, measurementsColumns, measurementsIndexes, orderItemsColumns, ordersColumns, ordersIndexes, staffColumns, wearers, webOrdersColumns, webOrdersIndexes } from "./schema";
+import { measurementDraftsColumns, measurementDraftsIndexes, bulkOrderItemsColumns, fabricsColumns, fabricsIndexes, measurementsColumns, measurementsIndexes, orderItemsColumns, ordersColumns, ordersIndexes, staffColumns, suppliersColumns, wearers, webOrdersColumns, webOrdersIndexes } from "./schema";
 
 export * from "./schema";
 
@@ -15,6 +15,16 @@ export const staff = pgTable("staff", {
   /** Simple measurement mode (ലളിതമായ അളവ് രീതി) — migration 0021 */
   simpleMode: boolean("simple_mode").notNull().default(false),
 });
+
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    ...suppliersColumns(),
+    /** Stable key of a master supplier used by procurement (SHREE-ERODE, AMCOR-MANJERI): procurement never matches suppliers by name — migration 0040 */
+    code: text("code"),
+  },
+  (t) => [uniqueIndex("suppliers_code_idx").on(t.code)],
+);
 
 export const fabrics = pgTable(
   "fabrics",

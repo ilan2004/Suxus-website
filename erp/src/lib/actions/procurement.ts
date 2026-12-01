@@ -10,6 +10,8 @@ import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
 import { nextNumber, pad } from "@/lib/numbering";
 import { mediaUrl } from "@/lib/catalogue";
+import { identityFromCatalogue, poSupplierProblem } from "@/lib/procurement-rules";
+import { NO_SUPPLIER } from "@/lib/supplier-map";
 import { round2, today } from "@/lib/utils";
 import { fail, ok, type Result } from "./util";
 
@@ -37,9 +39,10 @@ export async function searchCatalogue(q: string, versionId?: number | null) {
   const v = schema.catalogueVersions;
   const like = `%${q.trim()}%`;
   const rows = await db
-    .select({ id: t.id, recordId: t.recordId, code: t.printedIdentifier, type: t.identifierType, collection: t.collectionName, page: t.sourcePage, thumbKey: t.thumbKey, supplierName: v.supplierName, supplierId: v.supplierId, sourcePdf: v.sourcePdf, label: v.versionLabel })
+    .select({ id: t.id, recordId: t.recordId, code: t.printedIdentifier, type: t.identifierType, collection: t.collectionName, page: t.sourcePage, thumbKey: t.thumbKey, versionId: v.id, brandName: v.brandName, catalogueName: v.catalogueName, assignment: v.supplierAssignment, supplierId: v.supplierId, supplierMasterName: schema.suppliers.name, sourcePdf: v.sourcePdf, label: v.versionLabel })
     .from(t)
     .innerJoin(v, eq(v.id, t.versionId))
+    .leftJoin(schema.suppliers, eq(schema.suppliers.id, v.supplierId))
     .where(and(or(ilike(t.printedIdentifier, like), ilike(t.collectionName, like)), versionId ? eq(t.versionId, versionId) : undefined, sql`${t.identifierType} <> 'unlabelled'`))
     .orderBy(sql`case when ${t.printedIdentifier} ilike ${q.trim()} then 0 else 1 end`, asc(t.printedIdentifier))
     .limit(30);
@@ -48,11 +51,15 @@ export async function searchCatalogue(q: string, versionId?: number | null) {
 export type CatalogueHit = Awaited<ReturnType<typeof searchCatalogue>>[number];
 
 const NewRequest = z.object({
+  /** a catalogue swatch: supplier, brand, catalogue, quality and code are then taken from the catalogue on the server */
   catalogueItemId: z.number().int().positive().nullable().optional(),
-  fabricCode: z.string().trim().min(1, "Fabric code").max(60),
-  fabricDesc: z.string().trim().max(200).optional(),
+  /** typed by hand (not in a catalogue): the supplier must be one of the Suppliers — never free text */
   supplierId: z.number().int().positive().nullable().optional(),
-  supplierName: z.string().trim().min(1, "Supplier").max(80),
+  fabricCode: z.string().trim().max(60).optional(),
+  fabricDesc: z.string().trim().max(200).optional(),
+  brandName: z.string().trim().max(80).optional(),
+  catalogueName: z.string().trim().max(120).optional(),
+  quality: z.string().trim().max(120).optional(),
   metres: num.positive("Metres needed"),
   orderId: z.number().int().positive().nullable().optional(),
   webOrderId: z.number().int().positive().nullable().optional(),
@@ -60,14 +67,37 @@ const NewRequest = z.object({
   note: z.string().trim().max(400).optional(),
 });
 
-/** Ask a supplier for a fabric (status: waiting for the supplier's answer). */
+/** Ask a supplier for a fabric (status: waiting for the supplier's answer). Supplier identity is decided here, from IDs. */
 export async function createRequest(input: z.input<typeof NewRequest>): Promise<Result<{ id: number; reqNo: string }>> {
   const user = await requireUser();
-  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
   const p = NewRequest.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the form");
   const d = p.data;
   const db = await getDb();
+  // 1. the fabric's identity — from the catalogue when chosen there, otherwise from the form (supplier from the master list)
+  let id: { supplierId: number | null; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; code: string };
+  if (d.catalogueItemId) {
+    const [row] = await db
+      .select({ code: schema.catalogueItems.printedIdentifier, collection: schema.catalogueItems.collectionName, versionId: schema.catalogueVersions.id, supplierId: schema.catalogueVersions.supplierId, brandName: schema.catalogueVersions.brandName, catalogueName: schema.catalogueVersions.catalogueName, assignment: schema.catalogueVersions.supplierAssignment, sourcePdf: schema.catalogueVersions.sourcePdf })
+      .from(schema.catalogueItems)
+      .innerJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, schema.catalogueItems.versionId))
+      .where(eq(schema.catalogueItems.id, d.catalogueItemId));
+    if (!row) return fail("That catalogue swatch was not found");
+    id = identityFromCatalogue({ versionId: row.versionId, supplierId: row.supplierId, brandName: row.brandName, catalogueName: row.catalogueName, supplierAssignment: row.assignment, sourcePdf: row.sourcePdf }, { printedIdentifier: row.code, collectionName: row.collection });
+    if (!id.code) return fail("This swatch has no code — ask the supplier which fabric it is and type it by hand");
+  } else {
+    if (!d.fabricCode) return fail("Fabric code");
+    if (!d.supplierId) return fail("Choose the supplier from the list");
+    id = { supplierId: d.supplierId, catalogueVersionId: null, brandName: d.brandName || null, catalogueName: d.catalogueName || null, quality: d.quality || null, code: d.fabricCode };
+  }
+  // 2. the supplier: an ID that exists in Suppliers (its name is only for display)
+  let supplierName = NO_SUPPLIER;
+  if (id.supplierId != null) {
+    const sup = await db.select({ name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, id.supplierId));
+    if (!sup[0]) return fail("That supplier is not in the Suppliers list");
+    supplierName = sup[0].name;
+  }
   // the customer follows the order it is for
   let customerId = d.customerId ?? null;
   if (d.orderId) customerId = (await db.select({ c: schema.orders.customerId }).from(schema.orders).where(eq(schema.orders.id, d.orderId)))[0]?.c ?? customerId;
@@ -76,14 +106,33 @@ export async function createRequest(input: z.input<typeof NewRequest>): Promise<
     const reqNo = `PR-${pad(await nextNumber(tx, "PR"))}`;
     const [r] = await tx
       .insert(schema.procurementRequests)
-      .values({ reqNo, catalogueItemId: d.catalogueItemId ?? null, fabricCode: d.fabricCode, fabricDesc: d.fabricDesc || null, supplierId: d.supplierId ?? null, supplierName: d.supplierName, metres: d.metres, orderId: d.orderId ?? null, webOrderId: d.webOrderId ?? null, customerId, note: d.note || null, createdBy: user.name })
+      .values({ reqNo, catalogueItemId: d.catalogueItemId ?? null, fabricCode: id.code, fabricDesc: d.fabricDesc || null, supplierId: id.supplierId, supplierName, catalogueVersionId: id.catalogueVersionId, brandName: id.brandName, catalogueName: id.catalogueName, quality: id.quality, metres: d.metres, orderId: d.orderId ?? null, webOrderId: d.webOrderId ?? null, customerId, note: d.note || null, createdBy: user.name })
       .returning({ id: schema.procurementRequests.id, reqNo: schema.procurementRequests.reqNo });
-    await audit(tx, user, "create", "procurement", r.id, `${reqNo} ${d.fabricCode} ${d.metres} m from ${d.supplierName}`);
+    await audit(tx, user, "create", "procurement", r.id, `${reqNo} ${[id.brandName, id.catalogueName, id.quality].filter(Boolean).join(" / ")} ${id.code} ${d.metres} m from ${supplierName}${id.supplierId == null ? " (supplier not assigned)" : ""}`);
     return r;
   });
   refresh();
   if (d.orderId) revalidatePath(`/orders/${d.orderId}`);
   return ok(row);
+}
+
+/** A request with no supplier (an unassigned catalogue such as Accord, or one made before the supplier master): give it a supplier from the list. Owner / partner. */
+export async function assignRequestSupplier(input: { id: number; supplierId: number }): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!can(user.role, "prices")) return fail("Only the owner or a partner can assign a supplier");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  const [r] = await db.select().from(t).where(eq(t.id, input.id));
+  if (!r) return fail("Request not found");
+  if (r.poId || r.status === "cancelled") return fail("This request is already ordered or cancelled");
+  if (r.supplierId != null) return fail("This request already has a supplier");
+  const [sup] = await db.select({ name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, input.supplierId));
+  if (!sup) return fail("That supplier is not in the Suppliers list");
+  await db.update(t).set({ supplierId: input.supplierId, supplierName: sup.name, updatedAt: new Date() }).where(eq(t.id, r.id));
+  await audit(db, user, "update", "procurement", r.id, `${r.reqNo} supplier assigned: ${sup.name} (id ${input.supplierId})`);
+  refresh(r.id);
+  return ok(null);
 }
 
 const Answer = z.object({
@@ -101,7 +150,7 @@ const Answer = z.object({
 /** Write down the supplier's answer (kept in the history; the request shows the latest). */
 export async function recordSupplierAnswer(input: z.input<typeof Answer>): Promise<Result<null>> {
   const user = await requireUser();
-  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
   const p = Answer.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the answer");
   const d = p.data;
@@ -149,7 +198,7 @@ const Approval = z.object({ id: z.number().int().positive(), sellingRate: num.po
 export async function setCustomerApproval(input: z.input<typeof Approval>): Promise<Result<null>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can set the price and the customer's OK");
-  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
   const p = Approval.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the price");
   const d = p.data;
@@ -181,7 +230,7 @@ const NewPo = z.object({
 export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ id: number; poNo: string }>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can place a purchase order");
-  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
   const p = NewPo.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the order");
   const d = p.data;
@@ -197,25 +246,28 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
     if (!r.customerApprovedAt) return fail(`${r.reqNo}: the customer has not approved the price yet`);
     if (r.supplierRate == null) return fail(`${r.reqNo}: no supplier rate`);
   }
-  const suppliers = new Set(rows.map((r) => r.supplierName.trim().toLowerCase()));
-  if (suppliers.size > 1) return fail("One purchase order is for one supplier — these requests are for different suppliers");
+  // suppliers are compared by ID only (never by name)
+  const sp = poSupplierProblem(rows.map((r) => ({ reqNo: r.reqNo, supplierId: r.supplierId })));
+  if (sp) return fail(sp);
+  const [supplier] = await db.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, rows[0].supplierId!));
+  if (!supplier) return fail("The supplier is not in the Suppliers list any more");
   try {
     const res = await db.transaction(async (tx) => {
       const poNo = `PO-${pad(await nextNumber(tx, "PO"))}`;
       const lines = rows.map((r) => {
         const metres = d.metres?.[String(r.id)] ?? Math.min(r.metres, r.availableMtr ?? r.metres);
         if (r.availableMtr != null && metres > r.availableMtr) throw new Error(`${r.reqNo}: the supplier confirmed only ${r.availableMtr} m`);
-        return { requestId: r.id, fabricCode: r.fabricCode, description: r.fabricDesc, metres, rate: r.supplierRate!, amount: round2(metres * r.supplierRate!) };
+        return { requestId: r.id, fabricCode: r.fabricCode, description: r.fabricDesc, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, metres, rate: r.supplierRate!, amount: round2(metres * r.supplierRate!) };
       });
       const [po] = await tx
         .insert(schema.procurementPos)
-        .values({ poNo, supplierId: rows[0].supplierId, supplierName: rows[0].supplierName, orderDate: today(), expectedDate: d.expectedDate, total: round2(lines.reduce((a, l) => a + l.amount, 0)), note: d.note || null, createdBy: user.name })
+        .values({ poNo, supplierId: supplier.id, supplierName: supplier.name, orderDate: today(), expectedDate: d.expectedDate, total: round2(lines.reduce((a, l) => a + l.amount, 0)), note: d.note || null, createdBy: user.name })
         .returning({ id: schema.procurementPos.id, poNo: schema.procurementPos.poNo });
       await tx.insert(schema.procurementPoLines).values(lines.map((l) => ({ ...l, poId: po.id })));
       // linked only if still free (two people ordering at once: the second finds them taken)
       const taken = await tx.update(t).set({ poId: po.id, updatedAt: new Date() }).where(and(inArray(t.id, d.requestIds), isNull(t.poId))).returning({ id: t.id });
       if (taken.length !== d.requestIds.length) throw new Error("A request was ordered by someone else just now — refresh");
-      await audit(tx, user, "create", "purchase-order", po.id, `${poNo} ${rows[0].supplierName}: ${lines.map((l) => `${l.fabricCode} ${l.metres} m`).join(", ")}`);
+      await audit(tx, user, "create", "purchase-order", po.id, `${poNo} ${supplier.name} (id ${supplier.id}): ${lines.map((l) => `${[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" / ")} ${l.fabricCode} ${l.metres} m`).join(", ")}`);
       return po;
     });
     refresh();
@@ -229,7 +281,7 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
 /** The fabric came from the supplier (for the customer's order — NOT added to shop stock). */
 export async function receivePo(input: { id: number; date?: string }): Promise<Result<null>> {
   const user = await requireUser();
-  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  if (!(await ready())) return fail("Update the database first (migration 0040)");
   const db = await getDb();
   const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, input.id));
   if (!po) return fail("Purchase order not found");
@@ -281,13 +333,20 @@ export async function cancelRequest(input: { id: number; reason: string }): Prom
   return ok(null);
 }
 
-/** Link a supplier catalogue (PDF) to a supplier in Suppliers — new requests from it then carry that supplier. */
+/** Set the supplier of a catalogue (PDF) — from the Suppliers list, with an audit row (old → new). New requests from it carry that supplier; requests already made keep theirs. Owner / partner. */
 export async function linkCatalogueSupplier(input: { versionId: number; supplierId: number | null }): Promise<Result<null>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can link suppliers");
   const db = await getDb();
-  await db.update(schema.catalogueVersions).set({ supplierId: input.supplierId }).where(eq(schema.catalogueVersions.id, input.versionId));
-  await audit(db, user, "update", "catalogue-version", input.versionId, `supplier → ${input.supplierId ?? "none"}`);
+  const v = schema.catalogueVersions;
+  const [cur] = await db.select({ supplierId: v.supplierId, name: v.sourcePdf, assignment: v.supplierAssignment }).from(v).where(eq(v.id, input.versionId));
+  if (!cur) return fail("Catalogue not found");
+  if (input.supplierId != null) {
+    const [sup] = await db.select({ id: schema.suppliers.id }).from(schema.suppliers).where(eq(schema.suppliers.id, input.supplierId));
+    if (!sup) return fail("That supplier is not in the Suppliers list");
+  }
+  await db.update(v).set({ supplierId: input.supplierId, supplierAssignment: input.supplierId == null ? (cur.assignment === "pending_identification" ? "pending_identification" : "unassigned") : "assigned", supplierBasis: `linked by ${user.name}` }).where(eq(v.id, input.versionId));
+  await audit(db, user, "update", "catalogue-version", input.versionId, `${cur.name}: supplier ${cur.supplierId ?? "none"} → ${input.supplierId ?? "none"}`);
   revalidatePath("/procurement/catalogue");
   return ok(null);
 }

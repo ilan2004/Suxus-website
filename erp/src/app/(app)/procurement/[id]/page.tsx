@@ -3,11 +3,13 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
+import { getDb, schema } from "@/lib/db";
 import { PageHeader } from "@/components/app/page-header";
 import { requestFull } from "@/lib/procurement";
 import { cn, fmtDate, rupees } from "@/lib/utils";
 import { Confirmation, NoStockNote, StageBadge } from "../ui";
 import { RequestActions } from "./actions";
+import { AssignSupplier } from "./assign-supplier";
 
 export const metadata = { title: "Supplier request" };
 
@@ -20,13 +22,14 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const r = await requestFull(Number((await params).id));
   if (!r) notFound();
   const prices = can(session.role, "prices");
+  const suppliers = prices && r.supplierId == null ? await (await getDb()).select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).orderBy(schema.suppliers.name) : [];
   const reached = r.stage === "partial" ? 1 : FLOW.indexOf(r.stage as (typeof FLOW)[number]);
   return (
     <>
       <PageHeader
         title={`${r.reqNo} · ${r.fabricCode}`}
         ml="സപ്ലയർ അന്വേഷണം"
-        description={`${r.metres} m from ${r.supplierName} · asked by ${r.createdBy ?? "—"} on ${fmtDate(r.createdAt.slice(0, 10))}`}
+        description={`${r.metres} m · ${r.supplierId == null ? "Supplier not assigned" : `supplier ${r.supplierName}`} · asked by ${r.createdBy ?? "—"} on ${fmtDate(r.createdAt.slice(0, 10))}`}
         actions={<Link href="/procurement" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">All requests</Link>}
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
@@ -36,7 +39,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             {r.swatch?.thumb && <img src={r.swatch.thumb} alt="" className="h-20 w-32 rounded-lg border object-cover" />}
             <div className="grid min-w-0 flex-1 gap-0.5">
               <p className="text-xl font-semibold">{r.fabricCode} <span className="text-base font-normal text-muted-foreground">· {r.metres} m</span></p>
-              <p className="text-sm text-muted-foreground">{r.supplierName}{r.fabricDesc ? ` · ${r.fabricDesc}` : ""}</p>
+              <p className="text-sm" data-testid="req-supplier">Supplier: {r.supplierId == null ? <b className="text-warning">Supplier not assigned</b> : <b>{r.supplierName}</b>}</p>
+              <p className="text-sm text-muted-foreground" data-testid="req-identity">{[r.brandName && `Brand ${r.brandName}`, r.catalogueName && `Catalogue ${r.catalogueName}`, r.quality && `Quality ${r.quality}`].filter(Boolean).join(" · ") || "Brand / catalogue / quality not recorded"}{r.fabricDesc ? ` · ${r.fabricDesc}` : ""}</p>
               {r.swatch && r.swatch.identifierType !== "confirmed_fabric_code" && <p className="text-xs text-warning">Catalogue code not confirmed by the supplier yet — confirm it when you ask</p>}
               <p className="text-sm">
                 {r.orderId ? <>For <Link href={`/orders/${r.orderId}`} className="font-medium underline" data-testid="link-order">{r.orderNo}</Link>{r.customerName ? ` · ${r.customerName}` : ""}</> : r.webOrder ? <>For <Link href={`/web-orders/${r.webOrder.id}`} className="font-medium underline">website order #{r.webOrder.id}</Link> · {r.webOrder.name}</> : r.customerName ? <>For {r.customerName}</> : <span className="text-muted-foreground">Not linked to an order</span>}
@@ -127,10 +131,13 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           )}
           <NoStockNote />
         </div>
+        <div className="grid content-start gap-4">
+        {prices && r.supplierId == null && !r.poId && r.stage !== "cancelled" && <AssignSupplier id={r.id} suppliers={suppliers} />}
         <RequestActions
           r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, supplierRate: r.supplierRate, sellingRate: r.sellingRate, leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, confirmedDays: r.confirmedDays }}
           prices={prices}
         />
+        </div>
       </div>
     </>
   );

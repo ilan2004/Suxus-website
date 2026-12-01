@@ -13,15 +13,16 @@ export default async function NewRequestPage({ searchParams }: { searchParams: P
   await requireUser();
   const sp = await searchParams;
   const feat = await features();
-  if (!feat.procurement) return <p className="rounded-xl border bg-card p-6 text-sm">Procurement is not in the database yet (migration 0039).</p>;
+  if (!feat.procurement) return <p className="rounded-xl border bg-card p-6 text-sm">Procurement is not in the database yet (migration 0040).</p>;
   const db = await getDb();
   const suppliers = await db.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).orderBy(schema.suppliers.name);
   let item = null;
   if (sp.item && feat.catalogue) {
     const [r] = await db
-      .select({ id: schema.catalogueItems.id, code: schema.catalogueItems.printedIdentifier, collection: schema.catalogueItems.collectionName, thumbKey: schema.catalogueItems.thumbKey, type: schema.catalogueItems.identifierType, supplierName: schema.catalogueVersions.supplierName, supplierId: schema.catalogueVersions.supplierId, sourcePdf: schema.catalogueVersions.sourcePdf, page: schema.catalogueItems.sourcePage })
+      .select({ id: schema.catalogueItems.id, code: schema.catalogueItems.printedIdentifier, collection: schema.catalogueItems.collectionName, thumbKey: schema.catalogueItems.thumbKey, type: schema.catalogueItems.identifierType, versionId: schema.catalogueVersions.id, brandName: schema.catalogueVersions.brandName, catalogueName: schema.catalogueVersions.catalogueName, assignment: schema.catalogueVersions.supplierAssignment, supplierId: schema.catalogueVersions.supplierId, supplierMasterName: schema.suppliers.name, sourcePdf: schema.catalogueVersions.sourcePdf, page: schema.catalogueItems.sourcePage })
       .from(schema.catalogueItems)
       .innerJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, schema.catalogueItems.versionId))
+      .leftJoin(schema.suppliers, eq(schema.suppliers.id, schema.catalogueVersions.supplierId))
       .where(eq(schema.catalogueItems.id, Number(sp.item)));
     if (r) item = { ...r, thumb: mediaUrl(r.thumbKey) };
   }

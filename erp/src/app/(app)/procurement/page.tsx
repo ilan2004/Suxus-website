@@ -17,7 +17,7 @@ export default async function ProcurementPage({ searchParams }: { searchParams: 
     return (
       <>
         <PageHeader title="Supplier orders" ml="സപ്ലയർ ഓർഡർ" />
-        <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Procurement is not in the database yet (migration 0039).</p>
+        <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Procurement is not in the database yet (migration 0040).</p>
       </>
     );
   const sp = await searchParams;

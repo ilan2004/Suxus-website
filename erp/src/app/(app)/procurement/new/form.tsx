@@ -6,8 +6,9 @@ import { Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { createRequest, searchCatalogue, type CatalogueHit } from "@/lib/actions/procurement";
+import { NO_SUPPLIER } from "@/lib/supplier-map";
 
-type Picked = { id: number | null; code: string; desc: string; supplierName: string; supplierId: number | null; thumb: string | null; type?: string };
+type Picked = { id: number | null; code: string; desc: string; supplierName: string; supplierId: number | null; brand: string | null; catalogue: string | null; quality: string | null; pending: boolean; thumb: string | null; type?: string };
 const TYPE: Record<string, string> = { confirmed_fabric_code: "confirmed code", pending_identifier: "code — supplier to confirm", swatch_number_only: "swatch number" };
 
 export function NewRequestForm({
@@ -17,19 +18,19 @@ export function NewRequestForm({
   catalogueOn,
 }: {
   suppliers: { id: number; name: string }[];
-  item: { id: number; code: string | null; collection: string | null; thumb: string | null; type: string; supplierName: string; supplierId: number | null; sourcePdf: string; page: number } | null;
+  item: { id: number; code: string | null; collection: string | null; thumb: string | null; type: string; supplierMasterName: string | null; supplierId: number | null; brandName: string | null; catalogueName: string | null; assignment: string; sourcePdf: string; page: number } | null;
   forOrder: { kind: "order" | "web"; id: number; label: string } | null;
   catalogueOn: boolean;
 }) {
   const router = useRouter();
   const [picked, setPicked] = React.useState<Picked | null>(
-    item ? { id: item.id, code: item.code ?? "", desc: [item.collection, `${item.sourcePdf} p${item.page}`].filter(Boolean).join(" · "), supplierName: item.supplierName, supplierId: item.supplierId, thumb: item.thumb, type: item.type } : null,
+    item ? { id: item.id, code: item.code ?? "", desc: `${item.sourcePdf} p${item.page}`, supplierName: item.assignment === "assigned" ? (item.supplierMasterName ?? NO_SUPPLIER) : NO_SUPPLIER, supplierId: item.assignment === "assigned" ? item.supplierId : null, brand: item.brandName, catalogue: item.catalogueName, quality: item.collection, pending: item.assignment !== "assigned", thumb: item.thumb, type: item.type } : null,
   );
   const [q, setQ] = React.useState("");
   const [hits, setHits] = React.useState<CatalogueHit[]>([]);
   const [searching, setSearching] = React.useState(false);
   const [byHand, setByHand] = React.useState(!catalogueOn);
-  const [hand, setHand] = React.useState({ code: "", supplierName: "", supplierId: null as number | null, desc: "" });
+  const [hand, setHand] = React.useState({ code: "", supplierId: null as number | null, brand: "", catalogue: "", quality: "", desc: "" });
   const [metres, setMetres] = React.useState("");
   const [note, setNote] = React.useState("");
   const [pending, start] = React.useTransition();
@@ -48,16 +49,15 @@ export function NewRequestForm({
     };
   }, [q, byHand]);
 
-  const fabric = byHand ? (hand.code && hand.supplierName ? { id: null, code: hand.code, desc: hand.desc, supplierName: hand.supplierName, supplierId: hand.supplierId, thumb: null } : null) : picked;
+  const fabric = byHand ? (hand.code && hand.supplierId ? { id: null, code: hand.code, desc: hand.desc, supplierName: suppliers.find((x) => x.id === hand.supplierId)?.name ?? "", supplierId: hand.supplierId, brand: hand.brand || null, catalogue: hand.catalogue || null, quality: hand.quality || null, pending: false, thumb: null } : null) : picked;
   const submit = () =>
     start(async () => {
       if (!fabric) return void toast.error("Choose the fabric");
       const r = await createRequest({
         catalogueItemId: fabric.id,
-        fabricCode: fabric.code,
+        // from a catalogue the server takes supplier, brand, catalogue, quality and code from the catalogue itself
+        ...(fabric.id ? {} : { fabricCode: fabric.code, supplierId: fabric.supplierId, brandName: fabric.brand ?? undefined, catalogueName: fabric.catalogue ?? undefined, quality: fabric.quality ?? undefined }),
         fabricDesc: fabric.desc || undefined,
-        supplierId: fabric.supplierId,
-        supplierName: fabric.supplierName,
         metres: Number(metres),
         orderId: forOrder?.kind === "order" ? forOrder.id : null,
         webOrderId: forOrder?.kind === "web" ? forOrder.id : null,
@@ -82,12 +82,14 @@ export function NewRequestForm({
         {byHand ? (
           <div className="grid gap-2 sm:grid-cols-2">
             <input placeholder="Supplier's fabric code" value={hand.code} onChange={(e) => setHand({ ...hand, code: e.target.value })} className="h-11 rounded-md border bg-background px-3" data-testid="hand-code" />
-            <select value={hand.supplierId ?? ""} onChange={(e) => { const s = suppliers.find((x) => x.id === Number(e.target.value)); setHand({ ...hand, supplierId: s?.id ?? null, supplierName: s?.name ?? hand.supplierName }); }} className="h-11 rounded-md border bg-background px-3">
-              <option value="">Supplier from the list…</option>
+            <select value={hand.supplierId ?? ""} onChange={(e) => setHand({ ...hand, supplierId: e.target.value ? Number(e.target.value) : null })} className="h-11 rounded-md border bg-background px-3" data-testid="hand-supplier">
+              <option value="">Supplier (from the Suppliers list)…</option>
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <input placeholder="or supplier name" value={hand.supplierName} onChange={(e) => setHand({ ...hand, supplierName: e.target.value, supplierId: null })} className="h-11 rounded-md border bg-background px-3" data-testid="hand-supplier" />
-            <input placeholder="Colour / quality (optional)" value={hand.desc} onChange={(e) => setHand({ ...hand, desc: e.target.value })} className="h-11 rounded-md border bg-background px-3" />
+            <input placeholder="Brand (e.g. Qmax World)" value={hand.brand} onChange={(e) => setHand({ ...hand, brand: e.target.value })} className="h-11 rounded-md border bg-background px-3" data-testid="hand-brand" />
+            <input placeholder="Catalogue (e.g. Corporate Culture)" value={hand.catalogue} onChange={(e) => setHand({ ...hand, catalogue: e.target.value })} className="h-11 rounded-md border bg-background px-3" data-testid="hand-catalogue" />
+            <input placeholder="Quality (e.g. CHEMISTRY, 2/60s PC)" value={hand.quality} onChange={(e) => setHand({ ...hand, quality: e.target.value })} className="h-11 rounded-md border bg-background px-3 sm:col-span-2" data-testid="hand-quality" />
+            <input placeholder="Colour / shade note (optional)" value={hand.desc} onChange={(e) => setHand({ ...hand, desc: e.target.value })} className="h-11 rounded-md border bg-background px-3 sm:col-span-2" />
           </div>
         ) : picked ? (
           <div className="flex items-center gap-3 rounded-lg border p-2" data-testid="picked">
@@ -95,7 +97,9 @@ export function NewRequestForm({
             {picked.thumb && <img src={picked.thumb} alt="" className="h-16 w-24 rounded object-cover" />}
             <div className="min-w-0 flex-1">
               <p className="text-lg font-semibold">{picked.code}</p>
-              <p className="truncate text-sm text-muted-foreground">{picked.supplierName} · {picked.desc}</p>
+              <p className="text-sm" data-testid="picked-supplier">Supplier: <b className={picked.pending ? "text-warning" : ""}>{picked.supplierName}</b></p>
+              <p className="truncate text-sm text-muted-foreground" data-testid="picked-identity">{[picked.brand && `Brand ${picked.brand}`, picked.catalogue, picked.quality].filter(Boolean).join(" · ")} · {picked.desc}</p>
+              {picked.pending && <p className="text-xs text-warning">Supplier not assigned for this catalogue — you can save the request, but it cannot be ordered until the owner assigns a supplier.</p>}
               {picked.type && picked.type !== "confirmed_fabric_code" && <p className="text-xs text-warning">{TYPE[picked.type] ?? picked.type} — confirm the code with the supplier</p>}
             </div>
             <button type="button" className="text-sm underline" onClick={() => setPicked(null)}>Change</button>
@@ -109,12 +113,12 @@ export function NewRequestForm({
             </label>
             <div className="grid max-h-96 gap-1 overflow-y-auto">
               {hits.map((h) => (
-                <button key={h.id} type="button" onClick={() => setPicked({ id: h.id, code: h.code ?? "", desc: [h.collection, `${h.sourcePdf} p${h.page}`].filter(Boolean).join(" · "), supplierName: h.supplierName, supplierId: h.supplierId, thumb: h.thumb, type: h.type })} className="flex items-center gap-3 rounded-lg border p-2 text-left hover:bg-accent" data-testid="cat-hit">
+                <button key={h.id} type="button" onClick={() => setPicked({ id: h.id, code: h.code ?? "", desc: `${h.sourcePdf} p${h.page}`, supplierName: h.assignment === "assigned" ? (h.supplierMasterName ?? NO_SUPPLIER) : NO_SUPPLIER, supplierId: h.assignment === "assigned" ? h.supplierId : null, brand: h.brandName, catalogue: h.catalogueName, quality: h.collection, pending: h.assignment !== "assigned", thumb: h.thumb, type: h.type })} className="flex items-center gap-3 rounded-lg border p-2 text-left hover:bg-accent" data-testid="cat-hit">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {h.thumb ? <img src={h.thumb} alt="" className="h-12 w-16 rounded object-cover" /> : <span className="h-12 w-16 rounded bg-muted" />}
                   <span className="min-w-0 flex-1">
-                    <b>{h.code}</b> <span className="text-sm text-muted-foreground">· {h.supplierName}{h.label !== "Original" ? ` (${h.label})` : ""}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{h.collection} · {TYPE[h.type] ?? h.type}</span>
+                    <b>{h.code}</b> <span className="text-sm text-muted-foreground">· {h.assignment === "assigned" ? (h.supplierMasterName ?? NO_SUPPLIER) : NO_SUPPLIER} · {h.brandName ?? "—"}{h.label !== "Original" ? ` (${h.label})` : ""}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{[h.catalogueName, h.collection].filter(Boolean).join(" · ")} · {TYPE[h.type] ?? h.type}</span>
                   </span>
                 </button>
               ))}

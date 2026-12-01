@@ -281,6 +281,13 @@
       "when": 1796016992125,
       "tag": "0039_procurement",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796116898211,
+      "tag": "0040_p3_supplier_identity",
+      "breakpoints": true
     }
   ]
 }

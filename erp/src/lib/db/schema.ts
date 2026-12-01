@@ -113,7 +113,7 @@ export const customers = pgTable(
   (t) => [index("customers_phone_idx").on(t.phone), index("customers_name_idx").on(t.name)],
 );
 
-export const suppliers = pgTable("suppliers", {
+export const suppliersColumns = () => ({
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   type: text("type"),
@@ -131,6 +131,7 @@ export const suppliers = pgTable("suppliers", {
   createdAt: created(),
   updatedAt: updated(),
 });
+export const suppliers = pgTable("suppliers", suppliersColumns());
 
 /* ───────────────────────── Fabric ───────────────────────── */
 
@@ -905,7 +906,16 @@ export const catalogueVersions = pgTable(
     id: serial("id").primaryKey(),
     /** the supplier, once linked to Suppliers (the PDF's supplier name is kept below either way) */
     supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    /** the label the importer gave the PDF — a SOURCE label only; the supplier is supplier_id */
     supplierName: text("supplier_name").notNull(),
+    /** brand as the customer knows it (Qmax World, Shree Uniforms, Darshan Valji …) — never the supplier (0040) */
+    brandName: text("brand_name"),
+    /** the catalogue / range name (FORD PLUS 36", MiniXpress …) (0040) */
+    catalogueName: text("catalogue_name"),
+    /** assigned | unassigned | pending_identification (Accord) (0040) */
+    supplierAssignment: text("supplier_assignment").notNull().default("unassigned"),
+    /** why the supplier was set: "Owner-approved mapping 01-12-2026", "linked by <name>" (0040) */
+    supplierBasis: text("supplier_basis"),
     /** file name of the original PDF, as received */
     sourcePdf: text("source_pdf").notNull(),
     /** "Original", "MINI HUB v1", "MINI HUB v2" */
@@ -1002,7 +1012,13 @@ export const procurementRequests = pgTable(
     /** collection / catalogue / colour words, as shown to staff */
     fabricDesc: text("fabric_desc"),
     supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    /** display only — derived from the supplier master (or "Supplier not assigned"); every comparison uses supplier_id */
     supplierName: text("supplier_name").notNull(),
+    /** the fabric's identity — brand, catalogue and quality are kept with the code, so the same code under another quality is another fabric (0040) */
+    catalogueVersionId: integer("catalogue_version_id").references(() => catalogueVersions.id, { onDelete: "set null" }),
+    brandName: text("brand_name"),
+    catalogueName: text("catalogue_name"),
+    quality: text("quality"),
     metres: money("metres").notNull(),
     /** whose order it is for */
     customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
@@ -1089,6 +1105,11 @@ export const procurementPoLines = pgTable(
     requestId: integer("request_id").references(() => procurementRequests.id, { onDelete: "set null" }),
     fabricCode: text("fabric_code").notNull(),
     description: text("description"),
+    /** the fabric's identity as ordered (0040) */
+    catalogueVersionId: integer("catalogue_version_id").references(() => catalogueVersions.id, { onDelete: "set null" }),
+    brandName: text("brand_name"),
+    catalogueName: text("catalogue_name"),
+    quality: text("quality"),
     metres: money("metres").notNull(),
     rate: money("rate").notNull(),
     amount: money("amount").notNull(),

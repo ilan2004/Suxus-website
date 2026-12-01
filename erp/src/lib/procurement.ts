@@ -56,7 +56,7 @@ export const STALE_DAYS = 3;
 const reqCols = () => {
   const t = schema.procurementRequests;
   return {
-    id: t.id, reqNo: t.reqNo, fabricCode: t.fabricCode, fabricDesc: t.fabricDesc, supplierId: t.supplierId, supplierName: t.supplierName, metres: t.metres,
+    id: t.id, reqNo: t.reqNo, fabricCode: t.fabricCode, fabricDesc: t.fabricDesc, supplierId: t.supplierId, supplierName: t.supplierName, catalogueVersionId: t.catalogueVersionId, brandName: t.brandName, catalogueName: t.catalogueName, quality: t.quality, metres: t.metres,
     status: t.status, availableMtr: t.availableMtr, supplierRate: t.supplierRate, moqMtr: t.moqMtr, leadDays: t.leadDays, supplierRef: t.supplierRef,
     confirmedAt: t.confirmedAt, confirmedVia: t.confirmedVia, sellingRate: t.sellingRate, customerApprovedAt: t.customerApprovedAt, customerApprovedBy: t.customerApprovedBy,
     customerApprovalNote: t.customerApprovalNote, poId: t.poId, receivedAt: t.receivedAt, cancelledReason: t.cancelledReason, note: t.note, createdBy: t.createdBy,
@@ -85,15 +85,16 @@ async function selectRequests(where: SQL | undefined, limit = 300) {
 export type RequestRow = Awaited<ReturnType<typeof selectRequests>>[number];
 
 /** The list page: one stage (or all open), searched by code / supplier / customer / PR no. */
-export async function requestList(f: { stage?: string; q?: string }) {
+export async function requestList(f: { stage?: string; q?: string; supplierId?: number }) {
   const t = schema.procurementRequests;
   const w: SQL[] = [];
   const st = STAGES.find((s) => s.key === f.stage)?.key;
   if (st) w.push(stageWhere(st));
   else if (f.stage !== "all") w.push(and(ne(t.status, "cancelled"), isNull(t.receivedAt))!);
+  if (f.supplierId) w.push(eq(t.supplierId, f.supplierId));
   if (f.q?.trim()) {
     const q = `%${f.q.trim()}%`;
-    w.push(or(ilike(t.fabricCode, q), ilike(t.supplierName, q), ilike(t.reqNo, q), ilike(schema.customers.name, q), ilike(schema.orders.orderNo, q))!);
+    w.push(or(ilike(t.fabricCode, q), ilike(t.supplierName, q), ilike(t.brandName, q), ilike(t.catalogueName, q), ilike(t.quality, q), ilike(t.reqNo, q), ilike(schema.customers.name, q), ilike(schema.orders.orderNo, q))!);
   }
   return selectRequests(w.length ? and(...w) : undefined);
 }
@@ -121,7 +122,7 @@ export async function requestFull(id: number) {
           .innerJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, schema.catalogueItems.versionId))
           .where(eq(schema.catalogueItems.id, r.catalogueItemId))
       : Promise.resolve([]),
-    purchaseHistory({ code: r.fabricCode, excludePo: r.poId }),
+    purchaseHistory({ code: r.fabricCode, supplierId: r.supplierId, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, sameIdentity: true, excludePo: r.poId }),
     r.webOrderId ? db.select({ id: schema.webOrders.id, name: schema.webOrders.name }).from(schema.webOrders).where(eq(schema.webOrders.id, r.webOrderId)) : Promise.resolve([]),
   ]);
   const it = item[0];
@@ -135,17 +136,29 @@ export async function requestFull(id: number) {
 }
 export type RequestFull = NonNullable<Awaited<ReturnType<typeof requestFull>>>;
 
-/** Purchase history: PO lines, newest first — by supplier, by fabric code, or all. */
-export async function purchaseHistory(f: { code?: string; supplier?: string; excludePo?: number | null; limit?: number }) {
+/**
+ * Purchase history: PO lines, newest first — by supplier (ID), by fabric code, or all. With sameIdentity the lines are only
+ * those of the SAME fabric: same supplier, catalogue, quality and code (the same code under another quality is another fabric).
+ */
+export async function purchaseHistory(f: { code?: string; supplierId?: number | null; supplier?: string; quality?: string | null; sameIdentity?: boolean; catalogueVersionId?: number | null; brandName?: string | null; catalogueName?: string | null; excludePo?: number | null; limit?: number }) {
   const db = await getDb();
   const l = schema.procurementPoLines;
   const p = schema.procurementPos;
   const w: SQL[] = [];
   if (f.code) w.push(eq(l.fabricCode, f.code));
-  if (f.supplier) w.push(ilike(p.supplierName, `%${f.supplier}%`));
+  if (f.supplierId) w.push(eq(p.supplierId, f.supplierId));
+  else if (f.sameIdentity && f.supplierId == null) w.push(isNull(p.supplierId));
+  if (f.supplier && !f.sameIdentity) w.push(ilike(p.supplierName, `%${f.supplier}%`));
+  if (f.quality) w.push(eq(l.quality, f.quality));
+  if (f.sameIdentity) {
+    w.push(f.catalogueVersionId ? eq(l.catalogueVersionId, f.catalogueVersionId) : isNull(l.catalogueVersionId));
+    w.push(f.brandName ? eq(l.brandName, f.brandName) : isNull(l.brandName));
+    w.push(f.catalogueName ? eq(l.catalogueName, f.catalogueName) : isNull(l.catalogueName));
+    w.push(f.quality ? eq(l.quality, f.quality) : isNull(l.quality));
+  }
   if (f.excludePo) w.push(ne(p.id, f.excludePo));
   const rows = await db
-    .select({ poId: p.id, poNo: p.poNo, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, fabricCode: l.fabricCode, description: l.description, metres: l.metres, rate: l.rate, amount: l.amount, requestId: l.requestId })
+    .select({ poId: p.id, poNo: p.poNo, supplierId: p.supplierId, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, fabricCode: l.fabricCode, brandName: l.brandName, catalogueName: l.catalogueName, quality: l.quality, description: l.description, metres: l.metres, rate: l.rate, amount: l.amount, requestId: l.requestId })
     .from(l)
     .innerJoin(p, eq(p.id, l.poId))
     .where(w.length ? and(...w) : undefined)
@@ -155,14 +168,15 @@ export async function purchaseHistory(f: { code?: string; supplier?: string; exc
 }
 
 /** Purchase orders (newest first) with their line count. */
-export async function poList(f: { supplier?: string; status?: string }) {
+export async function poList(f: { supplier?: string; supplierId?: number; status?: string }) {
   const db = await getDb();
   const p = schema.procurementPos;
   const w: SQL[] = [];
-  if (f.supplier) w.push(ilike(p.supplierName, `%${f.supplier}%`));
+  if (f.supplierId) w.push(eq(p.supplierId, f.supplierId));
+  else if (f.supplier) w.push(ilike(p.supplierName, `%${f.supplier}%`));
   if (f.status) w.push(eq(p.status, f.status));
   return db
-    .select({ id: p.id, poNo: p.poNo, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, total: p.total, lines: sql<number>`(select count(*) from procurement_po_lines l where l.po_id = ${p.id})`.mapWith(Number) })
+    .select({ id: p.id, poNo: p.poNo, supplierId: p.supplierId, supplierName: p.supplierName, status: p.status, orderDate: p.orderDate, expectedDate: p.expectedDate, receivedDate: p.receivedDate, total: p.total, lines: sql<number>`(select count(*) from procurement_po_lines l where l.po_id = ${p.id})`.mapWith(Number) })
     .from(p)
     .where(w.length ? and(...w) : undefined)
     .orderBy(desc(p.id))
@@ -174,7 +188,7 @@ export async function poFull(id: number) {
   const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, id));
   if (!po) return null;
   const lines = await db
-    .select({ id: schema.procurementPoLines.id, fabricCode: schema.procurementPoLines.fabricCode, description: schema.procurementPoLines.description, metres: schema.procurementPoLines.metres, rate: schema.procurementPoLines.rate, amount: schema.procurementPoLines.amount, requestId: schema.procurementPoLines.requestId, reqNo: schema.procurementRequests.reqNo, orderId: schema.procurementRequests.orderId, orderNo: schema.orders.orderNo, customerName: schema.customers.name })
+    .select({ id: schema.procurementPoLines.id, fabricCode: schema.procurementPoLines.fabricCode, brandName: schema.procurementPoLines.brandName, catalogueName: schema.procurementPoLines.catalogueName, quality: schema.procurementPoLines.quality, description: schema.procurementPoLines.description, metres: schema.procurementPoLines.metres, rate: schema.procurementPoLines.rate, amount: schema.procurementPoLines.amount, requestId: schema.procurementPoLines.requestId, reqNo: schema.procurementRequests.reqNo, orderId: schema.procurementRequests.orderId, orderNo: schema.orders.orderNo, customerName: schema.customers.name })
     .from(schema.procurementPoLines)
     .leftJoin(schema.procurementRequests, eq(schema.procurementRequests.id, schema.procurementPoLines.requestId))
     .leftJoin(schema.orders, eq(schema.orders.id, schema.procurementRequests.orderId))
@@ -197,7 +211,7 @@ export async function supplierCatalogues() {
   const v = schema.catalogueVersions;
   const t = schema.catalogueItems;
   return db
-    .select({ id: v.id, supplierName: v.supplierName, supplierId: v.supplierId, linkedName: schema.suppliers.name, sourcePdf: v.sourcePdf, label: v.versionLabel, n: sql<number>`count(${t.id})`.mapWith(Number), confirmed: sql<number>`count(${t.id}) filter (where ${t.identifierType} = 'confirmed_fabric_code')`.mapWith(Number) })
+    .select({ id: v.id, supplierName: v.supplierName, supplierId: v.supplierId, brandName: v.brandName, catalogueName: v.catalogueName, assignment: v.supplierAssignment, basis: v.supplierBasis, linkedName: schema.suppliers.name, sourcePdf: v.sourcePdf, label: v.versionLabel, n: sql<number>`count(${t.id})`.mapWith(Number), confirmed: sql<number>`count(${t.id}) filter (where ${t.identifierType} = 'confirmed_fabric_code')`.mapWith(Number) })
     .from(v)
     .leftJoin(t, eq(t.versionId, v.id))
     .leftJoin(schema.suppliers, eq(schema.suppliers.id, v.supplierId))

@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { mapCatalogue } from "../src/lib/supplier-map";
 
 const arg = (k: string) => {
   const i = process.argv.indexOf(`--${k}`);
@@ -44,7 +45,7 @@ function readCsv(file: string): Record<string, string>[] {
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
 }
 
-/** The supplier behind each PDF (by its name; linked to Suppliers by hand later). */
+/** The importer's source label for each PDF (kept as-is; the real supplier is supplier_id, from the approved mapping). */
 function supplierOf(pdf: string) {
   const p = pdf.toUpperCase();
   if (p.includes("DARSHAN VALJI")) return "Darshan Valji";
@@ -133,10 +134,15 @@ async function main() {
   try {
     await sql.begin(async (tx) => {
       const ids = new Map<string, number>();
+      // supplier masters (migration 0040 + its data fix): a catalogue takes its supplier ID from the Owner-approved mapping; one in no list stays unassigned
+      const masters = new Map<string, number>((await tx`select code, id from suppliers where code is not null`).map((r) => [String(r.code), Number(r.id)]));
       for (const [pdf, v] of versions) {
+        const m = mapCatalogue(pdf);
+        const supplierId = m?.supplier ? (masters.get(m.supplier) ?? null) : null;
         const [row] = await tx`
-          insert into catalogue_versions (supplier_name, source_pdf, version_label, pdf_key, page_count)
-          values (${supplierOf(pdf)}, ${pdf}, ${v.label}, ${`pdfs/${slug(pdf)}.pdf`}, ${v.pages})
+          insert into catalogue_versions (supplier_name, source_pdf, version_label, pdf_key, page_count, supplier_id, brand_name, catalogue_name, supplier_assignment, supplier_basis)
+          values (${supplierOf(pdf)}, ${pdf}, ${v.label}, ${`pdfs/${slug(pdf)}.pdf`}, ${v.pages}, ${supplierId}, ${m?.brand ?? null}, ${m ? (m.catalogue ?? pdf.replace(/\.pdf$/i, "")) : null},
+                  ${m ? (supplierId ? "assigned" : m.assignment) : "unassigned"}, ${m?.basis ?? null})
           on conflict (source_pdf) do update set version_label = excluded.version_label, pdf_key = excluded.pdf_key, page_count = greatest(catalogue_versions.page_count, excluded.page_count)
           returning id`;
         ids.set(pdf, row.id);

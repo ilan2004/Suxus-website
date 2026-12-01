@@ -43,9 +43,10 @@ export function RequestCard({ r }: { r: RequestRow }) {
         <span className="font-mono text-xs text-muted-foreground">{r.reqNo}</span>
         <b className="text-base">{r.fabricCode}</b>
         <span>{r.metres} m</span>
-        <span className="text-muted-foreground">from {r.supplierName}</span>
+        <span className={r.supplierId == null ? "text-warning" : "text-muted-foreground"} data-testid="card-supplier">{r.supplierId == null ? "Supplier not assigned" : `from ${r.supplierName}`}</span>
         <StageBadge stage={r.stage} className="ml-auto" />
       </div>
+      {(r.brandName || r.catalogueName || r.quality) && <div className="text-xs text-muted-foreground" data-testid="card-identity">{[r.brandName && `Brand ${r.brandName}`, r.catalogueName, r.quality].filter(Boolean).join(" · ")}</div>}
       <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         {r.customerName && <span>For {r.customerName}</span>}
         {r.orderNo && <span>{r.orderNo}</span>}

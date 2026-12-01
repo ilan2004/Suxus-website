@@ -40,11 +40,11 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
           </div>
           <p>To: <b>{po.supplierName}</b></p>
           <table className="w-full">
-            <thead className="border-b text-left text-xs text-muted-foreground"><tr><th className="py-1">#</th><th>Fabric code</th><th>Description</th><th className="text-right">Metres</th>{prices && <th className="text-right">Rate</th>}{prices && <th className="text-right">Amount</th>}</tr></thead>
+            <thead className="border-b text-left text-xs text-muted-foreground"><tr><th className="py-1">#</th><th>Fabric code</th><th>Brand · catalogue · quality</th><th className="text-right">Metres</th>{prices && <th className="text-right">Rate</th>}{prices && <th className="text-right">Amount</th>}</tr></thead>
             <tbody>
               {po.lines.map((l, i) => (
                 <tr key={l.id} className="border-b" data-testid="po-row">
-                  <td className="py-1">{i + 1}</td><td><b>{l.fabricCode}</b></td><td className="text-xs">{l.description}</td><td className="text-right">{l.metres}</td>
+                  <td className="py-1">{i + 1}</td><td><b>{l.fabricCode}</b></td><td className="text-xs" data-testid="po-identity">{[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" · ")}</td><td className="text-right">{l.metres}</td>
                   {prices && <td className="text-right">{rupees(l.rate)}</td>}{prices && <td className="text-right">{rupees(l.amount)}</td>}
                 </tr>
               ))}

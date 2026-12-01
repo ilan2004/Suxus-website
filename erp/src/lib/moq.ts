@@ -11,6 +11,12 @@
  * A rule's scope says what it covers (supplier < brand < catalogue < quality < code: the most specific rule wins); its basis says how metres
  * are added up — per_shade (each code on its own) or per_quality (all shades of that quality together) — always INSIDE one group.
  * Only a bulk group has an MOQ; individual orders are never forced into bulk-uniform MOQ rules.
+ *
+ * COMMITTED QUANTITY (Stage 3). MOQ is checked against the group's TOTAL committed requirement for the unit (Bulk Order × supplier × shade, or
+ * × quality) — never against one purchase order alone, so splitting a Bulk Order into several POs can neither pass nor bypass an MOQ.
+ * Only a quantity that is BOTH confirmed by the supplier (Available / Part) AND approved by the customer counts, at the LOWER of the two
+ * quantities; unanswered requests, customer approval pending, Not Available, cancelled quantities and anything above the supplier's
+ * confirmed availability are not counted. A quantity already on a live purchase order counts at its PO quantity.
  */
 export type GroupKind = "bulk" | "order" | "web" | "solo";
 export type Scope = "supplier" | "brand" | "catalogue" | "quality" | "code";
@@ -36,10 +42,22 @@ export function poGroupProblem(rows: { reqNo: string; groupKey: string | null }[
   return keys.size > 1 ? "Orders from different schools / orders cannot be combined — one purchase order is for one supplier and one order group" : null;
 }
 
-export type MoqRule = { id: number; supplierId: number; scope: Scope; brandName: string | null; catalogueVersionId: number | null; quality: string | null; fabricCode: string | null; basis: Basis; minMetres: number; active: boolean };
-export type MoqLine = { requestId: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; code: string; metres: number };
+/** noMoq = the supplier explicitly confirmed there is NO minimum (owner-recorded, with evidence) — different from "unknown" (no rule). minMetres is then null. */
+export type MoqRule = { id: number; supplierId: number; scope: Scope; brandName: string | null; catalogueVersionId: number | null; quality: string | null; fabricCode: string | null; basis: Basis; minMetres: number | null; noMoq: boolean; active: boolean };
+export type MoqLine = { onPo?: boolean; requestId: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; code: string; metres: number };
 
 const n = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+
+/**
+ * The quantity of one request that COUNTS towards MOQ. Supplier-confirmed (available / partly available) AND customer-approved, at the lower
+ * of the requested and the supplier-confirmed quantity; on a live purchase order it counts at the PO quantity. Everything else counts 0.
+ */
+export function committedMetres(r: { cancelled: boolean; status: string; customerApproved: boolean; metres: number; availableMtr: number | null; poLineMetres: number | null }): number {
+  if (r.cancelled) return 0;
+  if (r.poLineMetres != null) return r.poLineMetres;
+  if ((r.status === "available" || r.status === "partial") && r.customerApproved) return Math.max(0, Math.min(r.metres, r.availableMtr ?? r.metres));
+  return 0;
+}
 
 export function ruleMatches(r: MoqRule, l: MoqLine): boolean {
   if (!r.active || r.supplierId !== l.supplierId) return false;
@@ -75,9 +93,11 @@ export type UnitStatus = {
   moq: number | null;
   metres: number;
   /** met | short | not_set | not_applicable */
-  status: "met" | "short" | "not_set" | "not_applicable";
+  status: "met" | "short" | "not_set" | "not_applicable" | "no_moq";
   shortBy: number;
   requestIds: number[];
+  /** a live purchase order already exists in this unit */
+  hasPo?: boolean;
 };
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -87,6 +107,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
  */
 export function evaluateUnits(rules: MoqRule[], lines: MoqLine[]): UnitStatus[] {
   const units = new Map<string, UnitStatus>();
+  const onPoUnits = new Set<string>();
   for (const l of lines) {
     if (l.groupKind !== "bulk") {
       const key = `na|${l.groupKey ?? l.requestId}`;
@@ -97,12 +118,14 @@ export function evaluateUnits(rules: MoqRule[], lines: MoqLine[]): UnitStatus[] 
     const rule = resolveRule(rules, l);
     const basis: Basis = rule?.basis ?? "per_shade";
     const key = rule ? `${unitKeyOf(basis, l)}|r${rule.id}` : `${unitKeyOf("per_shade", l)}|none`;
-    const u = units.get(key) ?? { unitKey: unitKeyOf(basis, l), label: unitLabelOf(basis, l), groupKey: l.groupKey, supplierId: l.supplierId, ruleId: rule?.id ?? null, basis: rule ? basis : null, moq: rule?.minMetres ?? null, metres: 0, status: "not_set" as UnitStatus["status"], shortBy: 0, requestIds: [] };
+    const u = units.get(key) ?? { unitKey: unitKeyOf(basis, l), label: unitLabelOf(basis, l), groupKey: l.groupKey, supplierId: l.supplierId, ruleId: rule?.id ?? null, basis: rule ? basis : null, moq: rule?.noMoq ? null : (rule?.minMetres ?? null), metres: 0, status: (rule?.noMoq ? "no_moq" : "not_set") as UnitStatus["status"], shortBy: 0, requestIds: [] };
     u.metres = r2(u.metres + l.metres); if (l.requestId != null) u.requestIds.push(l.requestId);
+    if (l.onPo) onPoUnits.add(key);
     units.set(key, u);
   }
-  for (const u of units.values()) {
-    if (u.status === "not_applicable" || u.moq == null) continue;
+  for (const [key, u] of units) {
+    u.hasPo = onPoUnits.has(key);
+    if (u.status === "not_applicable" || u.status === "no_moq" || u.moq == null) continue;
     u.shortBy = r2(Math.max(0, u.moq - u.metres));
     u.status = u.shortBy > 0 ? "short" : "met";
   }
@@ -110,34 +133,48 @@ export function evaluateUnits(rules: MoqRule[], lines: MoqLine[]): UnitStatus[] 
 }
 
 export type MoqException = { groupKey: string; supplierId: number; unitKey: string; agreedMetres: number; status: string };
-export type PoMoqCheck = { ok: boolean; blocked: UnitStatus[]; awaitingOwner: UnitStatus[]; covered: UnitStatus[]; notSet: UnitStatus[]; met: UnitStatus[]; notApplicable: UnitStatus[] };
+export type PoMoqCheck = { ok: boolean; blocked: UnitStatus[]; awaitingOwner: UnitStatus[]; covered: UnitStatus[]; notSet: UnitStatus[]; met: UnitStatus[]; noMoq: UnitStatus[]; notApplicable: UnitStatus[] };
+
+const coveredBy = (u: UnitStatus, ex: MoqException[]) => ex.find((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey && e.status === "approved" && u.metres >= e.agreedMetres);
+const waiting = (u: UnitStatus, ex: MoqException[]) => ex.some((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey && e.status === "agreement_recorded");
 
 /**
- * Can this purchase order be placed? Below-MOQ units are BLOCKED by default. A unit below its MOQ passes only with an exception that has BOTH
- * the supplier's recorded agreement AND the owner's approval (status "approved") for the same group + supplier + unit, and the PO must carry at
- * least the agreed quantity. "MOQ Not Set" is not a block (there is nothing to enforce) but is reported.
+ * Can a purchase order be placed? `groupLines` = the group's COMMITTED lines for this supplier (everything already on live POs, everything else
+ * supplier-confirmed AND customer-approved, and this PO's lines at their PO quantity); `poRequestIds` = the requests on this PO.
+ * Only the units this PO touches are judged, each against the unit's TOTAL committed quantity — never against this PO alone.
+ *   - below MOQ                      → BLOCKED, unless an exception has BOTH the supplier's recorded agreement AND the owner's approval
+ *   - MOQ Not Set (no applicable rule) → BLOCKED (school Bulk Order groups); the owner records the supplier's MOQ, or that the supplier confirmed "No MOQ required"
+ *   - individual orders              → never blocked by MOQ
  */
-export function poMoqCheck(rules: MoqRule[], poLines: MoqLine[], exceptions: MoqException[]): PoMoqCheck {
-  const units = evaluateUnits(rules, poLines);
-  const out: PoMoqCheck = { ok: true, blocked: [], awaitingOwner: [], covered: [], notSet: [], met: [], notApplicable: [] };
-  for (const u of units) {
+export function poMoqCheck(rules: MoqRule[], groupLines: MoqLine[], poRequestIds: number[], exceptions: MoqException[]): PoMoqCheck {
+  const out: PoMoqCheck = { ok: true, blocked: [], awaitingOwner: [], covered: [], notSet: [], met: [], noMoq: [], notApplicable: [] };
+  for (const u of evaluateUnits(rules, groupLines)) {
+    if (!u.requestIds.some((id) => poRequestIds.includes(id))) continue;
     if (u.status === "not_applicable") out.notApplicable.push(u);
-    else if (u.status === "not_set") out.notSet.push(u);
+    else if (u.status === "no_moq") out.noMoq.push(u);
     else if (u.status === "met") out.met.push(u);
-    else {
-      const ex = exceptions.filter((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey);
-      const approved = ex.find((e) => e.status === "approved" && u.metres >= e.agreedMetres);
-      if (approved) out.covered.push(u);
-      else if (ex.some((e) => e.status === "agreement_recorded")) { out.awaitingOwner.push(u); out.blocked.push(u); }
-      else out.blocked.push(u);
-    }
+    else if (u.status === "not_set") { out.notSet.push(u); out.blocked.push(u); }
+    else if (coveredBy(u, exceptions)) out.covered.push(u);
+    else { if (waiting(u, exceptions)) out.awaitingOwner.push(u); out.blocked.push(u); }
   }
   out.ok = out.blocked.length === 0;
   return out;
 }
 
+/**
+ * Cancellation guard. `before` / `after` = the group's committed lines before and after a cancellation (or taking back a customer's approval).
+ * If the change would reduce a unit's committed total below its MOQ WHILE a purchase order exists in that unit, it is BLOCKED — unless the
+ * unit is covered by an approved exception (supplier's agreement + owner's approval). Prevents "order first, cancel the rest" from bypassing MOQ.
+ */
+export function cancelGuard(rules: MoqRule[], before: MoqLine[], after: MoqLine[], exceptions: MoqException[]): { ok: boolean; blocked: UnitStatus[] } {
+  const was = new Map(evaluateUnits(rules, before).map((u) => [u.unitKey, u]));
+  const blocked = evaluateUnits(rules, after).filter((u) => u.status === "short" && u.hasPo && (was.get(u.unitKey)?.metres ?? 0) > u.metres && !coveredBy(u, exceptions));
+  return { ok: blocked.length === 0, blocked };
+}
+
 export const moqText = (u: UnitStatus) =>
   u.status === "not_applicable" ? "Individual order — MOQ not applicable"
-  : u.status === "not_set" ? "MOQ Not Set"
-  : u.status === "met" ? `MOQ met — ${u.metres} m of ${u.moq} m`
-  : `Below MOQ — ${u.shortBy} m short (${u.metres} m of ${u.moq} m)`;
+  : u.status === "not_set" ? "MOQ Not Set — purchase order blocked until the owner records the supplier's MOQ (or that the supplier confirmed no MOQ)"
+  : u.status === "no_moq" ? "No MOQ required (supplier confirmed)"
+  : u.status === "met" ? `MOQ met — ${u.metres} m committed of ${u.moq} m`
+  : `Below MOQ — ${u.shortBy} m short (${u.metres} m committed of ${u.moq} m)`;

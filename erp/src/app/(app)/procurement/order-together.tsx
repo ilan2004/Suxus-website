@@ -11,7 +11,7 @@ import { addDays, rupees, today } from "@/lib/utils";
 type Row = { id: number; reqNo: string; supplierId: number | null; supplierName: string; groupKey: string | null; groupLabel: string; school: boolean; fabricCode: string; quality: string | null; metres: number; rate: number | null; leadDays: number | null };
 
 /** One purchase order = one supplier + ONE order group (one school Bulk Order / one individual order): other groups are disabled once one is ticked. */
-export function OrderTogether({ rows }: { rows: Row[] }) {
+export function OrderTogether({ rows, lotMoq }: { rows: Row[]; lotMoq: Record<string, { blocked: boolean; lines: string[] }> }) {
   const router = useRouter();
   const [picked, setPicked] = React.useState<number[]>([]);
   const chosen = rows.filter((r) => picked.includes(r.id));
@@ -32,6 +32,11 @@ export function OrderTogether({ rows }: { rows: Row[] }) {
             {[...lots.values()].map((rs) => (
               <div key={`${rs[0].supplierId}|${rs[0].groupKey}`} className="grid gap-1 rounded-lg border p-2" data-testid="together-lot" data-group={rs[0].groupKey}>
                 <p className="text-xs font-semibold">{rs[0].school ? "School order" : "Individual order"} · {rs[0].groupLabel} <span className="font-normal text-muted-foreground">· {rs[0].supplierId == null ? "Supplier not assigned" : rs[0].supplierName}</span></p>
+                {lotMoq[`${rs[0].supplierId ?? "none"}|${rs[0].groupKey}`] && (
+                  <p className={`text-xs ${lotMoq[`${rs[0].supplierId ?? "none"}|${rs[0].groupKey}`].blocked ? "text-warning" : "text-success"}`} data-testid="lot-moq" data-blocked={lotMoq[`${rs[0].supplierId ?? "none"}|${rs[0].groupKey}`].blocked ? "1" : "0"}>
+                    {lotMoq[`${rs[0].supplierId ?? "none"}|${rs[0].groupKey}`].lines.join(" · ") || "No quantity committed yet"}
+                  </p>
+                )}
                 {rs.map((r) => (
                   <label key={r.id} className={`flex items-center gap-2 ${sameLot(r) ? "" : "opacity-40"}`}>
                     <input type="checkbox" checked={picked.includes(r.id)} disabled={!sameLot(r)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} data-testid={`tick-${r.reqNo}`} />

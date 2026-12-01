@@ -22,7 +22,7 @@ export function ExceptionBox({ requestId, unit, exceptions, canRecord, isOwner }
   const run = (fn: () => Promise<{ ok: boolean }>, done: string) => start(async () => { const r = (await fn()) as { ok: boolean; error?: string }; if (!r.ok) return void toast.error(r.error); toast.success(done); router.refresh(); });
   return (
     <div className="grid gap-2 rounded-lg border border-warning/60 p-3" data-testid="exception-box">
-      <p className="font-medium text-warning">Below MOQ — an order of {unit.metres} m of {unit.moq} m is blocked</p>
+      <p className="font-medium text-warning">{unit.shortBy > 0 ? `Below MOQ — an order of ${unit.metres} m of ${unit.moq} m is blocked` : `A purchase order exists — reducing ${unit.label} below its ${unit.moq} m MOQ (cancelling a request, taking back the customer OK) is blocked`}</p>
       {open ? (
         <div className="grid gap-1 text-sm" data-testid="exception-state">
           <p>Supplier agreed to supply <b>{open.agreedMetres} m</b> (MOQ {open.moqMetres} m) — {open.supplierAgreedBy}, {open.supplierAgreedVia}, {fmtDate(open.supplierAgreedOn)}.</p>

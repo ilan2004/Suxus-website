@@ -11,8 +11,8 @@ import { features } from "@/lib/db/features";
 import { nextNumber, pad } from "@/lib/numbering";
 import { mediaUrl } from "@/lib/catalogue";
 import { identityFromCatalogue, poSupplierProblem } from "@/lib/procurement-rules";
-import { groupLinkProblem, groupOf, poGroupProblem, poMoqCheck, moqText, evaluateUnits, resolveRule, SCOPES, type MoqException } from "@/lib/moq";
-import { activeMoqRules, asLine } from "@/lib/procurement";
+import { cancelGuard, groupLinkProblem, groupOf, poGroupProblem, poMoqCheck, moqText, evaluateUnits, resolveRule, SCOPES, type MoqException } from "@/lib/moq";
+import { activeMoqRules, committedLines } from "@/lib/procurement";
 import { NO_SUPPLIER } from "@/lib/supplier-map";
 import { round2, today } from "@/lib/utils";
 import { fail, ok, type Result } from "./util";
@@ -33,6 +33,24 @@ const refresh = (id?: number) => {
 const num = z.coerce.number<number>().finite();
 
 /** Catalogue search for a new request: by code / collection, optionally one supplier PDF. Internal — any review state. */
+/** Serialise everything that changes the committed total of one order group × supplier (PO placement, cancellation, approval taken back): the rows are locked until the transaction ends. */
+async function lockUnitGroup(tx: { execute: (q: ReturnType<typeof sql>) => Promise<unknown> }, groupKey: string | null, supplierId: number | null) {
+  if (!groupKey || supplierId == null) return;
+  await tx.execute(sql`select id from procurement_requests where group_key = ${groupKey} and supplier_id = ${supplierId} order by id for update`);
+}
+
+/** Would taking this request out of the committed total (cancel / approval withdrawn) break the MOQ of a unit that already has a purchase order? Bulk groups only. */
+async function cancelGuardProblem(tx: Parameters<typeof committedLines>[0], r: { id: number; groupKind: string; groupKey: string | null; supplierId: number | null }): Promise<string | null> {
+  if (r.groupKind !== "bulk" || !r.groupKey || r.supplierId == null) return null;
+  const rules = await activeMoqRules();
+  const exRows = (await tx.select().from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, r.groupKey), eq(schema.moqExceptions.supplierId, r.supplierId)))) as MoqException[];
+  const before = await committedLines(tx, r.groupKey, r.supplierId);
+  const after = await committedLines(tx, r.groupKey, r.supplierId, new Map([[r.id, 0]]));
+  const g = cancelGuard(rules, before, after, exRows);
+  if (g.ok) return null;
+  return `Blocked — this would take ${g.blocked.map((u) => `${u.label} to ${u.metres} m, below its MOQ of ${u.moq} m`).join("; ")} while a purchase order already exists. To go ahead, the supplier's agreement must be recorded and the owner must approve (below-MOQ exception).`;
+}
+
 export async function searchCatalogue(q: string, versionId?: number | null) {
   await requireUser();
   if (!(await features()).catalogue || q.trim().length < 1) return [];
@@ -223,11 +241,23 @@ export async function setCustomerApproval(input: z.input<typeof Approval>): Prom
   if (d.approved && r.status !== "available" && r.status !== "partial") return fail("The supplier has not confirmed this fabric yet");
   const supplierRate = d.supplierRate ?? r.supplierRate;
   if (d.approved && supplierRate == null) return fail("Enter the supplier's rate first");
-  await db
-    .update(t)
-    .set({ sellingRate: d.sellingRate, supplierRate, customerApprovedAt: d.approved ? new Date() : null, customerApprovedBy: d.approved ? user.name : null, customerApprovalNote: d.note || null, updatedAt: new Date() })
-    .where(eq(t.id, d.id));
-  await audit(db, user, "update", "procurement", d.id, `${r.reqNo} customer ${d.approved ? "approved" : "not approved"} at ₹${d.sellingRate}/m`);
+  try {
+    await db.transaction(async (tx) => {
+      await lockUnitGroup(tx, r.groupKey, r.supplierId);
+      const [cur] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (!cur || cur.poId || cur.status === "cancelled") throw new Error("This request is already ordered or cancelled");
+      // taking the customer's OK back removes it from the committed total — blocked if that breaks the MOQ of a unit that already has a purchase order
+      const bad = !d.approved && cur.customerApprovedAt ? await cancelGuardProblem(tx, cur) : null;
+      if (bad) throw new Error(bad);
+      await tx
+        .update(t)
+        .set({ sellingRate: d.sellingRate, supplierRate, customerApprovedAt: d.approved ? new Date() : null, customerApprovedBy: d.approved ? user.name : null, customerApprovalNote: d.note || null, updatedAt: new Date() })
+        .where(eq(t.id, d.id));
+      await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} customer ${d.approved ? "approved" : "not approved"} at ₹${d.sellingRate}/m`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not save");
+  }
   refresh(d.id);
   return ok(null);
 }
@@ -274,14 +304,20 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
       const lines = rows.map((r) => {
         const metres = d.metres?.[String(r.id)] ?? Math.min(r.metres, r.availableMtr ?? r.metres);
         if (r.availableMtr != null && metres > r.availableMtr) throw new Error(`${r.reqNo}: the supplier confirmed only ${r.availableMtr} m`);
+        if (metres > r.metres) throw new Error(`${r.reqNo}: the customer approved ${r.metres} m — a purchase order cannot be for more`);
         return { requestId: r.id, fabricCode: r.fabricCode, description: r.fabricDesc, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, metres, rate: r.supplierRate!, amount: round2(metres * r.supplierRate!) };
       });
-      // MOQ — only inside this ONE group; below MOQ is blocked unless the supplier agreed AND the owner approved (both recorded)
+      // MOQ — checked against the unit's TOTAL committed quantity (every live PO + every other supplier-confirmed, customer-approved request of this group and supplier),
+      // never against this PO alone, so splitting a Bulk Order into several POs cannot bypass it. Locked so two POs placed together are judged one after the other.
+      await lockUnitGroup(tx, group.key, supplier.id);
       const rules = await activeMoqRules();
       const exRows = await tx.select().from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, group.key), eq(schema.moqExceptions.supplierId, supplier.id)));
-      const moqLines = lines.map((l, i) => asLine({ id: rows[i].id, supplierId: supplier.id, groupKey: group.key, groupKind: group.kind, catalogueVersionId: l.catalogueVersionId, brandName: l.brandName, catalogueName: l.catalogueName, quality: l.quality, fabricCode: l.fabricCode, metres: l.metres }));
-      const chk = poMoqCheck(rules, moqLines, exRows as MoqException[]);
-      if (!chk.ok) throw new Error(`Below MOQ — ${chk.blocked.map((u) => `${u.label}: ${moqText(u)}${chk.awaitingOwner.includes(u) ? " (supplier agreement recorded — waiting for the owner's approval)" : ""}`).join("; ")}. A below-MOQ order needs the supplier's agreement AND the owner's approval.`);
+      const committed = await committedLines(tx, group.key, supplier.id, new Map(lines.map((l) => [l.requestId, l.metres])));
+      const chk = poMoqCheck(rules, committed, d.requestIds, exRows as MoqException[]);
+      if (!chk.ok) {
+        const why = chk.blocked.map((u) => `${u.label}: ${moqText(u)}${chk.awaitingOwner.includes(u) ? " (supplier agreement recorded — waiting for the owner's approval)" : ""}`).join("; ");
+        throw new Error(chk.notSet.length && !chk.blocked.some((u) => u.status === "short") ? `MOQ Not Set — ${why}` : `Below MOQ — ${why}. A below-MOQ order needs the supplier's agreement AND the owner's approval.`);
+      }
       const [po] = await tx
         .insert(schema.procurementPos)
         .values({ poNo, supplierId: supplier.id, supplierName: supplier.name, groupKey: group.key, groupKind: group.kind, bulkOrderId: group.bulkOrderId ?? null, orderDate: today(), expectedDate: d.expectedDate, total: round2(lines.reduce((a, l) => a + l.amount, 0)), note: d.note || null, createdBy: user.name })
@@ -358,8 +394,20 @@ export async function cancelRequest(input: { id: number; reason: string }): Prom
   const [r] = await db.select().from(t).where(eq(t.id, input.id));
   if (!r) return fail("Request not found");
   if (r.poId) return fail("It is on a purchase order — cancel the purchase order first");
-  await db.update(t).set({ status: "cancelled", cancelledReason: reason, updatedAt: new Date() }).where(eq(t.id, r.id));
-  await audit(db, user, "update", "procurement", r.id, `${r.reqNo} cancelled — ${reason}`);
+  try {
+    await db.transaction(async (tx) => {
+      await lockUnitGroup(tx, r.groupKey, r.supplierId);
+      const [cur] = await tx.select().from(t).where(eq(t.id, r.id));
+      if (!cur || cur.poId) throw new Error("It is on a purchase order — cancel the purchase order first");
+      const bad = cur.status === "cancelled" ? null : await cancelGuardProblem(tx, cur);
+      if (bad) throw new Error(bad);
+      await tx.update(t).set({ status: "cancelled", cancelledReason: reason, updatedAt: new Date() }).where(eq(t.id, r.id));
+      const exs = cur.groupKey && cur.supplierId != null ? await tx.select({ id: schema.moqExceptions.id }).from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, cur.groupKey), eq(schema.moqExceptions.supplierId, cur.supplierId), eq(schema.moqExceptions.status, "approved"))) : [];
+      await audit(tx, user, "update", "procurement", r.id, `${r.reqNo} cancelled — ${reason}${exs.length ? ` (approved below-MOQ exception #${exs.map((x) => x.id).join(", #")} in force for this group)` : ""}`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not cancel");
+  }
   refresh(r.id);
   return ok(null);
 }
@@ -396,7 +444,13 @@ const RuleIn = z.object({
   quality: z.string().trim().max(120).nullable().optional(),
   fabricCode: z.string().trim().max(60).nullable().optional(),
   basis: z.enum(["per_shade", "per_quality"]),
-  minMetres: num.positive("Minimum metres"),
+  minMetres: num.positive("Minimum metres").nullable().optional(),
+  /** the supplier confirmed there is NO minimum — owner records who/how/when and the evidence */
+  noMoqRequired: z.boolean().optional(),
+  noMoqBy: z.string().trim().max(80).nullable().optional(),
+  noMoqVia: z.enum(["WhatsApp", "Phone", "Email", "Visit"]).nullable().optional(),
+  noMoqOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  noMoqEvidence: z.string().trim().max(600).nullable().optional(),
   note: z.string().trim().max(300).nullable().optional(),
   active: z.boolean().optional(),
 });
@@ -412,25 +466,49 @@ export async function saveMoqRule(input: z.input<typeof RuleIn>): Promise<Result
   const need: Record<string, string[]> = { supplier: [], brand: ["brandName"], catalogue: ["catalogueVersionId"], quality: ["catalogueVersionId", "quality"], code: ["catalogueVersionId", "quality", "fabricCode"] };
   for (const f of need[d.scope]) if (!(d as Record<string, unknown>)[f]) return fail(`A ${d.scope} rule needs: ${need[d.scope].join(", ")}`);
   if (d.scope === "code" && d.basis !== "per_shade") return fail("A rule for one code is per shade");
+  const noMoq = d.noMoqRequired === true;
+  if (noMoq) {
+    if (!d.noMoqBy || d.noMoqBy.length < 2) return fail("No MOQ required: who at the supplier confirmed it?");
+    if (!d.noMoqVia) return fail("No MOQ required: how did the supplier confirm (WhatsApp / Phone / Email / Visit)?");
+    if (!d.noMoqOn) return fail("No MOQ required: the date of the supplier's confirmation");
+    if (!d.noMoqEvidence || d.noMoqEvidence.length < 10) return fail("No MOQ required: write the supplier's words / message reference (at least 10 characters)");
+  } else if (d.minMetres == null) return fail("Minimum metres is required (or record that the supplier confirmed no MOQ)");
   const db = await getDb();
   const m = schema.moqRules;
   const [sup] = await db.select({ name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, d.supplierId));
   if (!sup) return fail("That supplier is not in the Suppliers list");
-  const vals = { supplierId: d.supplierId, scope: d.scope, brandName: d.scope === "brand" ? d.brandName! : null, catalogueVersionId: ["catalogue", "quality", "code"].includes(d.scope) ? d.catalogueVersionId! : null, quality: ["quality", "code"].includes(d.scope) ? d.quality! : null, fabricCode: d.scope === "code" ? d.fabricCode! : null, basis: d.basis, minMetres: d.minMetres, note: d.note || null, active: d.active ?? true };
+  const vals = { supplierId: d.supplierId, scope: d.scope, brandName: d.scope === "brand" ? d.brandName! : null, catalogueVersionId: ["catalogue", "quality", "code"].includes(d.scope) ? d.catalogueVersionId! : null, quality: ["quality", "code"].includes(d.scope) ? d.quality! : null, fabricCode: d.scope === "code" ? d.fabricCode! : null, basis: d.basis, minMetres: noMoq ? null : d.minMetres!, noMoqRequired: noMoq, noMoqConfirmedBy: noMoq ? d.noMoqBy! : null, noMoqConfirmedVia: noMoq ? d.noMoqVia! : null, noMoqConfirmedOn: noMoq ? d.noMoqOn! : null, noMoqEvidence: noMoq ? d.noMoqEvidence! : null, note: d.note || null, active: d.active ?? true };
+  const what = (x: { minMetres: number | null; noMoqRequired: boolean }) => (x.noMoqRequired ? "NO MOQ required" : `${x.minMetres} m`);
   if (d.id) {
     const [old] = await db.select().from(m).where(eq(m.id, d.id));
     if (!old) return fail("Rule not found");
     await db.update(m).set({ ...vals, updatedBy: user.name, updatedAt: new Date() }).where(eq(m.id, d.id));
-    await audit(db, user, "update", "moq-rule", d.id, `${sup.name}: ${old.scope} rule ${old.minMetres} m ${old.basis}${old.active ? "" : " (inactive)"} → ${vals.scope} ${vals.minMetres} m ${vals.basis}${vals.active ? "" : " (inactive)"}`);
+    await audit(db, user, "update", "moq-rule", d.id, `${sup.name}: ${old.scope} rule ${what(old)} ${old.basis}${old.active ? "" : " (inactive)"} → ${vals.scope} ${what(vals)} ${vals.basis}${vals.active ? "" : " (inactive)"}${noMoq ? ` — supplier confirmation: ${vals.noMoqConfirmedBy} via ${vals.noMoqConfirmedVia} on ${vals.noMoqConfirmedOn}: ${vals.noMoqEvidence}` : ""}`);
     revalidatePath("/procurement/moq");
     return ok({ id: d.id });
   }
   const dup = await db.select({ id: m.id }).from(m).where(and(eq(m.supplierId, vals.supplierId), eq(m.scope, vals.scope), eq(m.active, true), vals.brandName ? eq(m.brandName, vals.brandName) : isNull(m.brandName), vals.catalogueVersionId ? eq(m.catalogueVersionId, vals.catalogueVersionId) : isNull(m.catalogueVersionId), vals.quality ? eq(m.quality, vals.quality) : isNull(m.quality), vals.fabricCode ? eq(m.fabricCode, vals.fabricCode) : isNull(m.fabricCode)));
   if (dup.length) return fail("There is already an active rule for exactly this — change that one");
   const [row] = await db.insert(m).values({ ...vals, createdBy: user.name, updatedBy: user.name }).returning({ id: m.id });
-  await audit(db, user, "create", "moq-rule", row.id, `${sup.name}: ${vals.scope} rule ${vals.minMetres} m ${vals.basis}`);
+  await audit(db, user, "create", "moq-rule", row.id, `${sup.name}: ${vals.scope} rule ${what(vals)} ${vals.basis}${noMoq ? ` — supplier confirmation: ${vals.noMoqConfirmedBy} via ${vals.noMoqConfirmedVia} on ${vals.noMoqConfirmedOn}: ${vals.noMoqEvidence}` : ""}`);
   revalidatePath("/procurement/moq");
   return ok(row);
+}
+
+/** Delete a supplier's MOQ rule — owner only, with the old values written to the audit log. Units it covered become "MOQ Not Set" (purchase orders blocked until a rule is recorded again). */
+export async function deleteMoqRule(input: { id: number }): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!isOwner(user)) return fail("Only the owner can delete MOQ rules");
+  if (!(await ready())) return fail("Update the database first (migration 0042)");
+  const db = await getDb();
+  const m = schema.moqRules;
+  const [old] = await db.select().from(m).where(eq(m.id, input.id));
+  if (!old) return fail("Rule not found");
+  const [sup] = await db.select({ name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, old.supplierId));
+  await db.delete(m).where(eq(m.id, old.id));
+  await audit(db, user, "delete", "moq-rule", old.id, `${sup?.name ?? old.supplierId}: deleted ${old.scope} rule ${old.noMoqRequired ? "NO MOQ required" : `${old.minMetres} m`} ${old.basis}${old.active ? "" : " (inactive)"} brand=${old.brandName ?? "-"} catalogue=${old.catalogueVersionId ?? "-"} quality=${old.quality ?? "-"} code=${old.fabricCode ?? "-"}`);
+  revalidatePath("/procurement/moq");
+  return ok(null);
 }
 
 const Agreement = z.object({
@@ -455,12 +533,16 @@ export async function recordMoqAgreement(input: z.input<typeof Agreement>): Prom
   const [r] = await db.select().from(t).where(eq(t.id, d.requestId));
   if (!r) return fail("Request not found");
   if (r.groupKind !== "bulk" || !r.groupKey || r.supplierId == null) return fail("Only a school Bulk Order request with a supplier has an MOQ");
-  const mates = await db.select().from(t).where(and(eq(t.groupKey, r.groupKey), eq(t.supplierId, r.supplierId), ne(t.status, "cancelled")));
+  const lines = await committedLines(db, r.groupKey, r.supplierId);
+  const mine = lines.find((l) => l.requestId === r.id)!;
+  if (!(mine.metres > 0)) return fail("Only a quantity the supplier has confirmed AND the customer has approved counts towards MOQ — get both first");
   const rules = await activeMoqRules();
-  const rule = resolveRule(rules, asLine(r));
-  if (!rule) return fail("MOQ is not set for this fabric — there is no minimum to agree below");
-  const unit = evaluateUnits(rules, mates.map(asLine)).find((u) => u.requestIds.includes(r.id));
-  if (!unit || unit.status !== "short") return fail("This fabric is not below its MOQ");
+  const rule = resolveRule(rules, mine);
+  if (!rule) return fail("MOQ is not set for this fabric — the owner records the supplier's MOQ (or that the supplier confirmed no MOQ) first");
+  if (rule.noMoq) return fail("The supplier confirmed there is no minimum for this fabric — no exception is needed");
+  const unit = evaluateUnits(rules, lines).find((u) => u.requestIds.includes(r.id));
+  // an exception is for a unit below its MOQ — or one at/above it that already has a purchase order and is to be reduced below it (a cancellation)
+  if (!unit || !(unit.status === "short" || (unit.status === "met" && unit.hasPo))) return fail("This fabric is not below its MOQ");
   if (d.agreedMetres >= (unit.moq ?? 0)) return fail("The agreed quantity must be below the MOQ — otherwise no exception is needed");
   try {
     const [row] = await db.insert(schema.moqExceptions).values({ groupKey: r.groupKey, bulkOrderId: r.bulkOrderId, supplierId: r.supplierId, unitKey: unit.unitKey, unitLabel: unit.label, ruleId: rule.id, moqMetres: unit.moq!, agreedMetres: d.agreedMetres, supplierAgreedBy: d.agreedBy, supplierAgreedVia: d.via, supplierAgreedOn: d.on, supplierEvidence: d.evidence, recordedBy: user.name }).returning({ id: schema.moqExceptions.id });

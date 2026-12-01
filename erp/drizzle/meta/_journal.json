@@ -295,6 +295,13 @@
       "when": 1796121537117,
       "tag": "0041_p3_groups_moq",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796123985519,
+      "tag": "0042_p3_no_moq_total",
+      "breakpoints": true
     }
   ]
 }

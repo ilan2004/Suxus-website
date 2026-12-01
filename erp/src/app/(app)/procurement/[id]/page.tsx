@@ -27,7 +27,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const suppliers = prices && r.supplierId == null ? await (await getDb()).select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).orderBy(schema.suppliers.name) : [];
   const moq = await requestMoq(r);
   const rule = moq.unit?.ruleId ? (await activeMoqRules()).find((x) => x.id === moq.unit!.ruleId) : null;
-  const exceptions = moq.unit && moq.unit.status === "short" ? (await exceptionsForRequest(r.groupKey, r.supplierId)).filter((e) => e.unitKey === moq.unit!.unitKey) : [];
+  const exceptions = moq.unit && (moq.unit.status === "short" || (moq.unit.status === "met" && moq.unit.hasPo)) ? (await exceptionsForRequest(r.groupKey, r.supplierId)).filter((e) => e.unitKey === moq.unit!.unitKey) : [];
   const reached = r.stage === "partial" ? 1 : FLOW.indexOf(r.stage as (typeof FLOW)[number]);
   return (
     <>
@@ -70,11 +70,17 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             {moq.unit && (
               <p data-testid="moq-status" className={cn(moq.unit.status === "short" && "text-warning", moq.unit.status === "met" && "text-success")}>
                 <b>{moqText(moq.unit)}</b>
-                {rule ? <span className="text-muted-foreground"> · rule: {rule.scope} · {rule.basis === "per_shade" ? "per shade" : "per quality"} · {rule.minMetres} m</span> : null}
+                {rule ? <span className="text-muted-foreground"> · rule: {rule.scope} · {rule.basis === "per_shade" ? "per shade" : "per quality"} · {rule.noMoq ? "no MOQ required" : `${rule.minMetres} m`}</span> : null}
                 {moq.unit.status === "not_set" && r.moqMtr != null ? <span className="text-muted-foreground"> · the supplier mentioned {r.moqMtr} m — the owner can record it as a rule</span> : null}
               </p>
             )}
-            {moq.unit && moq.unit.status === "short" && r.stage !== "cancelled" && !r.poId && <ExceptionBox requestId={r.id} unit={{ label: moq.unit.label, moq: moq.unit.moq!, metres: moq.unit.metres, shortBy: moq.unit.shortBy }} exceptions={exceptions.map((e) => ({ id: e.id, status: e.status, agreedMetres: e.agreedMetres, moqMetres: e.moqMetres, supplierAgreedBy: e.supplierAgreedBy, supplierAgreedVia: e.supplierAgreedVia, supplierAgreedOn: e.supplierAgreedOn, supplierEvidence: e.supplierEvidence, ownerDecidedBy: e.ownerDecidedBy, ownerNote: e.ownerNote, poId: e.poId }))} canRecord={prices} isOwner={session.role === "owner"} />}
+            {moq.unit && r.stage !== "cancelled" && (
+              <p className="text-xs text-muted-foreground" data-testid="moq-counted">
+                {moq.counted > 0 ? <>This request counts <b>{moq.counted} m</b> towards the MOQ{moq.counted < r.metres ? ` (of ${r.metres} m asked — the lower of the asked and the supplier-confirmed quantity)` : ""}.</> : <>This request does <b>not count</b> towards the MOQ yet — it needs the supplier&apos;s confirmation (available / part) <i>and</i> the customer&apos;s approval.</>}
+                {" "}All requests and purchase orders of this order group and supplier are added together{moq.unit.hasPo ? " — a purchase order already exists" : ""}.
+              </p>
+            )}
+            {moq.unit && (moq.unit.status === "short" || (moq.unit.status === "met" && moq.unit.hasPo)) && moq.counted > 0 && r.stage !== "cancelled" && !r.poId && <ExceptionBox requestId={r.id} unit={{ label: moq.unit.label, moq: moq.unit.moq!, metres: moq.unit.metres, shortBy: moq.unit.shortBy }} exceptions={exceptions.map((e) => ({ id: e.id, status: e.status, agreedMetres: e.agreedMetres, moqMetres: e.moqMetres, supplierAgreedBy: e.supplierAgreedBy, supplierAgreedVia: e.supplierAgreedVia, supplierAgreedOn: e.supplierAgreedOn, supplierEvidence: e.supplierEvidence, ownerDecidedBy: e.ownerDecidedBy, ownerNote: e.ownerNote, poId: e.poId }))} canRecord={prices} isOwner={session.role === "owner"} />}
           </section>
 
           <section className="grid gap-2 rounded-xl border bg-card p-4 text-sm">

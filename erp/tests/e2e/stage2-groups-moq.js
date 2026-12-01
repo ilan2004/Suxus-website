@@ -95,23 +95,26 @@ async function together(p, ids, { force = false } = {}) {
   /* ── D. School A 60 m, School B 30 m, same supplier / fabric / shade, MOQ 50 ── */
   const B1 = await ask(p, `/procurement/new?bo=${bo2}`, "001", "CHEMISTRY", 30);
   const A2 = await ask(p, `/procurement/new?bo=${bo3}`, "001", "CHEMISTRY", 30);       // same school as A, a separate Bulk Order
+  // Stage 3: only quantities the supplier confirmed AND the customer approved count — so every request is answered and approved first
+  for (const id of [A1, B1, A2]) await answerApprove(p, id);
   const tA = await moqText(p, A1), tB = await moqText(p, B1), tA2 = await moqText(p, A2);
-  check("S2-07 School A (60 m) is 'MOQ met' on its own metres", /MOQ met — 60 m of 50 m/.test(tA), tA);
-  check("S2-08 School B (30 m) is 'Below MOQ — 20 m short' — School A's metres are NOT added", /Below MOQ — 20 m short \(30 m of 50 m\)/.test(tB), tB);
-  check("S2-09 School A's SECOND Bulk Order (30 m) is also 20 m short — separate Bulk Orders of one school are not combined", /Below MOQ — 20 m short \(30 m of 50 m\)/.test(tA2), tA2);
-  check("S2-10 School A's first order still reads 60 m — never 90 / 120", /60 m of 50 m/.test(await moqText(p, A1)));
+  check("S2-07 School A (60 m) is 'MOQ met' on its own metres", /MOQ met — 60 m committed of 50 m/.test(tA), tA);
+  check("S2-08 School B (30 m) is 'Below MOQ — 20 m short' — School A's metres are NOT added", /Below MOQ — 20 m short \(30 m committed of 50 m\)/.test(tB), tB);
+  check("S2-09 School A's SECOND Bulk Order (30 m) is also 20 m short — separate Bulk Orders of one school are not combined", /Below MOQ — 20 m short \(30 m committed of 50 m\)/.test(tA2), tA2);
+  check("S2-10 School A's first order still reads 60 m — never 90 / 120", /60 m committed of 50 m/.test(await moqText(p, A1)));
   const A1b = await ask(p, `/procurement/new?bo=${bo1}`, "002", "CHEMISTRY", 10);
+  await answerApprove(p, A1b);
   const tA1 = await moqText(p, A1), tA1b = await moqText(p, A1b);
-  check("S2-11 inside ONE group the shades of a quality are added (per quality): 60 + 10 = 70 m", /70 m of 50 m/.test(tA1) && /70 m of 50 m/.test(tA1b), `${tA1} || ${tA1b}`);
+  check("S2-11 inside ONE group the shades of a quality are added (per quality): 60 + 10 = 70 m", /70 m committed of 50 m/.test(tA1) && /70 m committed of 50 m/.test(tA1b), `${tA1} || ${tA1b}`);
 
   /* ── E. individual tailoring orders are not forced into MOQ ── */
   const so = q("select id from orders order by id desc limit 1");
   const I1 = await ask(p, `/procurement/new?order=${so}`, "001", "CHEMISTRY", 2);
+  await answerApprove(p, I1);
   check("S2-12 an ordinary stitching-order request is 'Individual order — MOQ not applicable' (2 m, no block)", /Individual order — MOQ not applicable/.test(await moqText(p, I1)) && reqRow(I1)[0] === "order");
-  check("S2-13 the 2 m individual request does not change School A's total", /70 m of 50 m/.test(await moqText(p, A1)));
+  check("S2-13 the 2 m individual request does not change School A's total", /70 m committed of 50 m/.test(await moqText(p, A1)));
 
   /* ── F. different groups can never be on one purchase order ── */
-  for (const id of [A1, A1b, B1, A2, I1]) await answerApprove(p, id);
   await p.goto(E + "/procurement?stage=approved");
   await p.waitForSelector("[data-testid=order-together]");
   const lots = await p.locator("[data-testid=together-lot]").evaluateAll((els) => els.map((e) => e.getAttribute("data-group")));
@@ -164,7 +167,7 @@ async function together(p, ids, { force = false } = {}) {
   check("S2-29 the partner cannot approve (no owner button) — the box says only the owner can", (await partner.locator("[data-testid=owner-approve]").count()) === 0 && /Only the owner/.test(await partner.locator("[data-testid=exception-state]").innerText()));
   await p.goto(`${E}/procurement/${B1}`); await p.waitForSelector("[data-testid=place-po]"); await p.click("[data-testid=place-po]"); await p.waitForTimeout(1800);
   check("S2-30 the supplier's agreement ALONE does not allow the order (still blocked: waiting for the owner)", /waiting for the owner/.test(await toast(p)) && q(`select po_id is null from procurement_requests where id=${B1}`) === "t", await toast(p));
-  check("S2-31 MOQ rules cannot be edited by a partner (no form)", await (async () => { await partner.goto(E + "/procurement/moq"); await partner.waitForSelector("[data-testid=moq-rules]"); return (await partner.locator("[data-testid=moq-form]").count()) === 0 && /Only the owner/.test(await partner.locator("main").innerText()); })());
+  check("S2-31 MOQ rules cannot be edited by a partner (no form)", await (async () => { await partner.goto(E + "/procurement/moq"); await partner.waitForSelector("[data-testid=moq-rules]"); return (await partner.locator("[data-testid=moq-form]").count()) === 0 && /only the owner/i.test(await partner.locator("main").innerText()); })());
   await partner.context().close();
   // the owner approves
   await p.goto(`${E}/procurement/${B1}`); await p.waitForSelector("[data-testid=owner-approve]");
@@ -183,7 +186,7 @@ async function together(p, ids, { force = false } = {}) {
   await p.goto(E + "/procurement/moq"); await p.waitForSelector(`[data-testid=edit-rule-${rid}]`);
   await p.click(`[data-testid=edit-rule-${rid}]`); await p.selectOption("[data-testid=moq-basis]", "per_shade"); await p.fill("[data-testid=moq-min]", "20"); await p.click("[data-testid=moq-save]"); await p.waitForTimeout(1800);
   const tShade = await moqText(p, A2);
-  check("S2-36 changing the rule to 'per shade, 20 m' changes the result without a deploy: School A's 30 m of shade 001 now meets MOQ", /MOQ met — 30 m of 20 m/.test(tShade), tShade);
+  check("S2-36 changing the rule to 'per shade, 20 m' changes the result without a deploy: School A's 30 m of shade 001 now meets MOQ", /MOQ met — 30 m committed of 20 m/.test(tShade), tShade);
   check("S2-37 the rule change is audited (old → new)", Number(q("select count(*) from audit_log where entity='moq-rule' and action='update'")) >= 1);
   await p.goto(`${E}/procurement/${A2}`); await p.waitForSelector("[data-testid=place-po]"); await p.click("[data-testid=place-po]"); await p.waitForURL(/\/procurement\/pos\/\d+/);
   check("S2-38 and School A's second Bulk Order can now be placed on its own", q(`select group_key from procurement_pos where id=${Number(p.url().match(/pos\/(\d+)/)[1])}`) === `bulk:${bo3}`);

@@ -1147,7 +1147,14 @@ export const moqRules = pgTable(
     quality: text("quality"),
     fabricCode: text("fabric_code"),
     basis: text("basis").notNull(),
-    minMetres: money("min_metres").notNull(),
+    /** null only when the supplier confirmed "no minimum" (noMoqRequired) */
+    minMetres: money("min_metres"),
+    /** the SUPPLIER confirmed there is no minimum — recorded by the owner with who/how/when and evidence (migration 0042); different from "unknown" (no rule) */
+    noMoqRequired: boolean("no_moq_required").notNull().default(false),
+    noMoqConfirmedBy: text("no_moq_confirmed_by"),
+    noMoqConfirmedVia: text("no_moq_confirmed_via"),
+    noMoqConfirmedOn: date("no_moq_confirmed_on"),
+    noMoqEvidence: text("no_moq_evidence"),
     note: text("note"),
     active: boolean("active").notNull().default(true),
     createdBy: text("created_by"),

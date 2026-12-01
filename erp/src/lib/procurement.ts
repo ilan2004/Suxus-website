@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, typ
 import { getDb, schema } from "./db";
 import { features } from "./db/features";
 import { mediaUrl } from "./catalogue";
-import { evaluateUnits, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
+import { committedMetres, evaluateUnits, moqText, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
 
 /**
  * Supplier procurement — no stock. A request is one fabric we ask a supplier for; its STAGE comes from the supplier's
@@ -233,32 +233,48 @@ export function groupLabel(r: { groupKind: string; bulkNo?: string | null; insti
   return "No order (stands alone)";
 }
 
-export const asRule = (r: typeof schema.moqRules.$inferSelect): MoqRule => ({ id: r.id, supplierId: r.supplierId, scope: r.scope as MoqRule["scope"], brandName: r.brandName, catalogueVersionId: r.catalogueVersionId, quality: r.quality, fabricCode: r.fabricCode, basis: r.basis as MoqRule["basis"], minMetres: r.minMetres, active: r.active });
+export const asRule = (r: typeof schema.moqRules.$inferSelect): MoqRule => ({ id: r.id, supplierId: r.supplierId, scope: r.scope as MoqRule["scope"], brandName: r.brandName, catalogueVersionId: r.catalogueVersionId, quality: r.quality, fabricCode: r.fabricCode, basis: r.basis as MoqRule["basis"], minMetres: r.minMetres, noMoq: r.noMoqRequired, active: r.active });
 export async function activeMoqRules(): Promise<MoqRule[]> {
   const db = await getDb();
   return (await db.select().from(schema.moqRules).where(eq(schema.moqRules.active, true))).map(asRule);
 }
-export const asLine = (r: { id: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }): MoqLine => ({ requestId: r.id, supplierId: r.supplierId, groupKey: r.groupKey, groupKind: r.groupKind, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, code: r.fabricCode, metres: r.metres });
+export const asLine = (r: { id: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }, onPo = false): MoqLine => ({ requestId: r.id, supplierId: r.supplierId, groupKey: r.groupKey, groupKind: r.groupKind, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, code: r.fabricCode, metres: r.metres, onPo });
 
-/** The MOQ position of one request: its group's demand (the requested metres of every live request of the SAME group + supplier) and the unit it falls in. */
+type Dbx = Pick<Awaited<ReturnType<typeof getDb>>, "select">;
+
+/**
+ * The COMMITTED lines of one order group × supplier: what counts towards MOQ (see committedMetres) — everything already on a live purchase order
+ * (at its PO quantity) plus every other request that is supplier-confirmed AND customer-approved (at the lower of the two quantities).
+ * `override` replaces a request's committed metres (e.g. a PO about to be placed, or 0 for a cancellation). Zero-metre lines are kept so the unit still exists.
+ */
+export async function committedLines(db: Dbx, groupKey: string, supplierId: number, override?: Map<number, number>): Promise<MoqLine[]> {
+  const t = schema.procurementRequests;
+  const rows = await db
+    .select({ r: t, poLine: schema.procurementPoLines.metres })
+    .from(t)
+    .leftJoin(schema.procurementPoLines, and(eq(schema.procurementPoLines.requestId, t.id), eq(schema.procurementPoLines.poId, t.poId)))
+    .where(and(eq(t.groupKey, groupKey), eq(t.supplierId, supplierId)));
+  return rows.map(({ r, poLine }) => {
+    const m = override?.has(r.id) ? override.get(r.id)! : committedMetres({ cancelled: r.status === "cancelled", status: r.status, customerApproved: r.customerApprovedAt != null, metres: r.metres, availableMtr: r.availableMtr, poLineMetres: r.poId != null ? poLine : null });
+    return asLine({ ...r, metres: m }, r.poId != null);
+  });
+}
+
+/** The MOQ position of one request: its unit's TOTAL committed quantity (all POs and all approved requests of the same group + supplier), and the unit it falls in. */
 export async function requestMoq(r: { id: number; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }) {
   const db = await getDb();
-  const t = schema.procurementRequests;
   const rules = await activeMoqRules();
-  const mates = r.groupKey && r.supplierId != null
-    ? await db.select().from(t).where(and(eq(t.groupKey, r.groupKey), eq(t.supplierId, r.supplierId), ne(t.status, "cancelled")))
-    : [r as never];
-  const lines = (mates as (typeof r)[]).map(asLine);
+  const lines = r.groupKey && r.supplierId != null ? await committedLines(db, r.groupKey, r.supplierId) : [asLine(r)];
   const units = evaluateUnits(rules, lines);
   const unit: UnitStatus | undefined = units.find((u) => u.requestIds.includes(r.id)) ?? units[0];
-  return { unit: unit ?? null, groupRequests: (mates as (typeof r & { reqNo?: string })[]).length };
+  return { unit: unit ?? null, groupRequests: lines.length, counted: lines.find((l) => l.requestId === r.id)?.metres ?? 0 };
 }
 
 export async function moqRuleList() {
   const db = await getDb();
   const m = schema.moqRules;
   return db
-    .select({ id: m.id, supplierId: m.supplierId, supplierName: schema.suppliers.name, scope: m.scope, brandName: m.brandName, catalogueVersionId: m.catalogueVersionId, catalogueName: schema.catalogueVersions.catalogueName, catalogueBrand: schema.catalogueVersions.brandName, quality: m.quality, fabricCode: m.fabricCode, basis: m.basis, minMetres: m.minMetres, note: m.note, active: m.active, updatedBy: m.updatedBy, updatedAt: m.updatedAt })
+    .select({ id: m.id, supplierId: m.supplierId, supplierName: schema.suppliers.name, scope: m.scope, brandName: m.brandName, catalogueVersionId: m.catalogueVersionId, catalogueName: schema.catalogueVersions.catalogueName, catalogueBrand: schema.catalogueVersions.brandName, quality: m.quality, fabricCode: m.fabricCode, basis: m.basis, minMetres: m.minMetres, noMoqRequired: m.noMoqRequired, noMoqConfirmedBy: m.noMoqConfirmedBy, noMoqConfirmedVia: m.noMoqConfirmedVia, noMoqConfirmedOn: m.noMoqConfirmedOn, noMoqEvidence: m.noMoqEvidence, note: m.note, active: m.active, updatedBy: m.updatedBy, updatedAt: m.updatedAt })
     .from(m)
     .innerJoin(schema.suppliers, eq(schema.suppliers.id, m.supplierId))
     .leftJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, m.catalogueVersionId))
@@ -270,4 +286,20 @@ export async function exceptionsForRequest(groupKey: string | null, supplierId: 
   const db = await getDb();
   const e = schema.moqExceptions;
   return db.select().from(e).where(and(eq(e.groupKey, groupKey), eq(e.supplierId, supplierId))).orderBy(desc(e.id));
+}
+
+
+/** For the "Order together" lots: the MOQ position of each school Bulk Order × supplier lot (all of its committed quantity, not just what is ticked). Keyed `supplierId|groupKey`. */
+export async function lotMoqStatus(rows: { supplierId: number | null; groupKey: string | null; school: boolean }[]): Promise<Record<string, { blocked: boolean; lines: string[] }>> {
+  const db = await getDb();
+  const rules = await activeMoqRules();
+  const out: Record<string, { blocked: boolean; lines: string[] }> = {};
+  for (const r of rows) {
+    const key = `${r.supplierId ?? "none"}|${r.groupKey}`;
+    if (!r.school || r.supplierId == null || !r.groupKey || out[key]) continue;
+    const units = evaluateUnits(rules, await committedLines(db, r.groupKey, r.supplierId));
+    const live = units.filter((u) => u.metres > 0);
+    out[key] = { blocked: live.some((u) => u.status === "short" || u.status === "not_set"), lines: live.map((u) => `${u.label}: ${moqText(u)}`) };
+  }
+  return out;
 }

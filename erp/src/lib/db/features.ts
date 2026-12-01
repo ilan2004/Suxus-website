@@ -46,7 +46,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   webOrders: ["web_orders.items", "web_orders.status"],
   pantStyle: ["measurements.pant_style"],
   pantDraft: ["measurement_drafts.pant_style"],
-  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code", "procurement_requests.group_key", "procurement_requests.bulk_order_id", "procurement_pos.group_key", "moq_rules.min_metres", "moq_exceptions.status"],
+  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code", "procurement_requests.group_key", "procurement_requests.bulk_order_id", "procurement_pos.group_key", "moq_rules.no_moq_required", "moq_exceptions.status"],
   catalogue: ["catalogue_versions.source_pdf", "catalogue_items.review_status", "catalogue_items.image_sha256", "catalogue_source_pending.status"],
   webOrderLink: ["orders.web_order_id", "web_orders.order_id", "web_orders.country_iso", "web_orders.country_name", "web_orders.country_dial"],
 };

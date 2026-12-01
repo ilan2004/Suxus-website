@@ -6,3 +6,7 @@ node_modules
 next-env.d.ts
 /.data
 *.xlsx
+
+# test output
+test-summary.json
+*-results.json

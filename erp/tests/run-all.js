@@ -43,10 +43,13 @@ function suite(file, env, label) {
   const out = (r.stdout || "") + (r.stderr || "");
   const pass = (out.match(/^PASS /gm) || []).length, fail = (out.match(/^FAIL /gm) || []).length;
   const fails = (out.match(/^FAIL .*$/gm) || []).map((l) => "    " + l.slice(0, 200));
-  const crashed = r.status !== 0 && fail === 0;
-  note(label, fail || crashed ? "FAIL" : "PASS", `${pass} pass / ${pass + fail}${crashed ? " — script crashed: " + tail(r, 6).replace(/\n/g, " | ").slice(0, 300) : ""}`);
+  const crashed = r.status !== 0 && fail === 0;          // the script died / exited non-zero without printing a FAIL line
+  const empty = pass + fail === 0;                        // exit code 0 but not a single check ran (script missing, wrong path, silent early exit)
+  const inconsistent = r.status === 0 && fail > 0;        // printed FAIL lines yet exited 0
+  const bad = fail > 0 || crashed || empty || inconsistent;
+  note(label, bad ? "FAIL" : "PASS", `${pass} pass / ${pass + fail}${crashed ? " — script crashed: " + tail(r, 6).replace(/\n/g, " | ").slice(0, 300) : ""}${empty ? " — NO CHECKS RAN" : ""}${inconsistent ? " — FAIL lines but exit code 0" : ""}`);
   if (fails.length) console.log(fails.join("\n"));
-  return { pass, fail: fail + (crashed ? 1 : 0) };
+  return { pass, fail: fail + (crashed || empty || inconsistent ? 1 : 0) };
 }
 
 const servers = [];
@@ -66,13 +69,54 @@ const drop = (db) => { if (!keep) { try { psql("postgres", `drop database if exi
 const e2eEnv = (db, extra = {}) => ({ TEST_DATABASE_URL: `${PG}/${db}`, TEST_BASE_URL: `http://localhost:${PORT}`, ...extra });
 let mediaServer = null;
 
+const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+const pgStart = () => { try { return psql("postgres", "select pg_postmaster_start_time()::text"); } catch { return ""; } };
+const SELFTEST = process.argv.includes("--selftest");
+
+/** the runner proves it cannot hide a failure: fake suites that fail in every way a real one could are fed through the real suite() code path */
+function selftest() {
+  const dir = fs.mkdtempSync(path.join(SCRATCH, "fake-"));
+  const w = (n, body) => { const f = path.join(dir, n); fs.writeFileSync(f, body); return f; };
+  const cases = [
+    ["a suite that prints a FAIL line and exits 1", w("a.js", 'console.log("PASS x"); console.log("FAIL y"); process.exit(1)'), "FAIL"],
+    ["a suite that prints a FAIL line but exits 0", w("b.js", 'console.log("PASS x"); console.log("FAIL y"); process.exit(0)'), "FAIL"],
+    ["a suite that crashes without any output", w("c.js", "throw new Error('boom')"), "FAIL"],
+    ["a suite that exits 0 but runs no checks", w("d.js", 'console.log("hello")'), "FAIL"],
+    ["a suite file that does not exist", path.join(dir, "missing.js"), "FAIL"],
+    ["a suite that passes", w("e.js", 'console.log("PASS one"); console.log("PASS two")'), "PASS"],
+  ];
+  let bad = 0;
+  for (const [label, file, want] of cases) {
+    const before = results.length;
+    suite(path.relative(path.join(ROOT, "tests"), file), {}, `selftest: ${label}`);
+    const got = results[before].status; results.splice(before, 1);
+    const ok = got === want; if (!ok) bad++;
+    console.log(`   ${ok ? "ok " : "WRONG"} ${label} → ${got} (expected ${want})`);
+  }
+  note("runner self-test (the runner reports every kind of failing suite as FAIL and a good one as PASS)", bad ? "FAIL" : "PASS", `${cases.length - bad}/${cases.length} cases`);
+}
+
 (async () => {
   const t0 = Date.now();
+  // ── code state: the results below belong to exactly this commit
+  const head = git(["rev-parse", "--short", "HEAD"]), dirty = git(["status", "--porcelain", "--", "."]).split("\n").filter(Boolean);
+  console.log(`code state: ${head}${dirty.length ? ` + ${dirty.length} uncommitted file(s)` : " (clean)"} · ${git(["log", "-1", "--format=%s"]).slice(0, 90)}`);
+  if (dirty.length && !process.argv.includes("--allow-dirty")) note("code state is committed", "SKIP", `${dirty.length} uncommitted file(s): the results would not belong to a commit (use --allow-dirty to run anyway)`);
+  // ── Postgres must be up, and must stay up (a restart in the middle makes the results unreliable)
+  const pg0 = pgStart();
+  if (!pg0) { note("Postgres reachable", "FAIL", `cannot connect to ${PG.replace(/:[^:@]*@/, ":***@")} — start it and run again`); console.log("\nRESULT: FAIL"); process.exit(1); }
+  // ── every database the run depends on must exist (a lost / renamed database would otherwise surface as a confusing failure — or be skipped)
+  const need = [["TEST_TEMPLATE_DB", TEMPLATE], ["TEST_OLD_DB", OLD], ["TEST_RELEASE_SRC", process.env.TEST_RELEASE_SRC || ""], ...UPGRADES.split(",").filter(Boolean).map((d) => ["TEST_UPGRADE_DBS", d.trim()])].filter(([, d]) => d);
+  const missing = need.filter(([, d]) => !dbExists(d));
+  if (missing.length) { note("required databases exist", "FAIL", `missing: ${missing.map(([k, d]) => `${d} (${k})`).join(", ")}`); console.log("\nRESULT: FAIL"); process.exit(1); }
+  note("Postgres reachable and every required database exists", "PASS", `${need.length} databases, server up since ${pg0.slice(0, 19)}`);
+  if (SELFTEST || want("selftest") || !only) selftest();
+  if (SELFTEST) { const f = results.filter((r) => r.status === "FAIL"); console.log(f.length ? "RESULT: FAIL" : "RESULT: PASS"); process.exit(f.length ? 1 : 0); }
   if (want("typecheck")) { const r = run("npx", ["tsc", "--noEmit"]); note("typecheck (tsc --noEmit)", r.status === 0 ? "PASS" : "FAIL", r.status === 0 ? "" : tail(r, 8).replace(/\n/g, " | ").slice(0, 300)); }
   if (want("unit")) {
     const r = run("npx", ["tsx", "--test", ...fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/unit/${f}`)]);
     const o = (r.stdout || "") + (r.stderr || ""), p = (o.match(/^# pass (\d+)/m) || [])[1], f = (o.match(/^# fail (\d+)/m) || [])[1];
-    note("unit tests", r.status === 0 ? "PASS" : "FAIL", `${p} pass / ${Number(p) + Number(f)}`);
+    note("unit tests", r.status === 0 && Number(p) > 0 && Number(f) === 0 ? "PASS" : "FAIL", `${p} pass / ${Number(p) + Number(f)}${Number(p) > 0 ? "" : " — NO TESTS RAN"}`);
   }
   if (want("migrations")) {
     const r = run("node", [path.join(ROOT, "tests/db/migrations.js")], { cwd: SCRATCH, env: { PGBASE: PG, TEST_UPGRADE_DBS: UPGRADES }, timeout: 3000000 });
@@ -143,11 +187,15 @@ let mediaServer = null;
   }
   for (const s of [...servers]) stop(s);
   if (mediaServer) { try { process.kill(-mediaServer.pid, "SIGKILL"); } catch {} }
+  const pg1 = pgStart();
+  if (pg1 !== pg0) note("Postgres stayed up during the whole run", "FAIL", pg1 ? `the server was RESTARTED during the run (${pg0.slice(0, 19)} → ${pg1.slice(0, 19)}) — the results are not reliable, run again` : "the server is not reachable any more");
+  else note("Postgres stayed up during the whole run", "PASS", `no restart since ${pg0.slice(0, 19)}`);
   const f = results.filter((r) => r.status === "FAIL"), sk = results.filter((r) => r.status === "SKIP");
   console.log("\n──────────────── SUMMARY ────────────────");
   for (const r of results) console.log(`${r.status.padEnd(5)} ${r.step}${r.detail ? `  (${r.detail})` : ""}`);
+  console.log(`code state: ${head}${dirty.length ? ` + ${dirty.length} uncommitted` : " (clean)"}`);
   console.log(`\n${results.length - f.length - sk.length} passed · ${f.length} FAILED · ${sk.length} SKIPPED · ${Math.round((Date.now() - t0) / 60000)} min`);
-  fs.writeFileSync(path.join(process.cwd(), "test-summary.json"), JSON.stringify(results, null, 1));
+  fs.writeFileSync(path.join(process.cwd(), "test-summary.json"), JSON.stringify({ commit: head, dirtyFiles: dirty.length, postgresStart: pg0, results }, null, 1));
   if (f.length) { console.log("RESULT: FAIL"); process.exit(1); }
   if (sk.length) { console.log("RESULT: INCOMPLETE — nothing failed, but steps were skipped (see SKIP lines)"); process.exit(2); }
   console.log("RESULT: PASS"); process.exit(0);

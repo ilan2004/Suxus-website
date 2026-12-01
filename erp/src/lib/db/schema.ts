@@ -1048,6 +1048,19 @@ export const procurementRequests = pgTable(
     poId: integer("po_id"),
     receivedAt: timestamp("received_at", { withTimezone: true }),
     cancelledReason: text("cancelled_reason"),
+    cancelledBy: text("cancelled_by"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** the customer's approval, exactly as given (0043): metres and selling rate. Changing either invalidates the approval (database trigger); every version is kept in procurement_approvals. */
+    approvedMetres: money("approved_metres"),
+    approvedRate: money("approved_rate"),
+    approvalVersion: integer("approval_version").notNull().default(0),
+    /** derived flag, kept current after every change: shortfall_on_po (supplier now confirms less than ordered) | moq_at_risk (a PO exists and the group fell below MOQ) */
+    supplyFlag: text("supply_flag"),
+    supplyFlagMtr: money("supply_flag_mtr"),
+    supplyFlagNote: text("supply_flag_note"),
+    supplyFlagAt: timestamp("supply_flag_at", { withTimezone: true }),
+    /** +1 on every update (trigger): a screen that saw an older version cannot overwrite a newer state */
+    rowVersion: integer("row_version").notNull().default(0),
     note: text("note"),
     createdBy: text("created_by"),
     createdAt: created(),
@@ -1072,6 +1085,8 @@ export const procurementResponses = pgTable(
     supplierRef: text("supplier_ref"),
     via: text("via"),
     note: text("note"),
+    /** what this answer did to existing commitments (approval withdrawn, PO short, MOQ at risk) — written when it was recorded */
+    impactNote: text("impact_note"),
     recordedBy: text("recorded_by"),
     createdAt: created(),
   },
@@ -1098,6 +1113,15 @@ export const procurementPos = pgTable(
     total: money("total").notNull().default(0),
     note: text("note"),
     cancelledReason: text("cancelled_reason"),
+    cancelledBy: text("cancelled_by"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** controlled supplier instructions (codes from a fixed list — see procurement-rules.ts); the only extra text a supplier PO print may carry */
+    instructionCodes: text("instruction_codes").array(),
+    /** final receipt confirmation by the owner / partner (staff only record what arrived) */
+    receiptConfirmedBy: text("receipt_confirmed_by"),
+    receiptConfirmedAt: timestamp("receipt_confirmed_at", { withTimezone: true }),
+    receiptNote: text("receipt_note"),
+    rowVersion: integer("row_version").notNull().default(0),
     createdBy: text("created_by"),
     createdAt: created(),
     updatedAt: updated(),
@@ -1123,6 +1147,8 @@ export const procurementPoLines = pgTable(
     metres: money("metres").notNull(),
     rate: money("rate").notNull(),
     amount: money("amount").notNull(),
+    /** what has actually arrived (sum of procurement_receipts) */
+    receivedMetres: money("received_metres").notNull().default(0),
   },
   (t) => [index("procurement_po_lines_po_idx").on(t.poId), index("procurement_po_lines_code_idx").on(t.fabricCode)],
 );
@@ -1199,4 +1225,57 @@ export const moqExceptions = pgTable(
     index("moq_exceptions_group_idx").on(t.groupKey, t.supplierId),
     uniqueIndex("moq_exceptions_open_idx").on(t.groupKey, t.supplierId, t.unitKey).where(sql`status in ('agreement_recorded','approved')`),
   ],
+);
+
+
+/* ───────────────────────── Stage 4 history tables (migration 0043) — append-only ───────────────────────── */
+
+/** Every customer approval of a request, and every time it was withdrawn or invalidated, with the exact metres and rate at that moment. Never updated or deleted. */
+export const procurementApprovals = pgTable(
+  "procurement_approvals",
+  {
+    id: serial("id").primaryKey(),
+    requestId: integer("request_id").notNull().references(() => procurementRequests.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    /** approved | invalidated | withdrawn */
+    event: text("event").notNull(),
+    metres: money("metres"),
+    sellingRate: money("selling_rate"),
+    supplierRate: money("supplier_rate"),
+    reason: text("reason"),
+    by: text("by"),
+    at: created(),
+  },
+  (t) => [index("procurement_approvals_request_idx").on(t.requestId, t.id)],
+);
+
+/** What arrived against a purchase order line, each delivery recorded by whoever received it. Never updated or deleted. */
+export const procurementReceipts = pgTable(
+  "procurement_receipts",
+  {
+    id: serial("id").primaryKey(),
+    poId: integer("po_id").notNull().references(() => procurementPos.id, { onDelete: "cascade" }),
+    poLineId: integer("po_line_id").notNull().references(() => procurementPoLines.id, { onDelete: "cascade" }),
+    metres: money("metres").notNull(),
+    note: text("note"),
+    recordedBy: text("recorded_by"),
+    recordedAt: created(),
+  },
+  (t) => [index("procurement_receipts_po_idx").on(t.poId)],
+);
+
+/** Every change to an ordered quantity after the purchase order was placed (supplier reduced availability and it was re-confirmed). Never updated or deleted. */
+export const procurementPoLineChanges = pgTable(
+  "procurement_po_line_changes",
+  {
+    id: serial("id").primaryKey(),
+    poLineId: integer("po_line_id").notNull().references(() => procurementPoLines.id, { onDelete: "cascade" }),
+    oldMetres: money("old_metres").notNull(),
+    newMetres: money("new_metres").notNull(),
+    reason: text("reason").notNull(),
+    supplierVia: text("supplier_via").notNull(),
+    by: text("by"),
+    at: created(),
+  },
+  (t) => [index("procurement_po_line_changes_line_idx").on(t.poLineId)],
 );

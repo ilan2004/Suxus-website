@@ -69,6 +69,11 @@ const REQUIRED: [string, string][] = [
   ["procurement_requests", "group_key"],
   ["procurement_pos", "group_key"],
   ["moq_rules", "no_moq_required"],
+  ["procurement_requests", "row_version"],
+  ["procurement_requests", "approved_metres"],
+  ["procurement_pos", "instruction_codes"],
+  ["procurement_approvals", "event"],
+  ["procurement_receipts", "metres"],
   ["moq_exceptions", "status"],
 ];
 

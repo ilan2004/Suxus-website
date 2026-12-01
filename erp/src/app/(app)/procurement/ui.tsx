@@ -54,6 +54,7 @@ export function RequestCard({ r }: { r: RequestRow }) {
         {r.webOrderId && <span>Web order #{r.webOrderId}</span>}
         {r.poNo && <span>{r.poNo}{r.expectedDate ? ` · expected ${fmtDate(r.expectedDate)}` : ""}</span>}
         <Confirmation r={r} />
+        {r.supplyFlag && <span className="rounded-full border border-destructive px-2 font-medium text-destructive" data-testid="card-flag" data-flag={r.supplyFlag}>⚠ {r.supplyFlag === "shortfall_on_po" ? `Supplier short ${r.supplyFlagMtr} m` : "MOQ at risk"}</span>}
       </div>
     </Link>
   );

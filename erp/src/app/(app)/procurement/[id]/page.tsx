@@ -64,6 +64,14 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             </ol>
           )}
 
+          {r.supplyFlag && (
+            <section className="rounded-xl border-2 border-destructive/70 bg-destructive/10 p-4 text-sm" data-testid="supply-flag" data-flag={r.supplyFlag}>
+              <p className="font-semibold text-destructive">{r.supplyFlag === "shortfall_on_po" ? "⚠ Supplier shortfall on the purchase order" : "⚠ MOQ at risk"}</p>
+              <p>{r.supplyFlagNote}</p>
+              <p className="text-xs text-muted-foreground">{r.supplyFlag === "shortfall_on_po" ? <>Open the purchase order {r.poId ? <Link href={`/procurement/pos/${r.poId}`} className="underline">{r.poNo}</Link> : null}: re-confirm with the supplier, reduce the ordered quantity (the customer must re-approve) or cancel the order.</> : "The owner can record the supplier's agreement for a lower quantity (the owner must approve), or the order must be topped up."}</p>
+            </section>
+          )}
+
           <section className="grid gap-2 rounded-xl border bg-card p-4 text-sm" data-testid="group-moq">
             <h2 className="font-semibold">Order group & MOQ <span className="ml">ഓർഡർ ഗ്രൂപ്പ് / മിനിമം ഓർഡർ</span></h2>
             <p data-testid="group-label">{r.groupKind === "bulk" ? "School order" : "Individual order"}: <b>{groupLabel(r)}</b> <span className="text-xs text-muted-foreground">— quantities of other orders are never added to this one</span></p>
@@ -104,6 +112,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                 {r.customerApprovalNote && <span className="block text-xs text-muted-foreground">{r.customerApprovalNote}</span>}
               </p>
             )}
+            {r.customerApprovedAt && r.approvedMetres != null && (
+              <p data-testid="approval-snapshot">Approved by the customer: <b>{r.approvedMetres} m</b>{prices && r.approvedRate != null ? <> at <b>{rupees(r.approvedRate)}/m</b></> : null} <span className="text-xs text-muted-foreground">(approval v{r.approvalVersion})</span></p>
+            )}
             {r.poId && (
               <p data-testid="po-line">
                 Purchase order <Link href={`/procurement/pos/${r.poId}`} className="font-semibold underline">{r.poNo}</Link>
@@ -124,8 +135,26 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                     <tr key={a.id} className="border-t">
                       <td className="py-1 pr-2 text-xs text-muted-foreground">{new Date(a.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })}</td>
                       <td className="py-1 pr-2">{a.status.replace("_", " ")}{a.availableMtr != null ? ` · ${a.availableMtr} m` : ""}{prices && a.supplierRate != null ? ` · ${rupees(a.supplierRate)}/m` : ""}{a.leadDays != null ? ` · ${a.leadDays} d` : ""}</td>
-                      <td className="py-1 pr-2 text-xs">{[a.via, a.supplierRef, a.note].filter(Boolean).join(" · ")}</td>
+                      <td className="py-1 pr-2 text-xs">{[a.via, a.supplierRef, a.note].filter(Boolean).join(" · ")}{a.impactNote ? <span className="block font-medium text-destructive" data-testid="answer-impact">{a.impactNote}</span> : null}</td>
                       <td className="py-1 text-xs text-muted-foreground">{a.recordedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="grid gap-2 rounded-xl border bg-card p-4 text-sm" data-testid="approval-history">
+            <h2 className="font-semibold">Customer approval history <span className="ml">അംഗീകാര ചരിത്രം</span></h2>
+            {r.approvals.length === 0 ? <p className="text-muted-foreground">No approval recorded.</p> : (
+              <table className="w-full">
+                <tbody>
+                  {r.approvals.map((a) => (
+                    <tr key={a.id} className="border-t" data-testid="approval-row" data-event={a.event}>
+                      <td className="py-1 pr-2 text-xs text-muted-foreground">{new Date(a.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })}</td>
+                      <td className="py-1 pr-2">v{a.version} · <b>{a.event}</b>{a.metres != null ? ` · ${a.metres} m` : ""}{prices && a.sellingRate != null ? ` @ ${rupees(a.sellingRate)}/m` : ""}</td>
+                      <td className="py-1 pr-2 text-xs">{a.reason}</td>
+                      <td className="py-1 text-xs text-muted-foreground">{a.by}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -158,7 +187,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         <div className="grid content-start gap-4">
         {prices && r.supplierId == null && !r.poId && r.stage !== "cancelled" && <AssignSupplier id={r.id} suppliers={suppliers} />}
         <RequestActions
-          r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, supplierRate: r.supplierRate, sellingRate: r.sellingRate, leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, confirmedDays: r.confirmedDays }}
+          r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, ...(prices ? { supplierRate: r.supplierRate, sellingRate: r.sellingRate } : {}), leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, approvedMetres: r.approvedMetres, version: r.rowVersion, confirmedDays: r.confirmedDays, canCancel: prices || !r.customerApprovedAt }}
           prices={prices}
         />
         </div>

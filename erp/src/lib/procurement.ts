@@ -2,8 +2,11 @@ import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { features } from "./db/features";
+import { getSession } from "./auth";
+import { can } from "./permissions";
+import { RATE_KEYS } from "./procurement-rules";
 import { mediaUrl } from "./catalogue";
-import { committedMetres, evaluateUnits, moqText, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
+import { committedMetres, coveredBy, evaluateUnits, moqText, type MoqException, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
 
 /**
  * Supplier procurement — no stock. A request is one fabric we ask a supplier for; its STAGE comes from the supplier's
@@ -62,10 +65,23 @@ const reqCols = () => {
     confirmedAt: t.confirmedAt, confirmedVia: t.confirmedVia, sellingRate: t.sellingRate, customerApprovedAt: t.customerApprovedAt, customerApprovedBy: t.customerApprovedBy,
     customerApprovalNote: t.customerApprovalNote, poId: t.poId, receivedAt: t.receivedAt, cancelledReason: t.cancelledReason, note: t.note, createdBy: t.createdBy,
     createdAt: t.createdAt, catalogueItemId: t.catalogueItemId, orderId: t.orderId, webOrderId: t.webOrderId, customerId: t.customerId,
+    approvedMetres: t.approvedMetres, approvedRate: t.approvedRate, approvalVersion: t.approvalVersion, supplyFlag: t.supplyFlag, supplyFlagMtr: t.supplyFlagMtr, supplyFlagNote: t.supplyFlagNote, supplyFlagAt: t.supplyFlagAt, rowVersion: t.rowVersion, cancelledBy: t.cancelledBy,
     bulkOrderId: t.bulkOrderId, groupKind: t.groupKind, groupKey: t.groupKey, bulkNo: schema.bulkOrders.orderNo, institution: schema.bulkOrders.institution,
     customerName: schema.customers.name, orderNo: schema.orders.orderNo, poNo: schema.procurementPos.poNo, expectedDate: schema.procurementPos.expectedDate,
   };
 };
+/** Does the signed-in user hold the "prices" permission (owner / partner)? Without it NO supplier rate, selling rate, amount or total is read into a page, a prop or an API response. */
+export async function mayPrice() {
+  const u = await getSession();
+  return !!u && can(u.role, "prices");
+}
+/** Remove the rate fields from a row (the keys are deleted, not blanked: they are not in the payload at all). */
+function strip<T extends object>(row: T, prices: boolean): T {
+  if (prices) return row;
+  const o = { ...row } as Record<string, unknown>;
+  for (const k of RATE_KEYS) delete o[k];
+  return o as T;
+}
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 type Raw = { createdAt: Date | string; confirmedAt: Date | string | null; customerApprovedAt: Date | string | null; receivedAt: Date | string | null };
 const tidy = <T extends Raw & StageInput>(r: T) => ({ ...r, createdAt: iso(r.createdAt)!, confirmedAt: iso(r.confirmedAt), customerApprovedAt: iso(r.customerApprovedAt), receivedAt: iso(r.receivedAt), stage: stageOf(r), confirmedDays: daysSince(r.confirmedAt) });
@@ -83,23 +99,31 @@ async function selectRequests(where: SQL | undefined, limit = 300) {
     .where(where)
     .orderBy(desc(t.id))
     .limit(limit);
-  return rows.map(tidy);
+  const prices = await mayPrice();
+  return rows.map((r) => strip(tidy(r), prices));
 }
 export type RequestRow = Awaited<ReturnType<typeof selectRequests>>[number];
 
 /** The list page: one stage (or all open), searched by code / supplier / customer / PR no. */
-export async function requestList(f: { stage?: string; q?: string; supplierId?: number }) {
+export async function requestList(f: { stage?: string; q?: string; supplierId?: number; flag?: string }) {
   const t = schema.procurementRequests;
   const w: SQL[] = [];
   const st = STAGES.find((s) => s.key === f.stage)?.key;
   if (st) w.push(stageWhere(st));
   else if (f.stage !== "all") w.push(and(ne(t.status, "cancelled"), isNull(t.receivedAt))!);
+  if (f.flag) w.push(isNotNull(t.supplyFlag));
   if (f.supplierId) w.push(eq(t.supplierId, f.supplierId));
   if (f.q?.trim()) {
     const q = `%${f.q.trim()}%`;
     w.push(or(ilike(t.fabricCode, q), ilike(t.supplierName, q), ilike(t.brandName, q), ilike(t.catalogueName, q), ilike(t.quality, q), ilike(t.reqNo, q), ilike(schema.customers.name, q), ilike(schema.orders.orderNo, q))!);
   }
   return selectRequests(w.length ? and(...w) : undefined);
+}
+
+export async function flaggedCount() {
+  const db = await getDb();
+  const [r] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.procurementRequests).where(isNotNull(schema.procurementRequests.supplyFlag));
+  return r?.n ?? 0;
 }
 
 export async function stageCounts() {
@@ -129,9 +153,12 @@ export async function requestFull(id: number) {
     r.webOrderId ? db.select({ id: schema.webOrders.id, name: schema.webOrders.name }).from(schema.webOrders).where(eq(schema.webOrders.id, r.webOrderId)) : Promise.resolve([]),
   ]);
   const it = item[0];
+  const prices = await mayPrice();
+  const approvals = await db.select().from(schema.procurementApprovals).where(eq(schema.procurementApprovals.requestId, id)).orderBy(desc(schema.procurementApprovals.id));
   return {
     ...r,
-    responses: responses.map((x) => ({ ...x, createdAt: iso(x.createdAt)! })),
+    responses: responses.map((x) => strip({ ...x, createdAt: iso(x.createdAt)! }, prices)),
+    approvals: approvals.map((x) => strip({ ...x, at: iso(x.at)! }, prices)),
     swatch: it ? { ...it, thumb: mediaUrl(it.thumbKey), image: mediaUrl(it.imageKey), pageImage: mediaUrl(it.pageKey) } : null,
     history,
     webOrder: webOrder[0] ?? null,
@@ -167,7 +194,8 @@ export async function purchaseHistory(f: { code?: string; supplierId?: number | 
     .where(w.length ? and(...w) : undefined)
     .orderBy(desc(p.id), asc(l.id))
     .limit(f.limit ?? 200);
-  return rows;
+  const prices = await mayPrice();
+  return rows.map((r) => strip(r, prices));
 }
 
 /** Purchase orders (newest first) with their line count. */
@@ -183,7 +211,8 @@ export async function poList(f: { supplier?: string; supplierId?: number; status
     .from(p)
     .where(w.length ? and(...w) : undefined)
     .orderBy(desc(p.id))
-    .limit(300);
+    .limit(300)
+    .then(async (rows) => { const prices = await mayPrice(); return rows.map((r) => strip(r, prices)); });
 }
 
 export async function poFull(id: number) {
@@ -191,14 +220,20 @@ export async function poFull(id: number) {
   const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, id));
   if (!po) return null;
   const lines = await db
-    .select({ id: schema.procurementPoLines.id, fabricCode: schema.procurementPoLines.fabricCode, brandName: schema.procurementPoLines.brandName, catalogueName: schema.procurementPoLines.catalogueName, quality: schema.procurementPoLines.quality, description: schema.procurementPoLines.description, metres: schema.procurementPoLines.metres, rate: schema.procurementPoLines.rate, amount: schema.procurementPoLines.amount, requestId: schema.procurementPoLines.requestId, reqNo: schema.procurementRequests.reqNo, orderId: schema.procurementRequests.orderId, orderNo: schema.orders.orderNo, customerName: schema.customers.name })
+    .select({ id: schema.procurementPoLines.id, fabricCode: schema.procurementPoLines.fabricCode, brandName: schema.procurementPoLines.brandName, catalogueName: schema.procurementPoLines.catalogueName, quality: schema.procurementPoLines.quality, description: schema.procurementPoLines.description, metres: schema.procurementPoLines.metres, rate: schema.procurementPoLines.rate, amount: schema.procurementPoLines.amount, receivedMetres: schema.procurementPoLines.receivedMetres, requestId: schema.procurementPoLines.requestId, reqNo: schema.procurementRequests.reqNo, orderId: schema.procurementRequests.orderId, orderNo: schema.orders.orderNo, customerName: schema.customers.name })
     .from(schema.procurementPoLines)
     .leftJoin(schema.procurementRequests, eq(schema.procurementRequests.id, schema.procurementPoLines.requestId))
     .leftJoin(schema.orders, eq(schema.orders.id, schema.procurementRequests.orderId))
     .leftJoin(schema.customers, eq(schema.customers.id, schema.procurementRequests.customerId))
     .where(eq(schema.procurementPoLines.poId, id))
     .orderBy(asc(schema.procurementPoLines.id));
-  return { ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines };
+  const prices = await mayPrice();
+  const [receipts, changes] = await Promise.all([
+    db.select().from(schema.procurementReceipts).where(eq(schema.procurementReceipts.poId, id)).orderBy(asc(schema.procurementReceipts.id)),
+    db.select({ c: schema.procurementPoLineChanges, fabricCode: schema.procurementPoLines.fabricCode }).from(schema.procurementPoLineChanges).innerJoin(schema.procurementPoLines, eq(schema.procurementPoLines.id, schema.procurementPoLineChanges.poLineId)).where(eq(schema.procurementPoLines.poId, id)).orderBy(asc(schema.procurementPoLineChanges.id)),
+  ]);
+  const flags = await db.select({ id: schema.procurementRequests.id, reqNo: schema.procurementRequests.reqNo, fabricCode: schema.procurementRequests.fabricCode, flag: schema.procurementRequests.supplyFlag, mtr: schema.procurementRequests.supplyFlagMtr, note: schema.procurementRequests.supplyFlagNote }).from(schema.procurementRequests).where(and(eq(schema.procurementRequests.poId, id), isNotNull(schema.procurementRequests.supplyFlag)));
+  return strip({ ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines: lines.map((l) => strip(l, prices)), receipts: receipts.map((x) => ({ ...x, recordedAt: iso(x.recordedAt)! })), changes: changes.map((x) => ({ ...x.c, fabricCode: x.fabricCode, at: iso(x.c.at)! })), flags }, prices);
 }
 
 /** Requests for one stitching order / website order (the panels on those pages). Empty before migration 0039. */
@@ -240,7 +275,7 @@ export async function activeMoqRules(): Promise<MoqRule[]> {
 }
 export const asLine = (r: { id: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }, onPo = false): MoqLine => ({ requestId: r.id, supplierId: r.supplierId, groupKey: r.groupKey, groupKind: r.groupKind, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, code: r.fabricCode, metres: r.metres, onPo });
 
-type Dbx = Pick<Awaited<ReturnType<typeof getDb>>, "select">;
+type Dbx = Pick<Awaited<ReturnType<typeof getDb>>, "select" | "update">;
 
 /**
  * The COMMITTED lines of one order group × supplier: what counts towards MOQ (see committedMetres) — everything already on a live purchase order
@@ -255,7 +290,7 @@ export async function committedLines(db: Dbx, groupKey: string, supplierId: numb
     .leftJoin(schema.procurementPoLines, and(eq(schema.procurementPoLines.requestId, t.id), eq(schema.procurementPoLines.poId, t.poId)))
     .where(and(eq(t.groupKey, groupKey), eq(t.supplierId, supplierId)));
   return rows.map(({ r, poLine }) => {
-    const m = override?.has(r.id) ? override.get(r.id)! : committedMetres({ cancelled: r.status === "cancelled", status: r.status, customerApproved: r.customerApprovedAt != null, metres: r.metres, availableMtr: r.availableMtr, poLineMetres: r.poId != null ? poLine : null });
+    const m = override?.has(r.id) ? override.get(r.id)! : committedMetres({ cancelled: r.status === "cancelled", status: r.status, customerApproved: r.customerApprovedAt != null, metres: r.metres, approvedMetres: r.approvedMetres, availableMtr: r.availableMtr, poLineMetres: r.poId != null ? poLine : null });
     return asLine({ ...r, metres: m }, r.poId != null);
   });
 }
@@ -302,4 +337,44 @@ export async function lotMoqStatus(rows: { supplierId: number | null; groupKey: 
     out[key] = { blocked: live.some((u) => u.status === "short" || u.status === "not_set"), lines: live.map((u) => `${u.label}: ${moqText(u)}`) };
   }
   return out;
+}
+
+
+/**
+ * Re-derive the supply flags of one order group × supplier after ANY change (a supplier answer, an approval, a cancellation, a PO amendment …).
+ * A request on a PLACED purchase order is flagged
+ *   - shortfall_on_po : the supplier's latest confirmed availability is below what was ordered
+ *   - moq_at_risk     : a purchase order exists and the group's committed total has fallen below its MOQ (not covered by an approved exception)
+ * and every other request is unflagged. Always consistent with the data — never set by hand.
+ */
+export async function refreshSupplyFlags(db: Dbx, groupKey: string | null, supplierId: number | null): Promise<void> {
+  if (!groupKey || supplierId == null) return;
+  const t = schema.procurementRequests;
+  const rows = await db
+    .select({ r: t, poLine: schema.procurementPoLines.metres, poStatus: schema.procurementPos.status })
+    .from(t)
+    .leftJoin(schema.procurementPoLines, and(eq(schema.procurementPoLines.requestId, t.id), eq(schema.procurementPoLines.poId, t.poId)))
+    .leftJoin(schema.procurementPos, eq(schema.procurementPos.id, t.poId))
+    .where(and(eq(t.groupKey, groupKey), eq(t.supplierId, supplierId)));
+  const rules = await activeMoqRules();
+  const exceptions = (await db.select().from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, groupKey), eq(schema.moqExceptions.supplierId, supplierId)))) as MoqException[];
+  const units = evaluateUnits(rules, await committedLines(db, groupKey, supplierId));
+  for (const { r, poLine, poStatus } of rows) {
+    let flag: string | null = null, mtr: number | null = null, note: string | null = null;
+    const live = r.status !== "cancelled" && r.poId != null && poLine != null && poStatus === "placed" && !r.receivedAt;
+    if (live) {
+      const avail = r.status === "available" || r.status === "partial" ? (r.availableMtr ?? Infinity) : 0;
+      if (avail < poLine!) {
+        flag = "shortfall_on_po"; mtr = Math.round((poLine! - avail) * 100) / 100;
+        note = `The supplier now confirms ${avail === 0 ? "none" : `only ${avail} m`}; ${poLine} m are on the purchase order.`;
+      } else {
+        const u = units.find((x) => x.requestIds.includes(r.id));
+        if (u && u.status === "short" && u.hasPo && !coveredBy(u, exceptions)) {
+          flag = "moq_at_risk"; mtr = u.shortBy; note = `${u.label}: ${u.metres} m committed of the ${u.moq} m MOQ — ${u.shortBy} m short while a purchase order exists.`;
+        }
+      }
+    }
+    const same = (r.supplyFlag ?? null) === flag && (r.supplyFlagMtr == null ? null : Number(r.supplyFlagMtr)) === mtr && (r.supplyFlagNote ?? null) === note;
+    if (!same) await db.update(t).set({ supplyFlag: flag, supplyFlagMtr: mtr, supplyFlagNote: note, supplyFlagAt: flag ? new Date() : null }).where(eq(t.id, r.id));
+  }
 }

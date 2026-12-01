@@ -10,9 +10,9 @@ import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
 import { nextNumber, pad } from "@/lib/numbering";
 import { mediaUrl } from "@/lib/catalogue";
-import { identityFromCatalogue, poSupplierProblem } from "@/lib/procurement-rules";
+import { PO_INSTRUCTION_CODES, identityFromCatalogue, poSupplierProblem, reasonProblem } from "@/lib/procurement-rules";
 import { cancelGuard, groupLinkProblem, groupOf, poGroupProblem, poMoqCheck, moqText, evaluateUnits, resolveRule, SCOPES, type MoqException } from "@/lib/moq";
-import { activeMoqRules, committedLines } from "@/lib/procurement";
+import { activeMoqRules, committedLines, refreshSupplyFlags } from "@/lib/procurement";
 import { NO_SUPPLIER } from "@/lib/supplier-map";
 import { round2, today } from "@/lib/utils";
 import { fail, ok, type Result } from "./util";
@@ -40,12 +40,12 @@ async function lockUnitGroup(tx: { execute: (q: ReturnType<typeof sql>) => Promi
 }
 
 /** Would taking this request out of the committed total (cancel / approval withdrawn) break the MOQ of a unit that already has a purchase order? Bulk groups only. */
-async function cancelGuardProblem(tx: Parameters<typeof committedLines>[0], r: { id: number; groupKind: string; groupKey: string | null; supplierId: number | null }): Promise<string | null> {
+async function cancelGuardProblem(tx: Parameters<typeof committedLines>[0], r: { id: number; groupKind: string; groupKey: string | null; supplierId: number | null }, newCommitted = 0): Promise<string | null> {
   if (r.groupKind !== "bulk" || !r.groupKey || r.supplierId == null) return null;
   const rules = await activeMoqRules();
   const exRows = (await tx.select().from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, r.groupKey), eq(schema.moqExceptions.supplierId, r.supplierId)))) as MoqException[];
   const before = await committedLines(tx, r.groupKey, r.supplierId);
-  const after = await committedLines(tx, r.groupKey, r.supplierId, new Map([[r.id, 0]]));
+  const after = await committedLines(tx, r.groupKey, r.supplierId, new Map([[r.id, newCommitted]]));
   const g = cancelGuard(rules, before, after, exRows);
   if (g.ok) return null;
   return `Blocked — this would take ${g.blocked.map((u) => `${u.label} to ${u.metres} m, below its MOQ of ${u.moq} m`).join("; ")} while a purchase order already exists. To go ahead, the supplier's agreement must be recorded and the owner must approve (below-MOQ exception).`;
@@ -166,6 +166,10 @@ export async function assignRequestSupplier(input: { id: number; supplierId: num
   return ok(null);
 }
 
+const STALE = "This record was changed by someone else while you had it open — refresh the page and check it again";
+const staleVersion = (seen: number | null | undefined, now: number) => seen != null && seen !== now;
+const lockRequest = (tx: { execute: (q: ReturnType<typeof sql>) => Promise<unknown> }, id: number) => tx.execute(sql`select id from procurement_requests where id = ${id} for update`);
+
 const Answer = z.object({
   id: z.number().int().positive(),
   status: z.enum(["pending", "available", "partial", "not_available"]),
@@ -176,12 +180,21 @@ const Answer = z.object({
   supplierRef: z.string().trim().max(80).optional(),
   via: z.string().trim().max(40).optional(),
   note: z.string().trim().max(400).optional(),
+  /** the row_version the screen showed — a newer state is not overwritten */
+  version: z.number().int().nonnegative().nullable().optional(),
 });
 
-/** Write down the supplier's answer (kept in the history; the request shows the latest). */
+/**
+ * Write down the supplier's answer (every answer is kept in the history; the request shows the latest).
+ * An answer that REDUCES what the supplier confirms is assessed against what already depends on it:
+ *   - a customer approval for more than the supplier now confirms is withdrawn automatically (the customer must be asked again);
+ *   - a request on a placed purchase order is flagged (shortfall) — the PO is NOT silently changed: amend the line (supplier re-confirmed + customer re-approved) or cancel the PO;
+ *   - the group's MOQ position is re-checked and the affected orders flagged.
+ * Nothing can be ordered above the latest confirmed availability (checked again at order time, and by a database trigger).
+ */
 export async function recordSupplierAnswer(input: z.input<typeof Answer>): Promise<Result<null>> {
   const user = await requireUser();
-  if (!(await ready())) return fail("Update the database first (migration 0041)");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
   const p = Answer.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the answer");
   const d = p.data;
@@ -189,71 +202,131 @@ export async function recordSupplierAnswer(input: z.input<typeof Answer>): Promi
   if (d.supplierRate != null && !rates) return fail("Only the owner or a partner can enter the supplier's rate");
   const db = await getDb();
   const t = schema.procurementRequests;
-  const [r] = await db.select().from(t).where(eq(t.id, d.id));
-  if (!r) return fail("Request not found");
-  if (r.status === "cancelled" || r.poId) return fail("This request is already ordered or cancelled");
-  if (d.status === "available" || d.status === "partial") {
-    if (d.availableMtr == null || d.availableMtr <= 0) return fail("How many metres did the supplier confirm?");
-    if (d.status === "partial" && d.availableMtr >= r.metres) return fail(`Part only means less than the ${r.metres} m needed — choose Available`);
+  try {
+    await db.transaction(async (tx) => {
+      const [r0] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (!r0) throw new Error("Request not found");
+      await lockUnitGroup(tx, r0.groupKey, r0.supplierId);
+      await lockRequest(tx, d.id);
+      const [r] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (staleVersion(d.version, r.rowVersion)) throw new Error(STALE);
+      if (r.status === "cancelled") throw new Error("This request is cancelled");
+      if (r.receivedAt) throw new Error("The fabric of this request has already been received");
+      const onPo = r.poId != null;
+      if (d.status === "available" || d.status === "partial") {
+        if (d.availableMtr == null || d.availableMtr <= 0) throw new Error("How many metres did the supplier confirm?");
+        if (d.status === "partial" && d.availableMtr >= r.metres) throw new Error(`Part only means less than the ${r.metres} m needed — choose Available`);
+      }
+      if (onPo && d.supplierRate != null && r.supplierRate != null && d.supplierRate !== r.supplierRate) throw new Error("The supplier's rate cannot change after a purchase order is placed — cancel the purchase order first");
+      const [poLine] = onPo ? await tx.select({ metres: schema.procurementPoLines.metres }).from(schema.procurementPoLines).where(and(eq(schema.procurementPoLines.requestId, r.id), eq(schema.procurementPoLines.poId, r.poId!))) : [];
+      const confirmed = d.status !== "pending";
+      const newEff = d.status === "available" || d.status === "partial" ? d.availableMtr! : 0;
+      const priceChanged = !onPo && d.supplierRate != null && r.supplierRate != null && d.supplierRate !== r.supplierRate;
+      const approved = !!r.customerApprovedAt && !onPo;
+      const tooLittle = approved && r.approvedMetres != null && newEff < r.approvedMetres;
+      const invalidate = approved && (tooLittle || priceChanged);
+      const impact: string[] = [];
+      if (invalidate) {
+        const why = tooLittle ? `the supplier now confirms ${newEff === 0 ? "none" : `only ${newEff} m`} but the customer had approved ${r.approvedMetres} m` : "the supplier's rate changed";
+        impact.push(`Customer approval withdrawn automatically — ${why}. The customer must be asked again.`);
+        await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version: r.approvalVersion, event: "invalidated", metres: r.approvedMetres, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: `automatic: ${why}`, by: user.name });
+      }
+      if (onPo && poLine && newEff < poLine.metres) impact.push(`Shortfall on the purchase order: ${poLine.metres} m ordered, the supplier now confirms ${newEff === 0 ? "none" : `only ${newEff} m`} (${Math.round((poLine.metres - newEff) * 100) / 100} m short). The PO is unchanged until it is amended (supplier re-confirms + customer re-approves) or cancelled.`);
+      const [resp] = await tx.insert(schema.procurementResponses).values({ requestId: d.id, status: d.status, availableMtr: d.availableMtr ?? null, supplierRate: rates ? (d.supplierRate ?? null) : null, moqMtr: d.moqMtr ?? null, leadDays: d.leadDays ?? null, supplierRef: d.supplierRef || null, via: d.via || null, note: d.note || null, impactNote: impact.join(" ") || null, recordedBy: user.name }).returning({ id: schema.procurementResponses.id });
+      await tx
+        .update(t)
+        .set({
+          status: d.status,
+          availableMtr: d.status === "available" || d.status === "partial" ? (d.availableMtr ?? null) : null,
+          ...(rates && !onPo ? { supplierRate: d.supplierRate ?? r.supplierRate } : {}),
+          moqMtr: d.moqMtr ?? null,
+          leadDays: d.leadDays ?? null,
+          supplierRef: d.supplierRef || r.supplierRef,
+          confirmedAt: confirmed ? new Date() : null,
+          confirmedVia: confirmed ? d.via || null : null,
+          ...(invalidate ? { customerApprovedAt: null, customerApprovedBy: null, approvedMetres: null, approvedRate: null, customerApprovalNote: "Supplier answer changed — ask the customer again" } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(t.id, d.id));
+      await refreshSupplyFlags(tx, r.groupKey, r.supplierId);
+      // MOQ consequences for OTHER requests of the group (flagged by the refresh)
+      if (r.groupKey && r.supplierId != null) {
+        const risk = await tx.select({ reqNo: t.reqNo }).from(t).where(and(eq(t.groupKey, r.groupKey), eq(t.supplierId, r.supplierId), eq(t.supplyFlag, "moq_at_risk")));
+        if (risk.length) { impact.push(`MOQ at risk: a purchase order exists and the group's committed total is now below its MOQ (${risk.map((x) => x.reqNo).join(", ")}).`); }
+      }
+      if (impact.length) await tx.update(schema.procurementResponses).set({ impactNote: impact.join(" ") }).where(eq(schema.procurementResponses.id, resp.id));
+      await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} supplier: ${d.status}${d.availableMtr != null ? ` ${d.availableMtr} m` : ""}${impact.length ? ` — IMPACT: ${impact.join(" ")}` : ""}`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not save the answer");
   }
-  const confirmed = d.status !== "pending";
-  // a new answer about availability or price means the customer's OK must be given again
-  const priceChanged = d.supplierRate != null && r.supplierRate != null && d.supplierRate !== r.supplierRate;
-  const resetApproval = !!r.customerApprovedAt && (d.status === "not_available" || d.status === "pending" || priceChanged);
-  await db.transaction(async (tx) => {
-    await tx.insert(schema.procurementResponses).values({ requestId: d.id, status: d.status, availableMtr: d.availableMtr ?? null, supplierRate: rates ? (d.supplierRate ?? null) : null, moqMtr: d.moqMtr ?? null, leadDays: d.leadDays ?? null, supplierRef: d.supplierRef || null, via: d.via || null, note: d.note || null, recordedBy: user.name });
-    await tx
-      .update(t)
-      .set({
-        status: d.status,
-        availableMtr: d.status === "available" || d.status === "partial" ? (d.availableMtr ?? null) : null,
-        ...(rates ? { supplierRate: d.supplierRate ?? r.supplierRate } : {}),
-        moqMtr: d.moqMtr ?? null,
-        leadDays: d.leadDays ?? null,
-        supplierRef: d.supplierRef || r.supplierRef,
-        confirmedAt: confirmed ? new Date() : null,
-        confirmedVia: confirmed ? d.via || null : null,
-        ...(resetApproval ? { customerApprovedAt: null, customerApprovedBy: null, customerApprovalNote: "Supplier answer changed — ask the customer again" } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(t.id, d.id));
-    await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} supplier: ${d.status}${d.availableMtr != null ? ` ${d.availableMtr} m` : ""}`);
-  });
   refresh(d.id);
+  revalidatePath("/procurement/pos");
   return ok(null);
 }
 
-const Approval = z.object({ id: z.number().int().positive(), sellingRate: num.positive("Selling rate per metre"), supplierRate: num.nonnegative().nullable().optional(), approved: z.boolean(), note: z.string().trim().max(300).optional() });
+const Approval = z.object({
+  id: z.number().int().positive(),
+  sellingRate: num.positive("Selling rate per metre"),
+  /** the metres the customer approved (default: the lower of the metres asked and the supplier confirmed) */
+  metres: num.positive("Approved metres").nullable().optional(),
+  supplierRate: num.nonnegative().nullable().optional(),
+  approved: z.boolean(),
+  note: z.string().trim().max(300).optional(),
+  version: z.number().int().nonnegative().nullable().optional(),
+});
 
-/** Our price to the customer, and the customer's OK (or taking it back). Owner / partner. */
+/**
+ * Our price to the customer, and the customer's OK (or taking it back). Owner / partner.
+ * The approval is a SNAPSHOT: the exact metres and selling rate the customer agreed to. Approving again with a different quantity or rate is a NEW
+ * approval version (the old one is kept in procurement_approvals, marked invalidated); an approval is never silently reused.
+ */
 export async function setCustomerApproval(input: z.input<typeof Approval>): Promise<Result<null>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can set the price and the customer's OK");
-  if (!(await ready())) return fail("Update the database first (migration 0041)");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
   const p = Approval.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the price");
   const d = p.data;
   const db = await getDb();
   const t = schema.procurementRequests;
-  const [r] = await db.select().from(t).where(eq(t.id, d.id));
-  if (!r) return fail("Request not found");
-  if (r.poId || r.status === "cancelled") return fail("This request is already ordered or cancelled");
-  if (d.approved && r.status !== "available" && r.status !== "partial") return fail("The supplier has not confirmed this fabric yet");
-  const supplierRate = d.supplierRate ?? r.supplierRate;
-  if (d.approved && supplierRate == null) return fail("Enter the supplier's rate first");
   try {
     await db.transaction(async (tx) => {
-      await lockUnitGroup(tx, r.groupKey, r.supplierId);
-      const [cur] = await tx.select().from(t).where(eq(t.id, d.id));
-      if (!cur || cur.poId || cur.status === "cancelled") throw new Error("This request is already ordered or cancelled");
-      // taking the customer's OK back removes it from the committed total — blocked if that breaks the MOQ of a unit that already has a purchase order
-      const bad = !d.approved && cur.customerApprovedAt ? await cancelGuardProblem(tx, cur) : null;
-      if (bad) throw new Error(bad);
-      await tx
-        .update(t)
-        .set({ sellingRate: d.sellingRate, supplierRate, customerApprovedAt: d.approved ? new Date() : null, customerApprovedBy: d.approved ? user.name : null, customerApprovalNote: d.note || null, updatedAt: new Date() })
-        .where(eq(t.id, d.id));
-      await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} customer ${d.approved ? "approved" : "not approved"} at ₹${d.sellingRate}/m`);
+      const [r0] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (!r0) throw new Error("Request not found");
+      await lockUnitGroup(tx, r0.groupKey, r0.supplierId);
+      await lockRequest(tx, d.id);
+      const [r] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (staleVersion(d.version, r.rowVersion)) throw new Error(STALE);
+      if (r.poId || r.status === "cancelled") throw new Error("This request is already ordered or cancelled");
+      const supplierRate = d.supplierRate ?? r.supplierRate;
+      if (d.approved) {
+        if (r.status !== "available" && r.status !== "partial") throw new Error("The supplier has not confirmed this fabric yet");
+        if (supplierRate == null) throw new Error("Enter the supplier's rate first");
+        const maxM = Math.min(r.metres, r.availableMtr ?? r.metres);
+        const m = round2(d.metres ?? maxM);
+        if (m <= 0 || m > maxM) throw new Error(`The customer can approve at most ${maxM} m (the lower of the metres asked and what the supplier confirmed)`);
+        const same = r.customerApprovedAt && r.approvedMetres === m && r.approvedRate === d.sellingRate;
+        if (same) return;
+        if (r.customerApprovedAt) {
+          // a change of metres or rate = the old approval is invalidated, a new one is given. A smaller approved quantity may break an MOQ that already has a purchase order.
+          if (m < (r.approvedMetres ?? m)) { const bad = await cancelGuardProblem(tx, r, m); if (bad) throw new Error(bad); }
+          await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version: r.approvalVersion, event: "invalidated", metres: r.approvedMetres, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: `changed: ${r.approvedMetres} m → ${m} m${r.approvedRate !== d.sellingRate ? ", selling rate changed" : ""}`, by: user.name });
+        }
+        const version = r.approvalVersion + 1;
+        await tx.update(t).set({ sellingRate: d.sellingRate, supplierRate, customerApprovedAt: new Date(), customerApprovedBy: user.name, customerApprovalNote: d.note || null, approvedMetres: m, approvedRate: d.sellingRate, approvalVersion: version, updatedAt: new Date() }).where(eq(t.id, d.id));
+        await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version, event: "approved", metres: m, sellingRate: d.sellingRate, supplierRate, reason: d.note || null, by: user.name });
+        await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} customer approved v${version}: ${m} m at ₹${d.sellingRate}/m`);
+      } else {
+        if (r.customerApprovedAt) {
+          const bad = await cancelGuardProblem(tx, r);
+          if (bad) throw new Error(bad);
+          await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version: r.approvalVersion, event: "withdrawn", metres: r.approvedMetres, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: d.note || "the customer did not approve / took the approval back", by: user.name });
+        }
+        await tx.update(t).set({ sellingRate: d.sellingRate, supplierRate, customerApprovedAt: null, customerApprovedBy: null, approvedMetres: null, approvedRate: null, customerApprovalNote: d.note || null, updatedAt: new Date() }).where(eq(t.id, d.id));
+        await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} customer not approved (quoted ₹${d.sellingRate}/m)${r.customerApprovedAt ? " — earlier approval withdrawn" : ""}`);
+      }
+      await refreshSupplyFlags(tx, r.groupKey, r.supplierId);
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Could not save");
@@ -262,54 +335,104 @@ export async function setCustomerApproval(input: z.input<typeof Approval>): Prom
   return ok(null);
 }
 
+const NewMetres = z.object({ id: z.number().int().positive(), metres: num.positive("Metres"), reason: z.string().trim().max(300), version: z.number().int().nonnegative().nullable().optional() });
+
+/** Change the metres a request asks for. Staff may on a request nobody has approved; once the customer approved it needs the owner / partner, the approval is INVALIDATED (kept in the history) and must be given again. Not possible once ordered. */
+export async function updateRequestMetres(input: z.input<typeof NewMetres>): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
+  const p = NewMetres.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the metres");
+  const d = p.data;
+  const rp = reasonProblem(d.reason, "Write why the metres change");
+  if (rp) return fail(rp);
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  try {
+    await db.transaction(async (tx) => {
+      const [r0] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (!r0) throw new Error("Request not found");
+      await lockUnitGroup(tx, r0.groupKey, r0.supplierId);
+      await lockRequest(tx, d.id);
+      const [r] = await tx.select().from(t).where(eq(t.id, d.id));
+      if (staleVersion(d.version, r.rowVersion)) throw new Error(STALE);
+      if (r.poId || r.status === "cancelled") throw new Error("This request is already ordered or cancelled — cancel the purchase order first");
+      const m = round2(d.metres);
+      if (m === r.metres) throw new Error("That is the metres already asked");
+      if (r.customerApprovedAt) {
+        if (!can(user.role, "prices")) throw new Error("The customer has approved this request — only the owner or a partner can change its metres (the approval will be withdrawn)");
+        const bad = await cancelGuardProblem(tx, r);
+        if (bad) throw new Error(bad);
+        await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version: r.approvalVersion, event: "invalidated", metres: r.approvedMetres, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: `metres changed ${r.metres} → ${m}: ${d.reason.trim()}`, by: user.name });
+      }
+      await tx.update(t).set({ metres: m, ...(r.customerApprovedAt ? { customerApprovedAt: null, customerApprovedBy: null, approvedMetres: null, approvedRate: null, customerApprovalNote: "Metres changed — ask the customer again" } : {}), updatedAt: new Date() }).where(eq(t.id, d.id));
+      await audit(tx, user, "update", "procurement", d.id, `${r.reqNo} metres ${r.metres} → ${m}: ${d.reason.trim()}${r.customerApprovedAt ? " (customer approval invalidated)" : ""}`);
+      await refreshSupplyFlags(tx, r.groupKey, r.supplierId);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not change the metres");
+  }
+  refresh(d.id);
+  return ok(null);
+}
+
 const NewPo = z.object({
   requestIds: z.array(z.number().int().positive()).min(1).max(30),
   expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected delivery date"),
-  note: z.string().trim().max(400).optional(),
+  /** controlled supplier instructions (codes) — the ONLY extra text a PO carries; free text is not accepted */
+  instructions: z.array(z.enum(PO_INSTRUCTION_CODES)).max(8).optional(),
   metres: z.record(z.string(), num.positive()).optional(),
+  /** request id → the row_version the screen showed */
+  versions: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 
-/** Purchase order for confirmed, customer-approved requests of ONE supplier. Owner / partner. */
+/** Purchase order for confirmed, customer-approved requests of ONE supplier. Owner / partner. Every rule is re-checked inside one locked transaction. */
 export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ id: number; poNo: string }>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can place a purchase order");
-  if (!(await ready())) return fail("Update the database first (migration 0041)");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
   const p = NewPo.safeParse(input);
   if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the order");
   const d = p.data;
   if (d.expectedDate < today()) return fail("Expected delivery cannot be in the past");
   const db = await getDb();
   const t = schema.procurementRequests;
-  const rows = await db.select().from(t).where(inArray(t.id, d.requestIds)).orderBy(asc(t.id));
-  if (rows.length !== d.requestIds.length) return fail("A request was not found");
-  for (const r of rows) {
-    if (r.status === "cancelled") return fail(`${r.reqNo} is cancelled`);
-    if (r.poId) return fail(`${r.reqNo} is already on a purchase order`);
-    if (r.status !== "available" && r.status !== "partial") return fail(`${r.reqNo}: the supplier has not confirmed it`);
-    if (!r.customerApprovedAt) return fail(`${r.reqNo}: the customer has not approved the price yet`);
-    if (r.supplierRate == null) return fail(`${r.reqNo}: no supplier rate`);
-  }
-  // suppliers are compared by ID only (never by name)
-  const sp = poSupplierProblem(rows.map((r) => ({ reqNo: r.reqNo, supplierId: r.supplierId })));
-  if (sp) return fail(sp);
-  const [supplier] = await db.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, rows[0].supplierId!));
-  if (!supplier) return fail("The supplier is not in the Suppliers list any more");
-  // one purchase order = one supplier + ONE order group: quantities of different schools / orders are never combined (no override)
-  const gp = poGroupProblem(rows.map((r) => ({ reqNo: r.reqNo, groupKey: r.groupKey })));
-  if (gp) return fail(gp);
-  const group = { key: rows[0].groupKey!, kind: rows[0].groupKind, bulkOrderId: rows[0].bulkOrderId };
   try {
     const res = await db.transaction(async (tx) => {
+      const first = await tx.select().from(t).where(inArray(t.id, d.requestIds)).orderBy(asc(t.id));
+      if (first.length !== d.requestIds.length) throw new Error("A request was not found");
+      // lock the whole group × supplier, then read the rows again: nothing below can be stale
+      await lockUnitGroup(tx, first[0].groupKey, first[0].supplierId);
+      await tx.execute(sql`select id from procurement_requests where id in (${sql.join(d.requestIds.map((i) => sql`${i}`), sql`, `)}) order by id for update`);
+      const rows = await tx.select().from(t).where(inArray(t.id, d.requestIds)).orderBy(asc(t.id));
+      for (const r of rows) {
+        if (staleVersion(d.versions?.[String(r.id)], r.rowVersion)) throw new Error(`${r.reqNo}: ${STALE}`);
+        if (r.status === "cancelled") throw new Error(`${r.reqNo} is cancelled`);
+        if (r.poId) throw new Error(`${r.reqNo} is already on a purchase order`);
+        if (r.status !== "available" && r.status !== "partial") throw new Error(`${r.reqNo}: the supplier has not confirmed it`);
+        if (!r.customerApprovedAt || r.approvedMetres == null) throw new Error(`${r.reqNo}: the customer has not approved the quantity and price yet`);
+        if (r.supplierRate == null) throw new Error(`${r.reqNo}: no supplier rate`);
+      }
+      // suppliers are compared by ID only (never by name)
+      const sp = poSupplierProblem(rows.map((r) => ({ reqNo: r.reqNo, supplierId: r.supplierId })));
+      if (sp) throw new Error(sp);
+      const [supplier] = await tx.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, rows[0].supplierId!));
+      if (!supplier) throw new Error("The supplier is not in the Suppliers list any more");
+      // one purchase order = one supplier + ONE order group: quantities of different schools / orders are never combined (no override)
+      const gp = poGroupProblem(rows.map((r) => ({ reqNo: r.reqNo, groupKey: r.groupKey })));
+      if (gp) throw new Error(gp);
+      const group = { key: rows[0].groupKey!, kind: rows[0].groupKind, bulkOrderId: rows[0].bulkOrderId };
       const poNo = `PO-${pad(await nextNumber(tx, "PO"))}`;
       const lines = rows.map((r) => {
-        const metres = d.metres?.[String(r.id)] ?? Math.min(r.metres, r.availableMtr ?? r.metres);
+        // never more than the customer approved, never more than the supplier's LATEST confirmation
+        const cap = Math.min(r.approvedMetres!, r.availableMtr ?? r.approvedMetres!);
+        const metres = d.metres?.[String(r.id)] ?? cap;
         if (r.availableMtr != null && metres > r.availableMtr) throw new Error(`${r.reqNo}: the supplier confirmed only ${r.availableMtr} m`);
-        if (metres > r.metres) throw new Error(`${r.reqNo}: the customer approved ${r.metres} m — a purchase order cannot be for more`);
+        if (metres > r.approvedMetres!) throw new Error(`${r.reqNo}: the customer approved ${r.approvedMetres} m — a purchase order cannot be for more`);
         return { requestId: r.id, fabricCode: r.fabricCode, description: r.fabricDesc, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, metres, rate: r.supplierRate!, amount: round2(metres * r.supplierRate!) };
       });
       // MOQ — checked against the unit's TOTAL committed quantity (every live PO + every other supplier-confirmed, customer-approved request of this group and supplier),
-      // never against this PO alone, so splitting a Bulk Order into several POs cannot bypass it. Locked so two POs placed together are judged one after the other.
-      await lockUnitGroup(tx, group.key, supplier.id);
+      // never against this PO alone, so splitting a Bulk Order into several POs cannot bypass it.
       const rules = await activeMoqRules();
       const exRows = await tx.select().from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, group.key), eq(schema.moqExceptions.supplierId, supplier.id)));
       const committed = await committedLines(tx, group.key, supplier.id, new Map(lines.map((l) => [l.requestId, l.metres])));
@@ -320,7 +443,7 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
       }
       const [po] = await tx
         .insert(schema.procurementPos)
-        .values({ poNo, supplierId: supplier.id, supplierName: supplier.name, groupKey: group.key, groupKind: group.kind, bulkOrderId: group.bulkOrderId ?? null, orderDate: today(), expectedDate: d.expectedDate, total: round2(lines.reduce((a, l) => a + l.amount, 0)), note: d.note || null, createdBy: user.name })
+        .values({ poNo, supplierId: supplier.id, supplierName: supplier.name, groupKey: group.key, groupKind: group.kind, bulkOrderId: group.bulkOrderId ?? null, orderDate: today(), expectedDate: d.expectedDate, total: round2(lines.reduce((a, l) => a + l.amount, 0)), instructionCodes: [...new Set(d.instructions ?? [])], createdBy: user.name })
         .returning({ id: schema.procurementPos.id, poNo: schema.procurementPos.poNo });
       await tx.insert(schema.procurementPoLines).values(lines.map((l) => ({ ...l, poId: po.id })));
       // linked only if still free (two people ordering at once: the second finds them taken)
@@ -333,7 +456,8 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
           await audit(tx, user, "update", "moq-exception", ex.id, `${poNo} placed below MOQ under exception #${ex.id}: ${u.label} ${u.metres} m of MOQ ${u.moq} m (supplier agreed by ${ex.supplierAgreedBy} via ${ex.supplierAgreedVia}; owner ${ex.ownerDecidedBy})`);
         }
       }
-      await audit(tx, user, "create", "purchase-order", po.id, `${poNo} ${supplier.name} (id ${supplier.id}) [${group.key}]: ${lines.map((l) => `${[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" / ")} ${l.fabricCode} ${l.metres} m`).join(", ")}`);
+      await refreshSupplyFlags(tx, group.key, supplier.id);
+      await audit(tx, user, "create", "purchase-order", po.id, `${poNo} ${supplier.name} (id ${supplier.id}) [${group.key}]: ${lines.map((l) => `${[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" / ")} ${l.fabricCode} ${l.metres} m`).join(", ")}${d.instructions?.length ? ` · instructions: ${d.instructions.join(", ")}` : ""}`);
       return po;
     });
     refresh();
@@ -344,71 +468,211 @@ export async function createPo(input: z.input<typeof NewPo>): Promise<Result<{ i
   }
 }
 
-/** The fabric came from the supplier (for the customer's order — NOT added to shop stock). */
-export async function receivePo(input: { id: number; date?: string }): Promise<Result<null>> {
+const Receipt = z.object({
+  id: z.number().int().positive(),
+  lines: z.array(z.object({ lineId: z.number().int().positive(), metres: num.positive("Metres received") })).min(1).max(60),
+  note: z.string().trim().max(300).optional(),
+});
+
+/** Record what ARRIVED against a purchase order (each delivery is kept). Anyone signed in — staff record, they do not confirm. The order stays "placed" until the owner / partner confirms the receipt. */
+export async function recordReceipt(input: z.input<typeof Receipt>): Promise<Result<null>> {
   const user = await requireUser();
-  if (!(await ready())) return fail("Update the database first (migration 0041)");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
+  const p = Receipt.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the quantities");
+  const d = p.data;
   const db = await getDb();
-  const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, input.id));
-  if (!po) return fail("Purchase order not found");
-  if (po.status !== "placed") return fail(`This purchase order is ${po.status}`);
-  const date = input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : today();
-  await db.transaction(async (tx) => {
-    await tx.update(schema.procurementPos).set({ status: "received", receivedDate: date, updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
-    await tx.update(schema.procurementRequests).set({ receivedAt: new Date(`${date}T12:00:00+05:30`), updatedAt: new Date() }).where(eq(schema.procurementRequests.poId, po.id));
-    await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} received ${date}`);
-  });
+  try {
+    await db.transaction(async (tx) => {
+      const [po] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, d.id)).for("update");
+      if (!po) throw new Error("Purchase order not found");
+      if (po.status !== "placed") throw new Error(`This purchase order is ${po.status}`);
+      const lines = await tx.select().from(schema.procurementPoLines).where(eq(schema.procurementPoLines.poId, po.id)).for("update");
+      for (const l of d.lines) {
+        const line = lines.find((x) => x.id === l.lineId);
+        if (!line) throw new Error("That line is not on this purchase order");
+        await tx.insert(schema.procurementReceipts).values({ poId: po.id, poLineId: line.id, metres: l.metres, note: d.note || null, recordedBy: user.name });
+        await tx.update(schema.procurementPoLines).set({ receivedMetres: round2(line.receivedMetres + l.metres) }).where(eq(schema.procurementPoLines.id, line.id));
+      }
+      await tx.update(schema.procurementPos).set({ updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
+      await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} received (recorded, not yet confirmed): ${d.lines.map((l) => `${lines.find((x) => x.id === l.lineId)?.fabricCode} ${l.metres} m`).join(", ")}`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not record the receipt");
+  }
   refresh();
-  revalidatePath(`/procurement/pos/${po.id}`);
+  revalidatePath(`/procurement/pos/${d.id}`);
   return ok(null);
 }
 
-/** Cancel a purchase order (its requests go back to "customer approved"). Owner / partner. */
-export async function cancelPo(input: { id: number; reason: string }): Promise<Result<null>> {
+const Confirm = z.object({ id: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), reason: z.string().trim().max(300).optional(), version: z.number().int().nonnegative().nullable().optional() });
+
+/** FINAL confirmation that the fabric of a purchase order arrived — owner / partner only. Every line needs a recorded receipt; where what arrived differs from what was ordered a reason is mandatory. Only now do the requests become "received". */
+export async function confirmReceipt(input: z.input<typeof Confirm>): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!can(user.role, "prices")) return fail("Only the owner or a partner can confirm the receipt — staff record what arrived");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
+  const p = Confirm.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the receipt");
+  const d = p.data;
+  const date = d.date && d.date <= today() ? d.date : today();
+  const db = await getDb();
+  try {
+    await db.transaction(async (tx) => {
+      const [po0] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, d.id));
+      if (!po0) throw new Error("Purchase order not found");
+      await lockUnitGroup(tx, po0.groupKey, po0.supplierId);
+      await tx.execute(sql`select id from procurement_requests where po_id = ${po0.id} order by id for update`);
+      const [po] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, d.id)).for("update");
+      if (staleVersion(d.version, po.rowVersion)) throw new Error(STALE);
+      if (po.status !== "placed") throw new Error(`This purchase order is ${po.status}`);
+      const lines = await tx.select().from(schema.procurementPoLines).where(eq(schema.procurementPoLines.poId, po.id));
+      const none = lines.filter((l) => !(l.receivedMetres > 0));
+      if (none.length) throw new Error(`Nothing is recorded as received for ${none.map((l) => l.fabricCode).join(", ")} — record what arrived first (or amend / cancel that line)`);
+      const differs = lines.filter((l) => l.receivedMetres !== l.metres);
+      if (differs.length) {
+        const rp = reasonProblem(d.reason, `Received quantity differs from the order (${differs.map((l) => `${l.fabricCode}: ordered ${l.metres} m, received ${l.receivedMetres} m`).join("; ")}) — write why`);
+        if (rp) throw new Error(rp);
+      }
+      await tx.update(schema.procurementPos).set({ status: "received", receivedDate: date, receiptConfirmedBy: user.name, receiptConfirmedAt: new Date(), receiptNote: d.reason?.trim() || null, updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
+      await tx.update(schema.procurementRequests).set({ receivedAt: new Date(`${date}T12:00:00+05:30`), updatedAt: new Date() }).where(eq(schema.procurementRequests.poId, po.id));
+      await refreshSupplyFlags(tx, po.groupKey, po.supplierId);
+      await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} receipt CONFIRMED ${date}: ${lines.map((l) => `${l.fabricCode} ${l.receivedMetres}/${l.metres} m`).join(", ")}${differs.length ? ` — ${d.reason?.trim()}` : ""}`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not confirm the receipt");
+  }
+  refresh();
+  revalidatePath(`/procurement/pos/${d.id}`);
+  return ok(null);
+}
+
+/** Cancel a purchase order (its requests go back to "customer approved"). Owner / partner, with a reason; not once fabric has been recorded as received. */
+export async function cancelPo(input: { id: number; reason: string; version?: number | null }): Promise<Result<null>> {
   const user = await requireUser();
   if (!can(user.role, "prices")) return fail("Only the owner or a partner can cancel a purchase order");
   const reason = input.reason?.trim();
-  if (!reason) return fail("Write why it is cancelled");
+  const rp = reasonProblem(reason, "Write why the purchase order is cancelled");
+  if (rp) return fail(rp);
   const db = await getDb();
-  const [po] = await db.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, input.id));
-  if (!po) return fail("Purchase order not found");
-  if (po.status !== "placed") return fail(`This purchase order is ${po.status}`);
-  await db.transaction(async (tx) => {
-    await tx.update(schema.procurementPos).set({ status: "cancelled", cancelledReason: reason, updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
-    await tx.update(schema.procurementRequests).set({ poId: null, updatedAt: new Date() }).where(eq(schema.procurementRequests.poId, po.id));
-    await tx.update(schema.moqExceptions).set({ poId: null, updatedAt: new Date() }).where(eq(schema.moqExceptions.poId, po.id));
-    await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} cancelled — ${reason}`);
-  });
-  refresh();
-  revalidatePath(`/procurement/pos/${po.id}`);
-  return ok(null);
-}
-
-/** Cancel a request that is not on a purchase order (customer changed mind, chose another fabric …). */
-export async function cancelRequest(input: { id: number; reason: string }): Promise<Result<null>> {
-  const user = await requireUser();
-  const reason = input.reason?.trim();
-  if (!reason) return fail("Write why it is cancelled");
-  const db = await getDb();
-  const t = schema.procurementRequests;
-  const [r] = await db.select().from(t).where(eq(t.id, input.id));
-  if (!r) return fail("Request not found");
-  if (r.poId) return fail("It is on a purchase order — cancel the purchase order first");
   try {
     await db.transaction(async (tx) => {
-      await lockUnitGroup(tx, r.groupKey, r.supplierId);
-      const [cur] = await tx.select().from(t).where(eq(t.id, r.id));
-      if (!cur || cur.poId) throw new Error("It is on a purchase order — cancel the purchase order first");
-      const bad = cur.status === "cancelled" ? null : await cancelGuardProblem(tx, cur);
-      if (bad) throw new Error(bad);
-      await tx.update(t).set({ status: "cancelled", cancelledReason: reason, updatedAt: new Date() }).where(eq(t.id, r.id));
-      const exs = cur.groupKey && cur.supplierId != null ? await tx.select({ id: schema.moqExceptions.id }).from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, cur.groupKey), eq(schema.moqExceptions.supplierId, cur.supplierId), eq(schema.moqExceptions.status, "approved"))) : [];
-      await audit(tx, user, "update", "procurement", r.id, `${r.reqNo} cancelled — ${reason}${exs.length ? ` (approved below-MOQ exception #${exs.map((x) => x.id).join(", #")} in force for this group)` : ""}`);
+      const [po0] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, input.id));
+      if (!po0) throw new Error("Purchase order not found");
+      await lockUnitGroup(tx, po0.groupKey, po0.supplierId);
+      await tx.execute(sql`select id from procurement_requests where po_id = ${po0.id} order by id for update`);
+      const [po] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, input.id)).for("update");
+      if (staleVersion(input.version, po.rowVersion)) throw new Error(STALE);
+      if (po.status !== "placed") throw new Error(`This purchase order is ${po.status}`);
+      const got = await tx.select({ id: schema.procurementPoLines.id }).from(schema.procurementPoLines).where(and(eq(schema.procurementPoLines.poId, po.id), sql`${schema.procurementPoLines.receivedMetres} > 0`));
+      if (got.length) throw new Error("Fabric has already been recorded as received against this purchase order — it cannot be cancelled");
+      await tx.update(schema.procurementPos).set({ status: "cancelled", cancelledReason: reason, cancelledBy: user.name, cancelledAt: new Date(), updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
+      await tx.update(schema.procurementRequests).set({ poId: null, updatedAt: new Date() }).where(eq(schema.procurementRequests.poId, po.id));
+      await tx.update(schema.moqExceptions).set({ poId: null, updatedAt: new Date() }).where(eq(schema.moqExceptions.poId, po.id));
+      await refreshSupplyFlags(tx, po.groupKey, po.supplierId);
+      await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} cancelled — ${reason}`);
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Could not cancel");
   }
-  refresh(r.id);
+  refresh();
+  revalidatePath(`/procurement/pos/${input.id}`);
+  return ok(null);
+}
+
+const Amend = z.object({
+  lineId: z.number().int().positive(),
+  metres: num.positive("New metres"),
+  via: z.enum(["WhatsApp", "Phone", "Email", "Visit"]),
+  reason: z.string().trim().max(300),
+  /** the customer has been told and has re-approved the reduced quantity */
+  customerReapproved: z.literal(true, { error: "Tick that the customer re-approved the reduced quantity" }),
+  version: z.number().int().nonnegative().nullable().optional(),
+});
+
+/**
+ * Reduce an ORDERED quantity after the supplier cut its availability. Owner / partner. Needs (1) the supplier's re-confirmation (how it was re-confirmed),
+ * (2) the customer's re-approval of the reduced quantity, (3) a reason — all recorded; the old quantity stays in the history. Cannot go above the latest confirmed availability or above the old quantity.
+ */
+export async function amendPoLine(input: z.input<typeof Amend>): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!can(user.role, "prices")) return fail("Only the owner or a partner can change an ordered quantity");
+  if (!(await ready())) return fail("Update the database first (migration 0043)");
+  const p = Amend.safeParse(input);
+  if (!p.success) return fail(p.error.issues[0]?.message ?? "Check the change");
+  const d = p.data;
+  const rp = reasonProblem(d.reason, "Write why the ordered quantity changes");
+  if (rp) return fail(rp);
+  const db = await getDb();
+  try {
+    const poId = await db.transaction(async (tx) => {
+      const [line0] = await tx.select().from(schema.procurementPoLines).where(eq(schema.procurementPoLines.id, d.lineId));
+      if (!line0 || line0.requestId == null) throw new Error("Line not found");
+      const [r0] = await tx.select().from(schema.procurementRequests).where(eq(schema.procurementRequests.id, line0.requestId));
+      await lockUnitGroup(tx, r0.groupKey, r0.supplierId);
+      await lockRequest(tx, r0.id);
+      const [po] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, line0.poId)).for("update");
+      if (staleVersion(d.version, po.rowVersion)) throw new Error(STALE);
+      if (po.status !== "placed") throw new Error(`This purchase order is ${po.status}`);
+      const [line] = await tx.select().from(schema.procurementPoLines).where(eq(schema.procurementPoLines.id, d.lineId)).for("update");
+      const [r] = await tx.select().from(schema.procurementRequests).where(eq(schema.procurementRequests.id, r0.id));
+      const m = round2(d.metres);
+      const avail = r.status === "available" || r.status === "partial" ? (r.availableMtr ?? Infinity) : 0;
+      if (m >= line.metres) throw new Error(`An ordered quantity can only be reduced (now ${line.metres} m)`);
+      if (m > avail) throw new Error(`The supplier's latest confirmation is ${avail === 0 ? "none" : `${avail} m`} — the order cannot be more than that`);
+      if (m < line.receivedMetres) throw new Error(`${line.receivedMetres} m are already recorded as received — the order cannot be less`);
+      await tx.insert(schema.procurementPoLineChanges).values({ poLineId: line.id, oldMetres: line.metres, newMetres: m, reason: d.reason.trim(), supplierVia: d.via, by: user.name });
+      await tx.update(schema.procurementPoLines).set({ metres: m, amount: round2(m * line.rate) }).where(eq(schema.procurementPoLines.id, line.id));
+      const all = await tx.select({ a: schema.procurementPoLines.amount }).from(schema.procurementPoLines).where(eq(schema.procurementPoLines.poId, po.id));
+      await tx.update(schema.procurementPos).set({ total: round2(all.reduce((a, x) => a + x.a, 0)), updatedAt: new Date() }).where(eq(schema.procurementPos.id, po.id));
+      // the customer's approval is now for the reduced quantity: a new approval version (the old one invalidated, kept)
+      const version = r.approvalVersion + 1;
+      await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version: r.approvalVersion, event: "invalidated", metres: r.approvedMetres, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: `ordered quantity reduced ${line.metres} → ${m} m after the supplier cut availability`, by: user.name });
+      await tx.update(schema.procurementRequests).set({ customerApprovedAt: new Date(), customerApprovedBy: user.name, approvedMetres: m, approvalVersion: version, customerApprovalNote: `Re-approved for ${m} m after the supplier reduced availability`, updatedAt: new Date() }).where(eq(schema.procurementRequests.id, r.id));
+      await tx.insert(schema.procurementApprovals).values({ requestId: r.id, version, event: "approved", metres: m, sellingRate: r.approvedRate, supplierRate: r.supplierRate, reason: `customer re-approved the reduced quantity (supplier re-confirmed via ${d.via}): ${d.reason.trim()}`, by: user.name });
+      await refreshSupplyFlags(tx, r.groupKey, r.supplierId);
+      await audit(tx, user, "update", "purchase-order", po.id, `${po.poNo} ${line.fabricCode}: ordered ${line.metres} → ${m} m (supplier re-confirmed via ${d.via}; customer re-approved) — ${d.reason.trim()}`);
+      return po.id;
+    });
+    refresh();
+    revalidatePath(`/procurement/pos/${poId}`);
+    return ok(null);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not change the ordered quantity");
+  }
+}
+
+/** Cancel a request that is not on a purchase order. Staff may cancel a request nobody has approved; once the CUSTOMER approved it, only the owner / partner can (and the approval is withdrawn into the history). A reason is mandatory. */
+export async function cancelRequest(input: { id: number; reason: string; version?: number | null }): Promise<Result<null>> {
+  const user = await requireUser();
+  const reason = input.reason?.trim();
+  const rp = reasonProblem(reason, "Write why it is cancelled");
+  if (rp) return fail(rp);
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  try {
+    await db.transaction(async (tx) => {
+      const [r0] = await tx.select().from(t).where(eq(t.id, input.id));
+      if (!r0) throw new Error("Request not found");
+      await lockUnitGroup(tx, r0.groupKey, r0.supplierId);
+      await lockRequest(tx, r0.id);
+      const [cur] = await tx.select().from(t).where(eq(t.id, input.id));
+      if (staleVersion(input.version, cur.rowVersion)) throw new Error(STALE);
+      if (cur.poId) throw new Error("It is on a purchase order — cancel the purchase order first");
+      if (cur.status === "cancelled") throw new Error("Already cancelled");
+      if (cur.customerApprovedAt && !can(user.role, "prices")) throw new Error("The customer has approved this request — only the owner or a partner can cancel it");
+      const bad = await cancelGuardProblem(tx, cur);
+      if (bad) throw new Error(bad);
+      if (cur.customerApprovedAt) await tx.insert(schema.procurementApprovals).values({ requestId: cur.id, version: cur.approvalVersion, event: "withdrawn", metres: cur.approvedMetres, sellingRate: cur.approvedRate, supplierRate: cur.supplierRate, reason: `request cancelled: ${reason}`, by: user.name });
+      await tx.update(t).set({ status: "cancelled", cancelledReason: reason, cancelledBy: user.name, cancelledAt: new Date(), customerApprovedAt: null, customerApprovedBy: null, approvedMetres: null, approvedRate: null, updatedAt: new Date() }).where(eq(t.id, cur.id));
+      const exs = cur.groupKey && cur.supplierId != null ? await tx.select({ id: schema.moqExceptions.id }).from(schema.moqExceptions).where(and(eq(schema.moqExceptions.groupKey, cur.groupKey), eq(schema.moqExceptions.supplierId, cur.supplierId), eq(schema.moqExceptions.status, "approved"))) : [];
+      await refreshSupplyFlags(tx, cur.groupKey, cur.supplierId);
+      await audit(tx, user, "update", "procurement", cur.id, `${cur.reqNo} cancelled${cur.customerApprovedAt ? " (customer-approved)" : ""} — ${reason}${exs.length ? ` (approved below-MOQ exception #${exs.map((x) => x.id).join(", #")} in force for this group)` : ""}`);
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not cancel");
+  }
+  refresh(input.id);
   return ok(null);
 }
 

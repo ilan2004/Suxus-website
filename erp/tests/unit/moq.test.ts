@@ -175,3 +175,12 @@ test("lines of two groups are never added together (different Bulk Orders, even 
   const c = poMoqCheck(R, [a, b], [a.requestId!, b.requestId!], []);
   assert.equal(c.blocked.length, 2); assert.ok(c.blocked.every((u) => u.metres === 40));
 });
+
+test("committedMetres uses the customer's APPROVED quantity (snapshot), capped by the supplier's latest confirmation", () => {
+  const base = { cancelled: false, status: "available", customerApproved: true, metres: 100, availableMtr: 100, poLineMetres: null };
+  assert.equal(committedMetres({ ...base, approvedMetres: 60 }), 60);                         // customer approved 60 of the 100 asked
+  assert.equal(committedMetres({ ...base, approvedMetres: 60, availableMtr: 40 }), 40);       // supplier later cut to 40: only 40 counts
+  assert.equal(committedMetres({ ...base, approvedMetres: 60, availableMtr: 0 }), 0);
+  assert.equal(committedMetres({ ...base, approvedMetres: 60, poLineMetres: 50 }), 50);       // on a PO: the PO quantity
+  assert.equal(committedMetres({ ...base, approvedMetres: null }), 100);                       // legacy (no snapshot): the asked quantity
+});

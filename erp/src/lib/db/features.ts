@@ -46,7 +46,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   webOrders: ["web_orders.items", "web_orders.status"],
   pantStyle: ["measurements.pant_style"],
   pantDraft: ["measurement_drafts.pant_style"],
-  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code", "procurement_requests.group_key", "procurement_requests.bulk_order_id", "procurement_pos.group_key", "moq_rules.no_moq_required", "moq_exceptions.status"],
+  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code", "procurement_requests.group_key", "procurement_requests.bulk_order_id", "procurement_pos.group_key", "moq_rules.no_moq_required", "moq_exceptions.status", "procurement_requests.row_version", "procurement_requests.approved_metres", "procurement_pos.instruction_codes", "procurement_pos.row_version", "procurement_po_lines.received_metres", "procurement_approvals.event", "procurement_receipts.metres"],
   catalogue: ["catalogue_versions.source_pdf", "catalogue_items.review_status", "catalogue_items.image_sha256", "catalogue_source_pending.status"],
   webOrderLink: ["orders.web_order_id", "web_orders.order_id", "web_orders.country_iso", "web_orders.country_name", "web_orders.country_dial"],
 };
@@ -61,7 +61,7 @@ export async function features(): Promise<Features> {
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
-      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'suppliers', 'moq_rules', 'moq_exceptions')`);
+      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'suppliers', 'moq_rules', 'moq_exceptions', 'procurement_approvals', 'procurement_receipts', 'procurement_po_line_changes')`);
     const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { k: string }[];
     const have = new Set(rows.map((r) => r.k));
     f = Object.fromEntries(Object.entries(NEEDS).map(([k, cols]) => [k, cols.every((x) => have.has(x))])) as Features;

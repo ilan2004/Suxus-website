@@ -97,6 +97,8 @@ const stage = (id) => q(`select status||'|'||coalesce(customer_approved_at::text
   const po2 = Number(p.url().match(/pos\/(\d+)/)[1]);
   check('Q11 order together: one PO, two lines (52032 2 m, 52013 1.5 m)', q(`select string_agg(fabric_code||':'||metres, ',' order by id) from procurement_po_lines where po_id=${po2}`) === '52032:2.00,52013:1.50' && q(`select total from procurement_pos where id=${po2}`) === String((2 * 180 + 1.5 * 190).toFixed(2)));
   // receive
+  for (const l of q(`select id||':'||metres from procurement_po_lines where po_id=${po2} order by id`).split('\n')) { const [id, m] = l.split(':'); await p.fill(`[data-testid=got-${id}]`, m); }
+  await p.click('[data-testid=record-receipt]'); await p.waitForTimeout(1800);
   await p.click('[data-testid=po-receive]'); await p.waitForTimeout(2000);
   check('Q12 PO received → both requests received', q(`select status from procurement_pos where id=${po2}`) === 'received' && q(`select count(*) from procurement_requests where po_id=${po2} and received_at is not null`) === '2');
   // cancel PO 1 → back to approved

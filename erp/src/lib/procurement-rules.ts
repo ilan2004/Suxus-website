@@ -38,3 +38,27 @@ export function identityFromCatalogue(v: CatalogueRef, item: ItemRef) {
     code: (item.printedIdentifier ?? "").trim(),
   };
 }
+
+/**
+ * The ONLY extra text a supplier purchase order may carry: a fixed list of instructions, chosen by code. Free text is never printed on a PO
+ * (it can leak customer names, prices or internal remarks to the supplier). Unknown codes are refused.
+ */
+export const PO_INSTRUCTIONS = [
+  { code: "same_batch", text: "Please supply all metres of one shade from the same dye lot / batch." },
+  { code: "pack_per_shade", text: "Please pack and label each shade separately with its fabric code." },
+  { code: "confirm_dispatch", text: "Please confirm the dispatch date by WhatsApp before sending." },
+  { code: "invoice_with_goods", text: "Please send the invoice / delivery challan with the goods." },
+] as const;
+export type PoInstructionCode = (typeof PO_INSTRUCTIONS)[number]["code"];
+export const PO_INSTRUCTION_CODES = PO_INSTRUCTIONS.map((i) => i.code) as [PoInstructionCode, ...PoInstructionCode[]];
+export const instructionText = (codes: readonly string[] | null | undefined): string[] => (codes ?? []).flatMap((c) => { const t: string | undefined = PO_INSTRUCTIONS.find((i) => i.code === c)?.text; return t ? [t] : []; });
+
+/** Minimum length of a reason (cancellation, change of an ordered quantity, short / over receipt): a real sentence, not a dot. */
+export const REASON_MIN = 5;
+export const reasonProblem = (r: string | null | undefined, what = "Write why") => ((r ?? "").trim().length < REASON_MIN ? `${what} (at least ${REASON_MIN} characters)` : null);
+
+/**
+ * The fields that must never reach a user without the "prices" permission — not in a page, a prop, an API response or a server-action result.
+ * Used by the redaction of every procurement query (and by the tests, which look for these values in the raw HTML).
+ */
+export const RATE_KEYS = ["supplierRate", "sellingRate", "approvedRate", "rate", "amount", "total", "margin"] as const;

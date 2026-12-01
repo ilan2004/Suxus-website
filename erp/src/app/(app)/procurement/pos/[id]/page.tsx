@@ -6,6 +6,7 @@ import { features } from "@/lib/db/features";
 import { getSettings } from "@/lib/settings";
 import { PageHeader } from "@/components/app/page-header";
 import { poFull } from "@/lib/procurement";
+import { instructionText } from "@/lib/procurement-rules";
 import { fmtDate, rupees } from "@/lib/utils";
 import { PoActions } from "./po-actions";
 
@@ -51,8 +52,32 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
             </tbody>
             {prices && <tfoot><tr><td colSpan={5} className="py-1 text-right font-semibold">Total</td><td className="text-right font-semibold">{rupees(po.total)}</td></tr></tfoot>}
           </table>
-          {po.note && <p>Note: {po.note}</p>}
+          {instructionText(po.instructionCodes).length > 0 && (
+            <div data-testid="po-instructions">
+              <p className="text-xs font-semibold">Instructions</p>
+              <ul className="list-disc pl-5 text-xs">{instructionText(po.instructionCodes).map((t) => <li key={t}>{t}</li>)}</ul>
+            </div>
+          )}
           {po.cancelledReason && <p className="text-destructive">Cancelled — {po.cancelledReason}</p>}
+          {po.flags.length > 0 && (
+            <div className="grid gap-1 rounded-lg border-2 border-destructive/70 bg-destructive/10 p-3 print:hidden" data-testid="po-flags">
+              <p className="font-semibold text-destructive">⚠ This purchase order needs attention</p>
+              {po.flags.map((f) => <p key={f.id} className="text-xs" data-testid="po-flag" data-flag={f.flag}>{f.fabricCode} ({f.reqNo}): {f.note}</p>)}
+            </div>
+          )}
+          {(po.receipts.length > 0 || po.receiptConfirmedBy) && (
+            <div className="grid gap-1 text-xs print:hidden" data-testid="po-receipts">
+              <p className="font-semibold text-foreground">Receipts</p>
+              {po.receipts.map((x) => <p key={x.id}>{new Date(x.recordedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })} · {po.lines.find((l) => l.id === x.poLineId)?.fabricCode} · {x.metres} m · recorded by {x.recordedBy}</p>)}
+              {po.receiptConfirmedBy && <p className="font-medium text-success" data-testid="po-confirmed">Receipt confirmed by {po.receiptConfirmedBy}{po.receiptNote ? ` — ${po.receiptNote}` : ""}</p>}
+            </div>
+          )}
+          {po.changes.length > 0 && (
+            <div className="grid gap-1 text-xs print:hidden" data-testid="po-changes">
+              <p className="font-semibold text-foreground">Ordered quantity changes</p>
+              {po.changes.map((c) => <p key={c.id}>{c.fabricCode}: {c.oldMetres} → {c.newMetres} m · supplier re-confirmed via {c.supplierVia} · {c.reason} · {c.by}</p>)}
+            </div>
+          )}
           <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground print:hidden">
             <p className="font-medium text-foreground" data-testid="po-group">Order group (internal — not printed): {po.groupKind === "bulk" ? "school Bulk Order" : po.groupKind === "mixed" ? "mixed (made before order groups existed)" : "individual order"} {po.groupKey ?? ""}</p>
             {po.lines.map((l) => (
@@ -60,7 +85,7 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
             ))}
           </div>
         </article>
-        <div className="print:hidden"><PoActions id={po.id} status={po.status} prices={prices} /></div>
+        <div className="print:hidden"><PoActions id={po.id} status={po.status} prices={prices} version={po.rowVersion} lines={po.lines.map((l) => ({ id: l.id, fabricCode: l.fabricCode, metres: l.metres, receivedMetres: l.receivedMetres, shortfall: po.flags.find((f) => f.id === l.requestId && f.flag === "shortfall_on_po")?.mtr ?? null }))} /></div>
       </div>
     </>
   );

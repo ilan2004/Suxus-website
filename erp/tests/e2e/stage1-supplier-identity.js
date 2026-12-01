@@ -201,6 +201,9 @@ const row = (id) => q(`select coalesce(supplier_id::text,'-')||'|'||supplier_nam
 
   /* ── J. workflow still works (receive / cancel) ── */
   await p.goto(`${E}/procurement/pos/${poA}`);
+  // Stage 4: staff-style recording of what arrived, then the owner's final confirmation
+  for (const l of q(`select id||':'||metres from procurement_po_lines where po_id=${poA} order by id`).split("\n")) { const [id, m] = l.split(":"); await p.fill(`[data-testid=got-${id}]`, m); }
+  await p.click("[data-testid=record-receipt]"); await p.waitForTimeout(1800);
   await p.click("[data-testid=po-receive]");
   await p.waitForTimeout(2000);
   check("S1-35 receiving a purchase order marks its requests received", q(`select status from procurement_pos where id=${poA}`) === "received" && q(`select count(*) from procurement_requests where po_id=${poA} and received_at is not null`) === "2");

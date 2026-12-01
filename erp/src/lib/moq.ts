@@ -52,10 +52,10 @@ const n = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
  * The quantity of one request that COUNTS towards MOQ. Supplier-confirmed (available / partly available) AND customer-approved, at the lower
  * of the requested and the supplier-confirmed quantity; on a live purchase order it counts at the PO quantity. Everything else counts 0.
  */
-export function committedMetres(r: { cancelled: boolean; status: string; customerApproved: boolean; metres: number; availableMtr: number | null; poLineMetres: number | null }): number {
+export function committedMetres(r: { cancelled: boolean; status: string; customerApproved: boolean; metres: number; approvedMetres?: number | null; availableMtr: number | null; poLineMetres: number | null }): number {
   if (r.cancelled) return 0;
   if (r.poLineMetres != null) return r.poLineMetres;
-  if ((r.status === "available" || r.status === "partial") && r.customerApproved) return Math.max(0, Math.min(r.metres, r.availableMtr ?? r.metres));
+  if ((r.status === "available" || r.status === "partial") && r.customerApproved) return Math.max(0, Math.min(r.approvedMetres ?? r.metres, r.availableMtr ?? Infinity));
   return 0;
 }
 
@@ -135,7 +135,7 @@ export function evaluateUnits(rules: MoqRule[], lines: MoqLine[]): UnitStatus[] 
 export type MoqException = { groupKey: string; supplierId: number; unitKey: string; agreedMetres: number; status: string };
 export type PoMoqCheck = { ok: boolean; blocked: UnitStatus[]; awaitingOwner: UnitStatus[]; covered: UnitStatus[]; notSet: UnitStatus[]; met: UnitStatus[]; noMoq: UnitStatus[]; notApplicable: UnitStatus[] };
 
-const coveredBy = (u: UnitStatus, ex: MoqException[]) => ex.find((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey && e.status === "approved" && u.metres >= e.agreedMetres);
+export const coveredBy = (u: UnitStatus, ex: MoqException[]) => ex.find((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey && e.status === "approved" && u.metres >= e.agreedMetres);
 const waiting = (u: UnitStatus, ex: MoqException[]) => ex.some((e) => e.groupKey === u.groupKey && e.supplierId === u.supplierId && e.unitKey === u.unitKey && e.status === "agreement_recorded");
 
 /**

@@ -1024,6 +1024,12 @@ export const procurementRequests = pgTable(
     customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
     orderId: integer("order_id").references(() => orders.id, { onDelete: "set null" }),
     webOrderId: integer("web_order_id").references(() => webOrders.id, { onDelete: "set null" }),
+    /** the school's Bulk Order this fabric is for (0041) — each Bulk Order is its own procurement group */
+    bulkOrderId: integer("bulk_order_id").references(() => bulkOrders.id, { onDelete: "set null" }),
+    /** procurement group (0041), fixed when the request is made and never changed (database trigger): bulk | order | web | solo.
+     *  Only a BULK group has MOQ; quantities of different groups are NEVER combined — not for MOQ, not on one purchase order. */
+    groupKind: text("group_kind").notNull().default("solo"),
+    groupKey: text("group_key"),
     /** the supplier's latest answer: pending (asked, no answer yet) | available | partial | not_available — or cancelled */
     status: text("status").notNull().default("pending"),
     /** what the supplier confirmed, and when / how (a confirmation is for that day — never shown as our stock) */
@@ -1080,6 +1086,10 @@ export const procurementPos = pgTable(
     poNo: text("po_no").notNull(), // PO-0001
     supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
     supplierName: text("supplier_name").notNull(),
+    /** one PO = one supplier + one procurement group (0041) */
+    bulkOrderId: integer("bulk_order_id").references(() => bulkOrders.id, { onDelete: "set null" }),
+    groupKind: text("group_kind"),
+    groupKey: text("group_key"),
     /** placed | received | cancelled */
     status: text("status").notNull().default("placed"),
     orderDate: date("order_date").notNull(),
@@ -1115,4 +1125,71 @@ export const procurementPoLines = pgTable(
     amount: money("amount").notNull(),
   },
   (t) => [index("procurement_po_lines_po_idx").on(t.poId), index("procurement_po_lines_code_idx").on(t.fabricCode)],
+);
+
+
+/* ───────────────────────── MOQ rules and below-MOQ exceptions (migration 0041) ─────────────────────────
+ * MOQ is whatever the supplier's real terms are — entered by the owner, never invented: no rule = "MOQ Not Set".
+ * It is only ever evaluated inside ONE procurement group (one school Bulk Order); individual tailoring orders have no MOQ. */
+
+/** A supplier's minimum order. scope = how specific: supplier < brand < catalogue < quality < code (the most specific rule wins);
+ *  basis = per_shade (each code on its own) or per_quality (all shades of the quality together, within the group). */
+export const moqRules = pgTable(
+  "moq_rules",
+  {
+    id: serial("id").primaryKey(),
+    supplierId: integer("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull(),
+    brandName: text("brand_name"),
+    catalogueVersionId: integer("catalogue_version_id").references(() => catalogueVersions.id, { onDelete: "cascade" }),
+    quality: text("quality"),
+    fabricCode: text("fabric_code"),
+    basis: text("basis").notNull(),
+    minMetres: money("min_metres").notNull(),
+    note: text("note"),
+    active: boolean("active").notNull().default(true),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("moq_rules_supplier_idx").on(t.supplierId, t.active)],
+);
+
+/** Below-MOQ exception for one group × supplier × MOQ unit: the supplier's explicit agreement AND the owner's approval, both recorded. */
+export const moqExceptions = pgTable(
+  "moq_exceptions",
+  {
+    id: serial("id").primaryKey(),
+    groupKey: text("group_key").notNull(),
+    bulkOrderId: integer("bulk_order_id").references(() => bulkOrders.id, { onDelete: "set null" }),
+    supplierId: integer("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    unitKey: text("unit_key").notNull(),
+    unitLabel: text("unit_label").notNull(),
+    ruleId: integer("rule_id").references(() => moqRules.id, { onDelete: "set null" }),
+    moqMetres: money("moq_metres").notNull(),
+    /** the quantity the supplier agreed to supply (below the MOQ) */
+    agreedMetres: money("agreed_metres").notNull(),
+    /** agreement_recorded (supplier agreed, waiting for the owner) | approved | rejected | void */
+    status: text("status").notNull().default("agreement_recorded"),
+    supplierAgreedBy: text("supplier_agreed_by").notNull(),
+    supplierAgreedVia: text("supplier_agreed_via").notNull(),
+    supplierAgreedOn: date("supplier_agreed_on").notNull(),
+    supplierEvidence: text("supplier_evidence").notNull(),
+    recordedBy: text("recorded_by"),
+    ownerDecidedBy: text("owner_decided_by"),
+    ownerDecidedAt: timestamp("owner_decided_at", { withTimezone: true }),
+    ownerNote: text("owner_note"),
+    poId: integer("po_id").references(() => procurementPos.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    index("moq_exceptions_group_idx").on(t.groupKey, t.supplierId),
+    uniqueIndex("moq_exceptions_open_idx").on(t.groupKey, t.supplierId, t.unitKey).where(sql`status in ('agreement_recorded','approved')`),
+  ],
 );

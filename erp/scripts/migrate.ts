@@ -66,6 +66,10 @@ const REQUIRED: [string, string][] = [
   ["procurement_requests", "brand_name"],
   ["procurement_requests", "quality"],
   ["procurement_po_lines", "quality"],
+  ["procurement_requests", "group_key"],
+  ["procurement_pos", "group_key"],
+  ["moq_rules", "min_metres"],
+  ["moq_exceptions", "status"],
 ];
 
 async function main() {

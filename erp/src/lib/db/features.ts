@@ -23,7 +23,7 @@ import { getDb } from "./index";
  *   webOrders 0034 Orders from the website (measurements)  web_orders
  *   pantStyle 0035 Pant style on a pant record         measurements.pant_style
  *   pantDraft 0036 Pant style in simple-mode drafts     measurement_drafts.pant_style
- *   procurement 0039+0040 Supplier procurement (0040: supplier ids, brand / catalogue / quality)
+ *   procurement 0039+0040+0041 Supplier procurement (0040: supplier ids, brand / catalogue / quality; 0041: order groups, MOQ)
  */
 export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean };
 
@@ -46,7 +46,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   webOrders: ["web_orders.items", "web_orders.status"],
   pantStyle: ["measurements.pant_style"],
   pantDraft: ["measurement_drafts.pant_style"],
-  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code"],
+  procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id", "procurement_requests.brand_name", "procurement_requests.quality", "procurement_po_lines.quality", "catalogue_versions.supplier_assignment", "suppliers.code", "procurement_requests.group_key", "procurement_requests.bulk_order_id", "procurement_pos.group_key", "moq_rules.min_metres", "moq_exceptions.status"],
   catalogue: ["catalogue_versions.source_pdf", "catalogue_items.review_status", "catalogue_items.image_sha256", "catalogue_source_pending.status"],
   webOrderLink: ["orders.web_order_id", "web_orders.order_id", "web_orders.country_iso", "web_orders.country_name", "web_orders.country_dial"],
 };
@@ -61,7 +61,7 @@ export async function features(): Promise<Features> {
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
-      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'suppliers')`);
+      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'suppliers', 'moq_rules', 'moq_exceptions')`);
     const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { k: string }[];
     const have = new Set(rows.map((r) => r.k));
     f = Object.fromEntries(Object.entries(NEEDS).map(([k, cols]) => [k, cols.every((x) => have.has(x))])) as Features;

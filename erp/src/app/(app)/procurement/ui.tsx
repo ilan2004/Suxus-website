@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cn, fmtDate } from "@/lib/utils";
-import { stageLabel, STALE_DAYS, type RequestRow, type Stage } from "@/lib/procurement";
+import { groupLabel, stageLabel, STALE_DAYS, type RequestRow, type Stage } from "@/lib/procurement";
 
 export const STAGE_CLS: Record<Stage, string> = {
   waiting: "bg-muted text-foreground",
@@ -48,6 +48,7 @@ export function RequestCard({ r }: { r: RequestRow }) {
       </div>
       {(r.brandName || r.catalogueName || r.quality) && <div className="text-xs text-muted-foreground" data-testid="card-identity">{[r.brandName && `Brand ${r.brandName}`, r.catalogueName, r.quality].filter(Boolean).join(" · ")}</div>}
       <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        <span className={cn("rounded-full border px-2", r.groupKind === "bulk" && "border-primary/50 text-primary")} data-testid="card-group">{r.groupKind === "bulk" ? "School order" : "Individual"} · {groupLabel(r)}</span>
         {r.customerName && <span>For {r.customerName}</span>}
         {r.orderNo && <span>{r.orderNo}</span>}
         {r.webOrderId && <span>Web order #{r.webOrderId}</span>}
@@ -58,11 +59,12 @@ export function RequestCard({ r }: { r: RequestRow }) {
   );
 }
 
-export function ProcurementNav({ active }: { active: "requests" | "pos" | "catalogue" }) {
+export function ProcurementNav({ active }: { active: "requests" | "pos" | "catalogue" | "moq" }) {
   const items = [
     { k: "requests", href: "/procurement", en: "Requests", ml: "അന്വേഷണം" },
     { k: "pos", href: "/procurement/pos", en: "Purchase orders & history", ml: "പർച്ചേസ് ഓർഡർ" },
     { k: "catalogue", href: "/procurement/catalogue", en: "Supplier catalogues", ml: "കാറ്റലോഗ്" },
+    { k: "moq", href: "/procurement/moq", en: "MOQ rules", ml: "മിനിമം ഓർഡർ" },
   ];
   return (
     <div className="flex flex-wrap gap-1 rounded-lg border bg-muted p-1 text-sm">

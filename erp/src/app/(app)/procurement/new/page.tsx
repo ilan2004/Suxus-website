@@ -9,7 +9,7 @@ import { NewRequestForm } from "./form";
 export const metadata = { title: "Ask a supplier" };
 
 /** New request: a fabric from a supplier catalogue (or typed), how many metres, and which customer order it is for. */
-export default async function NewRequestPage({ searchParams }: { searchParams: Promise<{ item?: string; order?: string; web?: string }> }) {
+export default async function NewRequestPage({ searchParams }: { searchParams: Promise<{ item?: string; order?: string; web?: string; bo?: string }> }) {
   await requireUser();
   const sp = await searchParams;
   const feat = await features();
@@ -26,10 +26,14 @@ export default async function NewRequestPage({ searchParams }: { searchParams: P
       .where(eq(schema.catalogueItems.id, Number(sp.item)));
     if (r) item = { ...r, thumb: mediaUrl(r.thumbKey) };
   }
+  const bulkOrders = await db.select({ id: schema.bulkOrders.id, orderNo: schema.bulkOrders.orderNo, institution: schema.bulkOrders.institution }).from(schema.bulkOrders).orderBy(schema.bulkOrders.id);
   let forOrder = null;
   if (sp.order) {
     const [o] = await db.select({ id: schema.orders.id, orderNo: schema.orders.orderNo, customerName: schema.orders.customerName }).from(schema.orders).where(eq(schema.orders.id, Number(sp.order)));
     if (o) forOrder = { kind: "order" as const, id: o.id, label: `${o.orderNo} · ${o.customerName ?? ""}` };
+  } else if (sp.bo) {
+    const [b] = await db.select({ id: schema.bulkOrders.id, orderNo: schema.bulkOrders.orderNo, institution: schema.bulkOrders.institution }).from(schema.bulkOrders).where(eq(schema.bulkOrders.id, Number(sp.bo)));
+    if (b) forOrder = { kind: "bulk" as const, id: b.id, label: `${b.institution} — ${b.orderNo}` };
   } else if (sp.web) {
     const [w] = await db.select({ id: schema.webOrders.id, name: schema.webOrders.name }).from(schema.webOrders).where(eq(schema.webOrders.id, Number(sp.web)));
     if (w) forOrder = { kind: "web" as const, id: w.id, label: `Website order #${w.id} · ${w.name}` };
@@ -37,7 +41,7 @@ export default async function NewRequestPage({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader title="Ask a supplier" ml="സപ്ലയറോട് ചോദിക്കുക" description="Choose the fabric from a supplier catalogue, say how many metres, and which order it is for. Then call / WhatsApp the supplier and write down the answer." />
-      <NewRequestForm suppliers={suppliers} item={item} forOrder={forOrder} catalogueOn={feat.catalogue} />
+      <NewRequestForm suppliers={suppliers} item={item} forOrder={forOrder} bulkOrders={bulkOrders} catalogueOn={feat.catalogue} />
     </>
   );
 }

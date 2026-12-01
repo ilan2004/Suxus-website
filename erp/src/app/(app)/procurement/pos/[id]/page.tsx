@@ -54,7 +54,7 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
           {po.note && <p>Note: {po.note}</p>}
           {po.cancelledReason && <p className="text-destructive">Cancelled — {po.cancelledReason}</p>}
           <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground print:hidden">
-            <p className="font-medium text-foreground">For (internal — not printed):</p>
+            <p className="font-medium text-foreground" data-testid="po-group">Order group (internal — not printed): {po.groupKind === "bulk" ? "school Bulk Order" : po.groupKind === "mixed" ? "mixed (made before order groups existed)" : "individual order"} {po.groupKey ?? ""}</p>
             {po.lines.map((l) => (
               <p key={l.id}>{l.fabricCode}: {l.requestId ? <Link href={`/procurement/${l.requestId}`} className="underline">{l.reqNo}</Link> : "—"}{l.orderNo ? <> · <Link href={`/orders/${l.orderId}`} className="underline">{l.orderNo}</Link></> : ""}{l.customerName ? ` · ${l.customerName}` : ""}</p>
             ))}

@@ -8,7 +8,10 @@ import { createPo } from "@/lib/actions/procurement";
 import { addDays, rupees, today } from "@/lib/utils";
 
 /** Customer-approved requests: tick those of one supplier and place one purchase order for them. */
-export function OrderTogether({ rows }: { rows: { id: number; reqNo: string; supplierName: string; fabricCode: string; metres: number; rate: number | null; leadDays: number | null }[] }) {
+type Row = { id: number; reqNo: string; supplierId: number | null; supplierName: string; groupKey: string | null; groupLabel: string; school: boolean; fabricCode: string; quality: string | null; metres: number; rate: number | null; leadDays: number | null };
+
+/** One purchase order = one supplier + ONE order group (one school Bulk Order / one individual order): other groups are disabled once one is ticked. */
+export function OrderTogether({ rows }: { rows: Row[] }) {
   const router = useRouter();
   const [picked, setPicked] = React.useState<number[]>([]);
   const chosen = rows.filter((r) => picked.includes(r.id));
@@ -18,15 +21,28 @@ export function OrderTogether({ rows }: { rows: { id: number; reqNo: string; sup
   const total = chosen.reduce((a, r) => a + r.metres * (r.rate ?? 0), 0);
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-3 text-sm" data-testid="order-together">
-      <p className="font-medium">Order together — one purchase order per supplier</p>
-      <div className="grid gap-1">
-        {rows.map((r) => (
-          <label key={r.id} className="flex items-center gap-2">
-            <input type="checkbox" checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} data-testid={`tick-${r.reqNo}`} />
-            <span className="font-mono text-xs">{r.reqNo}</span> {r.fabricCode} · {r.metres} m · {r.supplierName} {r.rate != null && <span className="text-muted-foreground">@ {rupees(r.rate)}/m</span>}
-          </label>
-        ))}
-      </div>
+      <p className="font-medium">Order together — one purchase order per supplier and per order group <span className="text-xs font-normal text-muted-foreground">(different schools / orders are never combined)</span></p>
+      {(() => {
+        const first = chosen[0];
+        const sameLot = (r: Row) => !first || (r.supplierId === first.supplierId && r.groupKey === first.groupKey);
+        const lots = new Map<string, Row[]>();
+        for (const r of rows) { const k = `${r.supplierId ?? "none"}|${r.groupKey}`; lots.set(k, [...(lots.get(k) ?? []), r]); }
+        return (
+          <div className="grid gap-2">
+            {[...lots.values()].map((rs) => (
+              <div key={`${rs[0].supplierId}|${rs[0].groupKey}`} className="grid gap-1 rounded-lg border p-2" data-testid="together-lot" data-group={rs[0].groupKey}>
+                <p className="text-xs font-semibold">{rs[0].school ? "School order" : "Individual order"} · {rs[0].groupLabel} <span className="font-normal text-muted-foreground">· {rs[0].supplierId == null ? "Supplier not assigned" : rs[0].supplierName}</span></p>
+                {rs.map((r) => (
+                  <label key={r.id} className={`flex items-center gap-2 ${sameLot(r) ? "" : "opacity-40"}`}>
+                    <input type="checkbox" checked={picked.includes(r.id)} disabled={!sameLot(r)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} data-testid={`tick-${r.reqNo}`} />
+                    <span className="font-mono text-xs">{r.reqNo}</span> {r.fabricCode}{r.quality ? ` · ${r.quality}` : ""} · {r.metres} m {r.rate != null && <span className="text-muted-foreground">@ {rupees(r.rate)}/m</span>}
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-1">
           <span className="text-xs text-muted-foreground">Expected delivery</span>

@@ -15,11 +15,13 @@ export function NewRequestForm({
   suppliers,
   item,
   forOrder,
+  bulkOrders,
   catalogueOn,
 }: {
   suppliers: { id: number; name: string }[];
   item: { id: number; code: string | null; collection: string | null; thumb: string | null; type: string; supplierMasterName: string | null; supplierId: number | null; brandName: string | null; catalogueName: string | null; assignment: string; sourcePdf: string; page: number } | null;
-  forOrder: { kind: "order" | "web"; id: number; label: string } | null;
+  forOrder: { kind: "order" | "web" | "bulk"; id: number; label: string } | null;
+  bulkOrders: { id: number; orderNo: string; institution: string }[];
   catalogueOn: boolean;
 }) {
   const router = useRouter();
@@ -32,6 +34,7 @@ export function NewRequestForm({
   const [byHand, setByHand] = React.useState(!catalogueOn);
   const [hand, setHand] = React.useState({ code: "", supplierId: null as number | null, brand: "", catalogue: "", quality: "", desc: "" });
   const [metres, setMetres] = React.useState("");
+  const [bulkId, setBulkId] = React.useState("");
   const [note, setNote] = React.useState("");
   const [pending, start] = React.useTransition();
 
@@ -61,6 +64,7 @@ export function NewRequestForm({
         metres: Number(metres),
         orderId: forOrder?.kind === "order" ? forOrder.id : null,
         webOrderId: forOrder?.kind === "web" ? forOrder.id : null,
+        bulkOrderId: forOrder?.kind === "bulk" ? forOrder.id : bulkId ? Number(bulkId) : null,
         note: note || undefined,
       });
       if (!r.ok) return void toast.error(r.error);
@@ -133,7 +137,16 @@ export function NewRequestForm({
           <span className="text-sm">Metres needed <span className="ml">മീറ്റർ</span></span>
           <input inputMode="decimal" value={metres} onChange={(e) => setMetres(e.target.value)} placeholder="e.g. 1.6" className="h-12 w-40 rounded-md border bg-background px-3 text-lg" data-testid="metres" />
         </label>
-        <p className="text-sm">{forOrder ? <>For <b data-testid="for-order">{forOrder.label}</b></> : <span className="text-muted-foreground">Not linked to an order (open the stitching order and use &quot;Ask supplier for fabric&quot; to link it).</span>}</p>
+        <p className="text-sm">{forOrder ? <>For <b data-testid="for-order">{forOrder.label}</b></> : <span className="text-muted-foreground">Not linked to an order (open the stitching order and use &quot;Ask supplier for fabric&quot; to link it) — or choose a school Bulk Order below.</span>}</p>
+        {!forOrder && (
+          <label className="grid gap-1">
+            <span className="text-sm">School Bulk Order <span className="ml">സ്കൂൾ ഓർഡർ</span> <span className="text-xs text-muted-foreground">— each Bulk Order is its own group: its metres are never added to another school&apos;s or another order&apos;s</span></span>
+            <select value={bulkId} onChange={(e) => setBulkId(e.target.value)} className="h-11 rounded-md border bg-background px-3" data-testid="bulk-select">
+              <option value="">Not for a school Bulk Order</option>
+              {bulkOrders.map((b) => <option key={b.id} value={b.id}>{b.institution} — {b.orderNo}</option>)}
+            </select>
+          </label>
+        )}
         <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="min-h-16 rounded-md border bg-background p-2 text-sm" />
       </section>
       <Button size="lg" disabled={pending || !fabric || !(Number(metres) > 0)} onClick={submit} data-testid="create-request">

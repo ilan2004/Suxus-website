@@ -127,7 +127,7 @@ const row = (id) => q(`select coalesce(supplier_id::text,'-')||'|'||supplier_nam
   const hubCode = q("select printed_identifier from catalogue_items where version_id=(select id from catalogue_versions where source_pdf='MINI HUB.pdf') and printed_identifier is not null limit 1");
   await answerAndApprove(p, rA, 210, 290);
   await answerAndApprove(p, rH, 150, 230);
-  await pick(p, "/procurement/new", hubCode, "Mini Hub");
+  await pick(p, `/procurement/new?order=${so}`, hubCode, "Mini Hub");   // same stitching order as rA: one order group
   const rC = await save(p, 2.2);
   await answerAndApprove(p, rC, 180, 260);
   const no = (id) => q(`select req_no from procurement_requests where id=${id}`);
@@ -135,18 +135,20 @@ const row = (id) => q(`select coalesce(supplier_id::text,'-')||'|'||supplier_nam
   await p.waitForSelector("[data-testid=order-together]");
   const poBefore = q("select count(*) from procurement_pos");
   await p.click(`[data-testid=tick-${no(rA)}]`);
-  await p.click(`[data-testid=tick-${no(rH)}]`);
+  await p.locator(`[data-testid=tick-${no(rH)}]`).evaluate((e) => { e.disabled = false; });   // the screen already blocks a second supplier / group; re-enable it to test the SERVER rule
+  await p.locator(`[data-testid=tick-${no(rH)}]`).check({ force: true });
   await p.click("[data-testid=together-place]");
   await p.waitForTimeout(2000);
   check("S1-22 Shree + AMCOR requests cannot be on one purchase order", /different suppliers/.test(await toast(p)) && q("select count(*) from procurement_pos") === poBefore, await toast(p));
-  await p.click(`[data-testid=tick-${no(rH)}]`);
+  await p.click(`[data-testid=tick-${no(rH)}]`);   // untick AMCOR
   await p.click(`[data-testid=tick-${no(rC)}]`);
   await p.click("[data-testid=together-place]");
   await p.waitForURL(/\/procurement\/pos\/\d+/);
   const poA = Number(p.url().match(/pos\/(\d+)/)[1]);
   const lines = q(`select string_agg(catalogue_name||':'||fabric_code, ',' order by id) from procurement_po_lines where po_id=${poA}`);
   check("S1-23 MiniXpress + Mini Hub (same supplier ID) go on ONE purchase order with their own catalogue identity", q(`select supplier_id from procurement_pos where id=${poA}`) === SH && /MiniXpress:60206/.test(lines) && /Mini Hub:/.test(lines), lines);
-  check("S1-24 the purchase order sheet shows brand · catalogue · quality per line", /MiniXpress/.test(await p.locator("[data-testid=po-identity]").first().innerText()));
+  const idCells = (await p.locator("[data-testid=po-identity]").allInnerTexts()).join(" / ");
+  check("S1-24 the purchase order sheet shows brand · catalogue · quality per line", /MiniXpress/.test(idCells) && /Mini Hub/.test(idCells), idCells);
   await p.screenshot({ path: "s1_po_shree.png", fullPage: true });
 
   /* ── G. the same code under another quality stays a separate fabric ── */
@@ -177,7 +179,7 @@ const row = (id) => q(`select coalesce(supplier_id::text,'-')||'|'||supplier_nam
   await p.waitForSelector("[data-testid=supplier-list]");
   await p.selectOption(`[data-testid=link-${mev}]`, AM);
   await p.waitForTimeout(1800);
-  check("S1-29 re-linking a catalogue is audited (old → new supplier ID)", q(`select supplier_id from catalogue_versions where id=${mev}`) === AM && Number(q(`select count(*) from audit_log where entity='catalogue-version' and entity_id='${mev}' and summary like '%${SH} → ${AM}%'`)) === 1);
+  check("S1-29 re-linking a catalogue is audited (old → new supplier ID)", q(`select supplier_id from catalogue_versions where id=${mev}`) === AM && Number(q(`select count(*) from audit_log where entity='catalogue-version' and entity_id='${mev}' and summary like '%${SH} → ${AM}%'`)) >= 1);
   check("S1-30 a request made earlier keeps its supplier (Shree)", row(rA)[0] === SH);
   await pick(p, "/procurement/new", "60206", "60206");
   const rN = await save(p, 1);

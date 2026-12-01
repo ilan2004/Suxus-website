@@ -79,17 +79,17 @@ const stage = (id) => q(`select status||'|'||coalesce(customer_approved_at::text
   const po1row = q(`select po_no||'|'||supplier_name||'|'||status||'|'||total||'|'||expected_date from procurement_pos where id=${po1}`).split('|');
   check('Q9 purchase order placed: 1.6 m × 220 = 352, expected date set', po1row[2] === 'placed' && po1row[3] === '352.00' && !!po1row[4], po1row.join(' | '));
   check('Q9 request now "ordered"', stage(r1).split('|')[2] === String(po1));
-  check('Q9 PO print shows no customer name', !(await p.locator('[data-testid=po-sheet]').innerText()).split('For (internal')[0].includes(q(`select name from customers where id=${so[2]}`)));
+  check('Q9 PO print shows no customer name', !(await p.locator('[data-testid=po-sheet]').innerText()).split('Order group (internal')[0].includes(q(`select name from customers where id=${so[2]}`)));
   await p.screenshot({ path: 'p3_s6_po.png', fullPage: true });
   await p.goto(`${E}/orders/${so[0]}`); await p.waitForSelector('[data-testid=linked-procurement]');
   check('Q9 stitching order shows the request with its PO', (await p.locator('[data-testid=linked-procurement]').innerText()).includes(po1row[0]));
   await p.screenshot({ path: 'p3_s7_order_panel.png', fullPage: true });
   // two more requests: same supplier (order together) and a different one
-  const r2 = await ask(p, '/procurement/new', '52032', 2); const r3 = await ask(p, '/procurement/new', '52013', 1.5); const r4 = await ask(p, '/procurement/new', 'QMX-1', 1.2);
+  const r2 = await ask(p, `/procurement/new?order=${so[0]}`, '52032', 2); const r3 = await ask(p, `/procurement/new?order=${so[0]}`, '52013', 1.5); const r4 = await ask(p, `/procurement/new?order=${so[0]}`, 'QMX-1', 1.2);   // one stitching order = one order group
   for (const [id, rate] of [[r2, 180], [r3, 190], [r4, 150]]) { await answer(p, id, { status: 'available', mtr: 30, rate, lead: 2 }); await p.fill('[data-testid=sell-rate]', String(rate + 80)); await p.click('[data-testid=cust-approve]'); await p.waitForTimeout(1500); }
   await p.goto(E + '/procurement?stage=approved'); await p.waitForSelector('[data-testid=order-together]');
   const reqNo = (id) => q(`select req_no from procurement_requests where id=${id}`);
-  await p.click(`[data-testid=tick-${reqNo(r2)}]`); await p.click(`[data-testid=tick-${reqNo(r4)}]`); await p.click('[data-testid=together-place]'); await p.waitForTimeout(2000);
+  await p.click(`[data-testid=tick-${reqNo(r2)}]`); await p.locator(`[data-testid=tick-${reqNo(r4)}]`).evaluate((e) => { e.disabled = false; }); await p.locator(`[data-testid=tick-${reqNo(r4)}]`).check({ force: true }); await p.click('[data-testid=together-place]'); await p.waitForTimeout(2000);
   check('Q10 one PO cannot mix suppliers', (await toast(p)).includes('different suppliers') && q(`select count(*) from procurement_pos`) === '1');
   await p.click(`[data-testid=tick-${reqNo(r4)}]`); await p.click(`[data-testid=tick-${reqNo(r3)}]`);
   await p.screenshot({ path: 'p3_s8_together.png', fullPage: true });

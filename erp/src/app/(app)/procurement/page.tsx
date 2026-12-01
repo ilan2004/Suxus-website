@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
 import { PageHeader } from "@/components/app/page-header";
-import { STAGES, requestList, stageCounts } from "@/lib/procurement";
+import { STAGES, groupLabel, requestList, stageCounts } from "@/lib/procurement";
 import { NoStockNote, ProcurementNav, RequestCard } from "./ui";
 import { OrderTogether } from "./order-together";
 
@@ -57,7 +57,7 @@ export default async function ProcurementPage({ searchParams }: { searchParams: 
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Fabric code, supplier, customer, SO-, PR-…" className="h-9 flex-1 rounded-md border bg-card px-3 text-sm" />
           <button className="h-9 rounded-md border bg-card px-4 text-sm">Search</button>
         </form>
-        {sp.stage === "approved" && can(session.role, "prices") && rows.length > 0 && <OrderTogether rows={rows.map((r) => ({ id: r.id, reqNo: r.reqNo, supplierName: r.supplierName, fabricCode: r.fabricCode, metres: Math.min(r.metres, r.availableMtr ?? r.metres), rate: r.supplierRate, leadDays: r.leadDays }))} />}
+        {sp.stage === "approved" && can(session.role, "prices") && rows.length > 0 && <OrderTogether rows={rows.map((r) => ({ id: r.id, reqNo: r.reqNo, supplierId: r.supplierId, supplierName: r.supplierName, groupKey: r.groupKey, groupLabel: groupLabel(r), school: r.groupKind === "bulk", fabricCode: r.fabricCode, quality: r.quality, metres: Math.min(r.metres, r.availableMtr ?? r.metres), rate: r.supplierRate, leadDays: r.leadDays }))} />}
         {rows.length === 0 ? <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Nothing here.</p> : <div className="grid gap-2" data-testid="requests">{rows.map((r) => <RequestCard key={r.id} r={r} />)}</div>}
         <NoStockNote />
       </div>

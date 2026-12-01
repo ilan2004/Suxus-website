@@ -6,7 +6,7 @@ Permanent tests for the ERP. They run against a **local** test copy of the datab
 ```bash
 cd erp && npx tsx --test tests/unit/*.test.ts
 ```
-Pure rules: supplier mapping (`src/lib/supplier-map.ts`) and procurement rules (`src/lib/procurement-rules.ts`).
+Pure rules: supplier mapping (`src/lib/supplier-map.ts`), procurement rules (`src/lib/procurement-rules.ts`), order groups and MOQ (`src/lib/moq.ts`).
 
 ## End-to-end tests (real browser, real database)
 Needs Playwright (global install) and a local Postgres.
@@ -26,4 +26,5 @@ WITHOUT the newest migration, to prove the new code degrades safely there.
 | Suite | What it proves |
 |---|---|
 | `e2e/stage1-supplier-identity.js` | Supplier master + approved mapping (old → Shree Uniforms, Erode; new → AMCOR, Manjeri; Accord pending), supplier IDs everywhere, brand ≠ supplier, same code under another quality stays separate, audit trail, old-database safety |
+| `e2e/stage2-groups-moq.js` | Order groups and MOQ: every school Bulk Order is its own group; different schools — and different Bulk Orders of one school — are never combined (for MOQ or on one PO; refused by the screen, the server AND a database trigger); per-quality / per-shade configurable MOQ; "MOQ Not Set"; individual orders not forced into MOQ; below-MOQ blocked unless supplier agreement + owner approval are both recorded; owner-only approval |
 | `e2e/p3-workflow-regression.js` | ask → answer → customer OK → PO → receive / cancel, stale confirmation, staff permissions, stock untouched |

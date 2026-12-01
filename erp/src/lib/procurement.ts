@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, typ
 import { getDb, schema } from "./db";
 import { features } from "./db/features";
 import { mediaUrl } from "./catalogue";
+import { evaluateUnits, type MoqLine, type MoqRule, type UnitStatus } from "./moq";
 
 /**
  * Supplier procurement — no stock. A request is one fabric we ask a supplier for; its STAGE comes from the supplier's
@@ -61,6 +62,7 @@ const reqCols = () => {
     confirmedAt: t.confirmedAt, confirmedVia: t.confirmedVia, sellingRate: t.sellingRate, customerApprovedAt: t.customerApprovedAt, customerApprovedBy: t.customerApprovedBy,
     customerApprovalNote: t.customerApprovalNote, poId: t.poId, receivedAt: t.receivedAt, cancelledReason: t.cancelledReason, note: t.note, createdBy: t.createdBy,
     createdAt: t.createdAt, catalogueItemId: t.catalogueItemId, orderId: t.orderId, webOrderId: t.webOrderId, customerId: t.customerId,
+    bulkOrderId: t.bulkOrderId, groupKind: t.groupKind, groupKey: t.groupKey, bulkNo: schema.bulkOrders.orderNo, institution: schema.bulkOrders.institution,
     customerName: schema.customers.name, orderNo: schema.orders.orderNo, poNo: schema.procurementPos.poNo, expectedDate: schema.procurementPos.expectedDate,
   };
 };
@@ -76,6 +78,7 @@ async function selectRequests(where: SQL | undefined, limit = 300) {
     .from(t)
     .leftJoin(schema.customers, eq(schema.customers.id, t.customerId))
     .leftJoin(schema.orders, eq(schema.orders.id, t.orderId))
+    .leftJoin(schema.bulkOrders, eq(schema.bulkOrders.id, t.bulkOrderId))
     .leftJoin(schema.procurementPos, eq(schema.procurementPos.id, t.poId))
     .where(where)
     .orderBy(desc(t.id))
@@ -199,10 +202,10 @@ export async function poFull(id: number) {
 }
 
 /** Requests for one stitching order / website order (the panels on those pages). Empty before migration 0039. */
-export async function requestsFor(where: { orderId?: number; webOrderId?: number }) {
+export async function requestsFor(where: { orderId?: number; webOrderId?: number; bulkOrderId?: number }) {
   if (!(await features()).procurement) return null;
   const t = schema.procurementRequests;
-  return selectRequests(where.orderId ? eq(t.orderId, where.orderId) : eq(t.webOrderId, where.webOrderId!), 50);
+  return selectRequests(where.bulkOrderId ? eq(t.bulkOrderId, where.bulkOrderId) : where.orderId ? eq(t.orderId, where.orderId) : eq(t.webOrderId, where.webOrderId!), 50);
 }
 
 /** Supplier-wise catalogue: each supplier PDF with its swatch counts and the linked supplier. */
@@ -217,4 +220,54 @@ export async function supplierCatalogues() {
     .leftJoin(schema.suppliers, eq(schema.suppliers.id, v.supplierId))
     .groupBy(v.id, schema.suppliers.name)
     .orderBy(asc(v.supplierName), asc(v.sourcePdf));
+}
+
+
+/* ───────────── order groups and MOQ ───────────── */
+
+/** "St. Mary's School — BO-0012" · "SO-1055 · Rahul" · "Website order #9" · "No order (stands alone)". */
+export function groupLabel(r: { groupKind: string; bulkNo?: string | null; institution?: string | null; orderNo?: string | null; customerName?: string | null; webOrderId?: number | null }) {
+  if (r.groupKind === "bulk") return `${r.institution ?? "School"} — ${r.bulkNo ?? "Bulk order"}`;
+  if (r.groupKind === "order") return `${r.orderNo ?? "Order"}${r.customerName ? ` · ${r.customerName}` : ""}`;
+  if (r.groupKind === "web") return `Website order #${r.webOrderId ?? ""}`;
+  return "No order (stands alone)";
+}
+
+export const asRule = (r: typeof schema.moqRules.$inferSelect): MoqRule => ({ id: r.id, supplierId: r.supplierId, scope: r.scope as MoqRule["scope"], brandName: r.brandName, catalogueVersionId: r.catalogueVersionId, quality: r.quality, fabricCode: r.fabricCode, basis: r.basis as MoqRule["basis"], minMetres: r.minMetres, active: r.active });
+export async function activeMoqRules(): Promise<MoqRule[]> {
+  const db = await getDb();
+  return (await db.select().from(schema.moqRules).where(eq(schema.moqRules.active, true))).map(asRule);
+}
+export const asLine = (r: { id: number | null; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }): MoqLine => ({ requestId: r.id, supplierId: r.supplierId, groupKey: r.groupKey, groupKind: r.groupKind, catalogueVersionId: r.catalogueVersionId, brandName: r.brandName, catalogueName: r.catalogueName, quality: r.quality, code: r.fabricCode, metres: r.metres });
+
+/** The MOQ position of one request: its group's demand (the requested metres of every live request of the SAME group + supplier) and the unit it falls in. */
+export async function requestMoq(r: { id: number; supplierId: number | null; groupKey: string | null; groupKind: string; catalogueVersionId: number | null; brandName: string | null; catalogueName: string | null; quality: string | null; fabricCode: string; metres: number }) {
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  const rules = await activeMoqRules();
+  const mates = r.groupKey && r.supplierId != null
+    ? await db.select().from(t).where(and(eq(t.groupKey, r.groupKey), eq(t.supplierId, r.supplierId), ne(t.status, "cancelled")))
+    : [r as never];
+  const lines = (mates as (typeof r)[]).map(asLine);
+  const units = evaluateUnits(rules, lines);
+  const unit: UnitStatus | undefined = units.find((u) => u.requestIds.includes(r.id)) ?? units[0];
+  return { unit: unit ?? null, groupRequests: (mates as (typeof r & { reqNo?: string })[]).length };
+}
+
+export async function moqRuleList() {
+  const db = await getDb();
+  const m = schema.moqRules;
+  return db
+    .select({ id: m.id, supplierId: m.supplierId, supplierName: schema.suppliers.name, scope: m.scope, brandName: m.brandName, catalogueVersionId: m.catalogueVersionId, catalogueName: schema.catalogueVersions.catalogueName, catalogueBrand: schema.catalogueVersions.brandName, quality: m.quality, fabricCode: m.fabricCode, basis: m.basis, minMetres: m.minMetres, note: m.note, active: m.active, updatedBy: m.updatedBy, updatedAt: m.updatedAt })
+    .from(m)
+    .innerJoin(schema.suppliers, eq(schema.suppliers.id, m.supplierId))
+    .leftJoin(schema.catalogueVersions, eq(schema.catalogueVersions.id, m.catalogueVersionId))
+    .orderBy(asc(schema.suppliers.name), desc(m.active), asc(m.scope), asc(m.id));
+}
+
+export async function exceptionsForRequest(groupKey: string | null, supplierId: number | null) {
+  if (!groupKey || supplierId == null) return [];
+  const db = await getDb();
+  const e = schema.moqExceptions;
+  return db.select().from(e).where(and(eq(e.groupKey, groupKey), eq(e.supplierId, supplierId))).orderBy(desc(e.id));
 }

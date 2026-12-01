@@ -1213,6 +1213,10 @@ export const moqExceptions = pgTable(
     supplierAgreedVia: text("supplier_agreed_via").notNull(),
     supplierAgreedOn: date("supplier_agreed_on").notNull(),
     supplierEvidence: text("supplier_evidence").notNull(),
+    /** the agreement was recorded AFTER a purchase order existed (a supplier cut / a cancellation took the group below MOQ): then a reason and the customer's re-approval are mandatory too (0044) */
+    afterPo: boolean("after_po").notNull().default(false),
+    reason: text("reason"),
+    customerReapproved: boolean("customer_reapproved").notNull().default(false),
     recordedBy: text("recorded_by"),
     ownerDecidedBy: text("owner_decided_by"),
     ownerDecidedAt: timestamp("owner_decided_at", { withTimezone: true }),

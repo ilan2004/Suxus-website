@@ -61,8 +61,8 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
           {po.cancelledReason && <p className="text-destructive">Cancelled — {po.cancelledReason}</p>}
           {po.flags.length > 0 && (
             <div className="grid gap-1 rounded-lg border-2 border-destructive/70 bg-destructive/10 p-3 print:hidden" data-testid="po-flags">
-              <p className="font-semibold text-destructive">⚠ This purchase order needs attention</p>
-              {po.flags.map((f) => <p key={f.id} className="text-xs" data-testid="po-flag" data-flag={f.flag}>{f.fabricCode} ({f.reqNo}): {f.note}</p>)}
+              <p className="font-semibold text-destructive">⚠ Shortfall / MOQ at risk — this purchase order cannot be closed until it is resolved by the owner or a partner</p>
+              {po.flags.map((f) => <p key={f.id} className="text-xs" data-testid="po-flag" data-flag={f.flag}>{f.fabricCode} (<Link href={`/procurement/${f.id}`} className="underline">{f.reqNo}</Link>): <b>{f.flag === "shortfall_on_po" ? "Supplier shortfall" : "MOQ at risk"}</b> — {f.note}</p>)}
             </div>
           )}
           {(po.receipts.length > 0 || po.receiptConfirmedBy) && (

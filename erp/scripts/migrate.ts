@@ -74,7 +74,7 @@ const REQUIRED: [string, string][] = [
   ["procurement_pos", "instruction_codes"],
   ["procurement_approvals", "event"],
   ["procurement_receipts", "metres"],
-  ["moq_exceptions", "status"],
+  ["moq_exceptions", "after_po"],
 ];
 
 async function main() {

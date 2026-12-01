@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -526,6 +526,10 @@ export async function confirmReceipt(input: z.input<typeof Confirm>): Promise<Re
       const [po] = await tx.select().from(schema.procurementPos).where(eq(schema.procurementPos.id, d.id)).for("update");
       if (staleVersion(d.version, po.rowVersion)) throw new Error(STALE);
       if (po.status !== "placed") throw new Error(`This purchase order is ${po.status}`);
+      // the PO cannot be closed while a shortfall / MOQ-at-risk condition is unresolved (flags are re-derived here, inside the lock)
+      await refreshSupplyFlags(tx, po.groupKey, po.supplierId);
+      const open = await tx.select({ reqNo: schema.procurementRequests.reqNo, flag: schema.procurementRequests.supplyFlag, note: schema.procurementRequests.supplyFlagNote }).from(schema.procurementRequests).where(and(eq(schema.procurementRequests.poId, po.id), isNotNull(schema.procurementRequests.supplyFlag)));
+      if (open.length) throw new Error(`This purchase order cannot be closed yet — unresolved: ${open.map((x) => `${x.reqNo} ${x.flag === "shortfall_on_po" ? "supplier shortfall" : "MOQ at risk"} (${x.note})`).join("; ")}. The owner / partner must resolve it first (amend with the supplier's re-confirmation and the customer's re-approval, or the owner approves going ahead below MOQ with a reason).`);
       const lines = await tx.select().from(schema.procurementPoLines).where(eq(schema.procurementPoLines.poId, po.id));
       const none = lines.filter((l) => !(l.receivedMetres > 0));
       if (none.length) throw new Error(`Nothing is recorded as received for ${none.map((l) => l.fabricCode).join(", ")} — record what arrived first (or amend / cancel that line)`);
@@ -782,6 +786,9 @@ const Agreement = z.object({
   via: z.enum(["WhatsApp", "Phone", "Email", "Visit"]),
   on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of the supplier's agreement"),
   evidence: z.string().trim().min(10, "Write the supplier's words / message reference (at least 10 characters)").max(600),
+  /** only when a purchase order already exists: why the order goes ahead below MOQ, and that the customer re-approved */
+  reason: z.string().trim().max(300).optional(),
+  customerReapproved: z.boolean().optional(),
 });
 
 /** Record the SUPPLIER'S explicit agreement to supply below the MOQ, with evidence. This alone does not allow the order — the owner must also approve. Owner / partner. */
@@ -808,9 +815,15 @@ export async function recordMoqAgreement(input: z.input<typeof Agreement>): Prom
   // an exception is for a unit below its MOQ — or one at/above it that already has a purchase order and is to be reduced below it (a cancellation)
   if (!unit || !(unit.status === "short" || (unit.status === "met" && unit.hasPo))) return fail("This fabric is not below its MOQ");
   if (d.agreedMetres >= (unit.moq ?? 0)) return fail("The agreed quantity must be below the MOQ — otherwise no exception is needed");
+  const afterPo = !!unit.hasPo;
+  if (afterPo) {
+    const rp = reasonProblem(d.reason, "A purchase order already exists — write why it goes ahead below MOQ");
+    if (rp) return fail(rp);
+    if (d.customerReapproved !== true) return fail("A purchase order already exists — confirm that the customer was told and re-approved the reduced quantity");
+  }
   try {
-    const [row] = await db.insert(schema.moqExceptions).values({ groupKey: r.groupKey, bulkOrderId: r.bulkOrderId, supplierId: r.supplierId, unitKey: unit.unitKey, unitLabel: unit.label, ruleId: rule.id, moqMetres: unit.moq!, agreedMetres: d.agreedMetres, supplierAgreedBy: d.agreedBy, supplierAgreedVia: d.via, supplierAgreedOn: d.on, supplierEvidence: d.evidence, recordedBy: user.name }).returning({ id: schema.moqExceptions.id });
-    await audit(db, user, "create", "moq-exception", row.id, `${r.reqNo} ${r.groupKey}: ${unit.label} — supplier agreed ${d.agreedMetres} m (MOQ ${unit.moq} m), ${d.agreedBy} via ${d.via} on ${d.on}; waiting for the owner`);
+    const [row] = await db.insert(schema.moqExceptions).values({ groupKey: r.groupKey, bulkOrderId: r.bulkOrderId, supplierId: r.supplierId, unitKey: unit.unitKey, unitLabel: unit.label, ruleId: rule.id, moqMetres: unit.moq!, agreedMetres: d.agreedMetres, supplierAgreedBy: d.agreedBy, supplierAgreedVia: d.via, supplierAgreedOn: d.on, supplierEvidence: d.evidence, afterPo, reason: afterPo ? d.reason!.trim() : null, customerReapproved: afterPo, recordedBy: user.name }).returning({ id: schema.moqExceptions.id });
+    await audit(db, user, "create", "moq-exception", row.id, `${r.reqNo} ${r.groupKey}: ${unit.label} — supplier agreed ${d.agreedMetres} m (MOQ ${unit.moq} m), ${d.agreedBy} via ${d.via} on ${d.on}; waiting for the owner${afterPo ? `; AFTER a purchase order — reason: ${d.reason!.trim()}; customer re-approved` : ""}`);
     refresh(r.id);
     return ok(row);
   } catch (e) {
@@ -830,7 +843,9 @@ export async function decideMoqException(input: { id: number; approve: boolean; 
   if (ex.status !== "agreement_recorded") return fail(`This exception is already ${ex.status}`);
   const note = input.note?.trim();
   if (!input.approve && !note) return fail("Write why it is rejected");
+  if (input.approve && ex.afterPo) { const rp = reasonProblem(note, "A purchase order already exists — write the owner's reason for approving it below MOQ"); if (rp) return fail(rp); }
   await db.update(e).set({ status: input.approve ? "approved" : "rejected", ownerDecidedBy: user.name, ownerDecidedAt: new Date(), ownerNote: note || null, updatedAt: new Date() }).where(eq(e.id, ex.id));
+  await refreshSupplyFlags(db, ex.groupKey, ex.supplierId);
   await audit(db, user, "update", "moq-exception", ex.id, `${ex.unitLabel} (${ex.groupKey}): owner ${input.approve ? "approved" : "rejected"} supplying ${ex.agreedMetres} m below MOQ ${ex.moqMetres} m${note ? ` — ${note}` : ""}`);
   revalidatePath("/procurement");
   return ok(null);
@@ -849,6 +864,7 @@ export async function voidMoqException(input: { id: number; reason: string }): P
   if (ex.poId) return fail("It is on a purchase order — cancel the purchase order first");
   if (ex.status === "void" || ex.status === "rejected") return fail(`This exception is already ${ex.status}`);
   await db.update(e).set({ status: "void", ownerNote: reason, ownerDecidedBy: user.name, ownerDecidedAt: new Date(), updatedAt: new Date() }).where(eq(e.id, ex.id));
+  await refreshSupplyFlags(db, ex.groupKey, ex.supplierId);
   await audit(db, user, "update", "moq-exception", ex.id, `${ex.unitLabel} (${ex.groupKey}): withdrawn — ${reason}`);
   revalidatePath("/procurement");
   return ok(null);

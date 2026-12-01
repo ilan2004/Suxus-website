@@ -7,10 +7,12 @@ import { getSettings } from "@/lib/settings";
 import { PageHeader } from "@/components/app/page-header";
 import { poFull } from "@/lib/procurement";
 import { instructionText } from "@/lib/procurement-rules";
-import { fmtDate, rupees } from "@/lib/utils";
+import { fmtDate } from "@/lib/utils";
 import { PoActions } from "./po-actions";
 
 export const metadata = { title: "Purchase order" };
+/** a purchase order shows paise: ₹387.37, ₹23,242.20 (never rounded, never a missing trailing zero) */
+const money2 = (n: number) => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** One purchase order: printable for the supplier (no customer names on the print), receive / cancel. */
 export default async function PoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -46,11 +48,11 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
               {po.lines.map((l, i) => (
                 <tr key={l.id} className="border-b" data-testid="po-row">
                   <td className="py-1">{i + 1}</td><td><b>{l.fabricCode}</b></td><td className="text-xs" data-testid="po-identity">{[l.brandName, l.catalogueName, l.quality].filter(Boolean).join(" · ")}</td><td className="text-right">{l.metres}</td>
-                  {prices && <td className="text-right">{rupees(l.rate, true)}</td>}{prices && <td className="text-right">{rupees(l.amount, true)}</td>}
+                  {prices && <td className="text-right">{money2(l.rate)}</td>}{prices && <td className="text-right">{money2(l.amount)}</td>}
                 </tr>
               ))}
             </tbody>
-            {prices && <tfoot><tr><td colSpan={5} className="py-1 text-right font-semibold">Total</td><td className="text-right font-semibold">{rupees(po.total, true)}</td></tr></tfoot>}
+            {prices && <tfoot><tr><td colSpan={5} className="py-1 text-right font-semibold">Total</td><td className="text-right font-semibold">{money2(po.total)}</td></tr></tfoot>}
           </table>
           {instructionText(po.instructionCodes).length > 0 && (
             <div data-testid="po-instructions">

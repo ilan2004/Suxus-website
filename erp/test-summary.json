@@ -1,0 +1,72 @@
+[
+ {
+  "step": "typecheck (tsc --noEmit)",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "step": "unit tests",
+  "status": "PASS",
+  "detail": "43 pass / 43"
+ },
+ {
+  "step": "migrations: fresh database 0000 → newest, idempotency, schema drift",
+  "status": "PASS",
+  "detail": "6 checks passed"
+ },
+ {
+  "step": "migrations: upgrades from 9 older databases",
+  "status": "PASS",
+  "detail": "27 checks passed"
+ },
+ {
+  "step": "production build (next build)",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "step": "e2e P3 stage 1 — supplier identity",
+  "status": "PASS",
+  "detail": "46 pass / 46"
+ },
+ {
+  "step": "e2e P3 stage 2 — groups + MOQ",
+  "status": "PASS",
+  "detail": "43 pass / 43"
+ },
+ {
+  "step": "e2e P3 stage 3 — MOQ on total, No-MOQ, owner-only",
+  "status": "FAIL",
+  "detail": "21 pass / 22"
+ },
+ {
+  "step": "e2e P3 stage 4 — approvals, supply changes, receiving, PO print, rate security, concurrency",
+  "status": "PASS",
+  "detail": "66 pass / 66"
+ },
+ {
+  "step": "e2e P3 stage 5 — MOQ at risk after a supplier cut",
+  "status": "PASS",
+  "detail": "30 pass / 30"
+ },
+ {
+  "step": "e2e P3 stage 5 — permission matrix",
+  "status": "FAIL",
+  "detail": "6 pass / 8"
+ },
+ {
+  "step": "e2e P3 workflow regression (ask → answer → OK → PO → receive / cancel)",
+  "status": "PASS",
+  "detail": "36 pass / 36"
+ },
+ {
+  "step": "e2e P1 regression",
+  "status": "FAIL",
+  "detail": "14 pass / 14 — script crashed: PASS T4 remarks keep the website order ref + note Please deliver before Eid | PASS T4 measurements carry pocket (2, flap+button) and pant style (tab, single pleat) Shirt|{\"flap\": true, \"size\": null, \"count\": \"two\", \"depth\": null, \"shape\": null, \"width\": null, \"button\": true}|| || Pant / Trouser||{\"p"
+ },
+ {
+  "step": "e2e P2 regression",
+  "status": "PASS",
+  "detail": "21 pass / 21"
+ }
+]

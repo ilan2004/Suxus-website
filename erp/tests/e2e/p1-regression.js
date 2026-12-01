@@ -1,6 +1,7 @@
 /** P1 regression (web order → stitching order, manual orders, measurements, job slips). Ported from the release test run; uses the shared harness (local database only). */
 const { chromium } = require('playwright');
 const { E, q, login } = require('../lib');
+const { execSync } = require('child_process');
 const R = []; const check = (name, cond, info = '') => { R.push([cond ? 'PASS' : 'FAIL', name, info]); console.log(cond ? 'PASS' : 'FAIL', name, info); };
 const shirtM = { chestQ: 11, stomachQ: 10.5, waistQ: 10, lenShoulder: 29, backW: 17.5, shoulder: 18, upperSleeveW: 7.5, collar: 15.5, sleeveFull: 24.5, cuffW: 4.75 };
 const pantM = { length: 40, waistW: 16, seatW: 20, thighW: 12, kneeW: 9, bottomW: 7.5, inseam: 30 };

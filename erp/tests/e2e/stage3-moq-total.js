@@ -190,11 +190,12 @@ async function replay(ctx, cap, body = cap.body) {
   await partner.goto(`${E}/procurement/${s2}`); await partner.waitForSelector("[data-testid=agreement-form]");
   await partner.fill("[data-testid=ag-metres]", "30"); await partner.fill("[data-testid=ag-by]", "Rajesh (AMCOR)"); await partner.selectOption("[data-testid=ag-via]", "WhatsApp");
   await partner.fill("[data-testid=ag-evidence]", "WhatsApp 01-12 12:10: 'fine, only 30 m for St Mary BO-U2'");
+  await partner.fill("[data-testid=ag-reason]", "customer agrees to the reduced school order"); await partner.check("[data-testid=ag-customer]");   // a PO exists: reason + the customer's re-approval are mandatory (stage 5)
   const agCap = await capture(partner, () => partner.click("[data-testid=ag-save]"));
   check("S3-21 the supplier's agreement to the reduced 30 m is recorded by a partner (evidence mandatory) — still not enough alone", q(`select status from moq_exceptions where group_key='bulk:${bo2}'`) === "agreement_recorded");
   const tcc = await cancel(p, s2);
   check("S3-22 with the agreement recorded but the OWNER not yet approved, the cancellation is still BLOCKED", /Blocked/.test(tcc) && q(`select status from procurement_requests where id=${s2}`) === "available", tcc);
-  await p.goto(`${E}/procurement/${s2}`); await p.waitForSelector("[data-testid=owner-approve]"); await p.click("[data-testid=owner-approve]"); await p.waitForTimeout(1700);
+  await p.goto(`${E}/procurement/${s2}`); await p.waitForSelector("[data-testid=owner-approve]"); await p.fill("[data-testid=owner-note]", "approved: customer accepted the reduced order"); await p.click("[data-testid=owner-approve]"); await p.waitForTimeout(1700);
   const tcd = await cancel(p, s2);
   check("S3-23 supplier agreement + OWNER approval recorded → the cancellation goes through", q(`select status from procurement_requests where id=${s2}`) === "cancelled", tcd);
   check("S3-24 the cancellation is in the audit log with the exception it relied on", Number(q(`select count(*) from audit_log where entity='procurement' and summary like '%cancelled%exception #%'`)) >= 1 || Number(q(`select count(*) from audit_log where summary like '%below-MOQ exception%'`)) >= 1);

@@ -665,3 +665,5 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
   .cat-tools { grid-template-columns: 1fr 1.3fr; gap: 10px; }
   .cat-count { grid-column: 1 / -1; padding: 0; }
 }
+.cat-zoom { margin: 2px 0 4px; padding: 8px 10px; background: var(--white); border-left: 3px solid var(--gold); font-size: .85rem; line-height: 1.45; }
+.cat-zoom .ml-line { display: block; margin-top: 4px; font-size: .82rem; font-family: var(--f-ml); color: var(--muted); }

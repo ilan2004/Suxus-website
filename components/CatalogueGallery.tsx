@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ERP_URL, waLink } from "@/lib/site";
 
-type Swatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string };
+type Swatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string; plain?: boolean };
 
 const CATEGORIES = [
   { v: "all", en: "All fabrics", ml: "എല്ലാം" },
@@ -169,6 +169,14 @@ export function CatalogueGallery() {
               <h3>
                 {cur.range} — {title(cur)}
               </h3>
+              <p className="cat-zoom" data-testid="zoom-note">
+                {cur.plain ? <><b>Plain cloth</b> — one solid colour. </> : null}
+                Close-up photo: the cloth is magnified, so the weave looks bigger than it does in your hand
+                {cur.plain ? " — it is not a design." : "."}
+                <span lang="ml" className="ml-line">
+                  {cur.plain ? "ഇത് പ്ലെയിൻ തുണിയാണ്. " : ""}തുണി സൂം ചെയ്ത ചിത്രമാണ്, അതുകൊണ്ട് ഇഴ വലുതായി കാണും{cur.plain ? " — ഡിസൈൻ അല്ല." : "."}
+                </span>
+              </p>
               <p className="muted small">Ordered from our supplier on request. Price and delivery time confirmed on enquiry. Colours on screen can differ slightly from the cloth.</p>
               <div className="actions">
                 <a className="btn gold" href={ask(cur)} target="_blank" rel="noopener" data-testid="ask-swatch">

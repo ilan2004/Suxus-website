@@ -142,7 +142,7 @@ export async function catalogueSummary() {
 export type PublicSwatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string; plain: boolean };
 /** colour cards: every swatch is a plain (solid colour) cloth — the website says so, because the close-up can make the
  *  weave look like a pattern */
-const PLAIN_BOOKS = /INOX|GWALIOR|SPARSH|MUKESH/i;
+const PLAIN_BOOKS = /INOX|GWALIOR|SPARSH|MUKESH|PARTYWEAR/i;
 
 const HIDE_FLAGS = ["crop_review_poor", "crop_review_partial", "same_image_two_codes", "duplicate_review"];
 /** catalogues whose handover pictures carry a printed caption with the supplier's name — only their re-cut pictures

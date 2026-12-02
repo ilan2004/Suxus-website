@@ -71,8 +71,7 @@ export default function AboutContact() {
                 </div>
                 <div>
                   <dt>Hours</dt>
-                  {/* TODO: add confirmed shop hours */}
-                  <dd>Call or WhatsApp for today&apos;s hours.</dd>
+                  <dd>Monday – Saturday, 9:00 AM – 9:00 PM · Sunday closed</dd>
                 </div>
                 {business.phones.map((p) => (
                   <div key={p.tel}>

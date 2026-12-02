@@ -20,8 +20,7 @@ export const business = {
   email: "Info@suxus.shop",
   instagram: "https://www.instagram.com/suxusofficial/",
   instagramHandle: "@suxusofficial",
-  // TODO: replace with the exact SUXUS Facebook Page URL.
-  facebook: "https://www.facebook.com/search/top?q=SUXUS%20Pallikkal",
+  facebook: "https://www.facebook.com/profile.php?id=61597363100250",
   googleProfile:
     "https://www.google.com/maps/search/?api=1&query=SUXUS+Tailor+Kadoor+Complex+Pallikkal+Bazar",
   mapEmbed:

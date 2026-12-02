@@ -134,7 +134,8 @@ export async function catalogueSummary() {
 
 /* ------------------------------------------------------------------------------------------------------------------
  * Public fabric catalogue (shop website). Swatches customers may browse: not rejected on the review screen, with a
- * clean picture (a crop the data check flagged is hidden until a person approves it), never unlabelled. No supplier,
+ * clean picture re-cut to that one swatch (a handover crop can show the neighbouring swatch too; a crop the data check
+ * flagged is hidden until a person approves it), never unlabelled. No supplier,
  * PDF, page or review details leave the ERP — only a reference (SX-…), the printed number, a neutral range name and
  * a category. The second copy of the MINI HUB catalogue is shown once.
  * ---------------------------------------------------------------------------------------------------------------- */
@@ -192,6 +193,8 @@ export async function publicCatalogue(): Promise<PublicSwatch[]> {
   for (const r of rows) {
     if (r.status !== "approved" && (r.flags ?? []).some((f) => HIDE_FLAGS.includes(f))) continue;
     if (NOT_PUBLIC.test(r.sourcePdf) || (r.imageSource !== "recrop" && CAPTIONED.test(r.sourcePdf))) continue;
+    // one number, one colour: only pictures re-cut to the swatch itself (or approved by a person) go on the website
+    if (r.status !== "approved" && r.imageSource !== "recrop") continue;
     const thumb = mediaUrl(r.thumbKey);
     const image = mediaUrl(r.imageKey);
     if (!thumb || !image) continue;

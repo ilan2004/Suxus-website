@@ -1,0 +1,187 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ERP_URL, waLink } from "@/lib/site";
+
+type Swatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string };
+
+const CATEGORIES = [
+  { v: "all", en: "All fabrics", ml: "എല്ലാം" },
+  { v: "School uniforms", en: "School uniforms", ml: "സ്കൂൾ യൂണിഫോം" },
+  { v: "Uniform colours", en: "Uniform colours", ml: "യൂണിഫോം നിറങ്ങൾ" },
+  { v: "Shirting", en: "Shirting", ml: "ഷർട്ടിങ്" },
+  { v: "Suiting", en: "Suiting", ml: "സ്യൂട്ടിങ്" },
+] as const;
+const PAGE = 48;
+
+const title = (s: Swatch) => (s.no ? `No. ${s.no}` : s.ref);
+const ask = (s: Swatch) =>
+  waLink(`SUXUS | Heritage Tailor — I'm interested in this fabric from your catalogue: ${s.range}, ${title(s)} (ref ${s.ref}). Please share the price and availability.`);
+
+/* The supplier fabric catalogue, read live from the shop's ERP: swatches that passed the picture check and were not
+   rejected on the review screen. Reference, printed number, range and category only — no supplier or price details. */
+export function CatalogueGallery() {
+  const [list, setList] = useState<Swatch[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [cat, setCat] = useState<string>("all");
+  const [range, setRange] = useState("all");
+  const [q, setQ] = useState("");
+  const [shown, setShown] = useState(PAGE);
+  const [open, setOpen] = useState<number | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch(`${ERP_URL}/api/public/catalogue`)
+      .then((r) => r.json())
+      .then((j) => live && (j.ok ? setList(j.swatches) : setFailed(true)))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const inCat = useMemo(() => (list ?? []).filter((s) => cat === "all" || s.category === cat), [list, cat]);
+  const ranges = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of inCat) m.set(s.range, (m.get(s.range) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [inCat]);
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return inCat.filter(
+      (s) =>
+        (range === "all" || s.range === range) &&
+        (!term || (s.no ?? "").toLowerCase().includes(term) || s.ref.toLowerCase().includes(term) || s.range.toLowerCase().includes(term)),
+    );
+  }, [inCat, range, q]);
+  const page = filtered.slice(0, shown);
+  const cur = open !== null ? filtered[open] : null;
+
+  useEffect(() => setShown(PAGE), [cat, range, q]);
+  useEffect(() => setRange("all"), [cat]);
+
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+      if (e.key === "ArrowRight") setOpen((i) => (i === null ? i : Math.min(filtered.length - 1, i + 1)));
+      if (e.key === "ArrowLeft") setOpen((i) => (i === null ? i : Math.max(0, i - 1)));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, filtered.length]);
+
+  if (failed || (list && list.length === 0)) {
+    return (
+      <p className="muted">
+        Our fabric catalogue is being updated. <a href={waLink("SUXUS | Heritage Tailor — please send me your fabric catalogue.")}>Ask on WhatsApp</a> and
+        we&apos;ll send it to you.
+      </p>
+    );
+  }
+
+  return (
+    <div className="cat">
+      <div className="fab-filters" role="radiogroup" aria-label="Fabric category">
+        {CATEGORIES.map((c) => {
+          const n = c.v === "all" ? list?.length : list?.filter((s) => s.category === c.v).length;
+          if (list && !n) return null;
+          return (
+            <button key={c.v} type="button" role="radio" aria-checked={cat === c.v} onClick={() => setCat(c.v)}>
+              {c.en} <span lang="ml">{c.ml}</span> {list && <span className="n">{n}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="cat-tools">
+        <label className="cat-field">
+          <span>Range</span>
+          <select value={range} onChange={(e) => setRange(e.target.value)} disabled={!list}>
+            <option value="all">All ranges ({inCat.length})</option>
+            {ranges.map(([r, n]) => (
+              <option key={r} value={r}>
+                {r} ({n})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="cat-field">
+          <span>Search</span>
+          <input type="search" inputMode="search" placeholder="e.g. 46018 or Oxford" value={q} onChange={(e) => setQ(e.target.value)} disabled={!list} />
+        </label>
+        {list && (
+          <p className="cat-count" aria-live="polite">
+            {filtered.length.toLocaleString("en-IN")} fabric{filtered.length === 1 ? "" : "s"}
+          </p>
+        )}
+      </div>
+
+      <ul className="cat-grid" aria-busy={!list}>
+        {!list &&
+          Array.from({ length: 18 }, (_, i) => (
+            <li key={i} className="cat-card skeleton" aria-hidden="true">
+              <span className="cat-img" />
+              <span className="fab-line" />
+            </li>
+          ))}
+        {page.map((s, i) => (
+          <li key={s.ref} className="cat-card">
+            <button type="button" className="cat-open" onClick={() => setOpen(i)} aria-label={`${s.range} ${title(s)} — view`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="cat-img" src={s.thumb} alt={`${s.range} fabric ${title(s)}`} loading="lazy" decoding="async" />
+            </button>
+            <div className="cat-body">
+              <span className="cat-no">{title(s)}</span>
+              <span className="cat-range">{s.range}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {list && filtered.length === 0 && <p className="muted mt-s">No fabric matches — try another number or range.</p>}
+
+      {list && shown < filtered.length && (
+        <div className="cat-more">
+          <button type="button" className="btn ghost" onClick={() => setShown((n) => n + PAGE * 2)}>
+            Show more fabrics <span className="muted">({(filtered.length - shown).toLocaleString("en-IN")} more)</span>
+          </button>
+        </div>
+      )}
+
+      {cur && open !== null && (
+        <div className="fab-modal" role="dialog" aria-modal="true" aria-label={`${cur.range} ${title(cur)}`} onClick={() => setOpen(null)}>
+          <div className="fab-sheet cat-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="cat-sheet-img">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={cur.image} alt={`${cur.range} fabric ${title(cur)}`} />
+              <button type="button" className="cat-nav prev" onClick={() => setOpen(Math.max(0, open - 1))} disabled={open === 0} aria-label="Previous fabric">
+                ‹
+              </button>
+              <button type="button" className="cat-nav next" onClick={() => setOpen(Math.min(filtered.length - 1, open + 1))} disabled={open === filtered.length - 1} aria-label="Next fabric">
+                ›
+              </button>
+            </div>
+            <div className="fab-sheet-body">
+              <span className="fab-code">
+                {cur.category} · Ref {cur.ref}
+              </span>
+              <h3>
+                {cur.range} — {title(cur)}
+              </h3>
+              <p className="muted small">Ordered from our supplier on request. Price and delivery time confirmed on enquiry. Colours on screen can differ slightly from the cloth.</p>
+              <div className="actions">
+                <a className="btn gold" href={ask(cur)} target="_blank" rel="noopener" data-testid="ask-swatch">
+                  Ask about this fabric
+                </a>
+              </div>
+              <button type="button" className="fab-close" onClick={() => setOpen(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

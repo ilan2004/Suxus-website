@@ -131,3 +131,78 @@ export async function catalogueSummary() {
     sourcePending: pend.n,
   };
 }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Public fabric catalogue (shop website). Swatches customers may browse: not rejected on the review screen, with a
+ * clean picture (a crop the data check flagged is hidden until a person approves it), never unlabelled. No supplier,
+ * PDF, page or review details leave the ERP — only a reference (SX-…), the printed number, a neutral range name and
+ * a category. The second copy of the MINI HUB catalogue is shown once.
+ * ---------------------------------------------------------------------------------------------------------------- */
+export type PublicSwatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string };
+
+const HIDE_FLAGS = ["crop_review_poor", "crop_review_partial", "same_image_two_codes", "duplicate_review"];
+/** catalogues whose handover pictures carry a printed caption with the supplier's name — only their re-cut pictures
+ *  (cut again from the PDF page, no caption) are shown */
+const CAPTIONED = /GWALIOR|DARSHAN VALJI|MUKESH UNIFORMS-2|SPARSH/i;
+/** the order the website shows the categories in */
+/** catalogues whose pictures show the printed label or a black-and-white copy rather than the cloth — kept off the website */
+const NOT_PUBLIC = /DARSHAN VALJI/i;
+const CATEGORY_ORDER = ["School uniforms", "Shirting", "Suiting", "Uniform colours"];
+/** supplier and catalogue names never shown to customers */
+const SUPPLIER_WORDS = /\b(shree\s+uniforms?|gwalior|mukesh\s+uniforms?|sparsh[-\s]?fab|darshan\s+valji|fast\s+track|mini\s+hub|mini\s+express)\b/gi;
+
+export function publicCategory(sourcePdf: string, range: string) {
+  const p = sourcePdf.toUpperCase();
+  if (p.includes("FAST TRACK")) return "School uniforms";
+  if (p.includes("GWALIOR") || p.includes("SPARSH") || (p.includes("MUKESH") && !p.includes("-2"))) return "Uniform colours";
+  if (p.includes("MINI HUB")) return /suiting|lycra|polywool|woolmark|jacquard/i.test(range) ? "Suiting" : "Shirting";
+  return "Shirting";
+}
+
+export function publicRange(name: string | null) {
+  let s = (name ?? "").replace(/\(collection not specified\)/i, "").replace(/—\s*mixed branded ranges/i, "").replace(/\/\s*mixed sub-series/i, "");
+  if (/colour (palette|card|swatch card)/i.test(s)) s = /palette/i.test(s) ? "Colour palette" : "Colour card";
+  s = s.replace(SUPPLIER_WORDS, "").replace(/^[\s—–-]+|[\s—–-]+$/g, "").replace(/\s{2,}/g, " ").trim();
+  if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s/-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+  return s || "Fabric range";
+}
+
+export async function publicCatalogue(): Promise<PublicSwatch[]> {
+  const db = await getDb();
+  const t = schema.catalogueItems;
+  const v = schema.catalogueVersions;
+  const rows = await db
+    .select({
+      ref: t.recordId,
+      no: t.printedIdentifier,
+      collection: t.collectionName,
+      flags: t.reviewFlags,
+      status: t.reviewStatus,
+      thumbKey: t.thumbKey,
+      imageKey: t.imageKey,
+      imageSource: t.imageSource,
+      sourcePdf: v.sourcePdf,
+    })
+    .from(t)
+    .innerJoin(v, eq(v.id, t.versionId))
+    .where(and(sql`${t.reviewStatus} <> 'rejected'`, sql`${t.identifierType} <> 'unlabelled'`))
+    .orderBy(asc(t.recordId));
+  const seen = new Set<string>();
+  const out: PublicSwatch[] = [];
+  for (const r of rows) {
+    if (r.status !== "approved" && (r.flags ?? []).some((f) => HIDE_FLAGS.includes(f))) continue;
+    if (NOT_PUBLIC.test(r.sourcePdf) || (r.imageSource !== "recrop" && CAPTIONED.test(r.sourcePdf))) continue;
+    const thumb = mediaUrl(r.thumbKey);
+    const image = mediaUrl(r.imageKey);
+    if (!thumb || !image) continue;
+    // MINI HUB came as two versions of the same catalogue: one card per range + number
+    const book = /MINI HUB/i.test(r.sourcePdf) ? "MINI HUB" : r.sourcePdf;
+    const key = `${book}|${r.collection ?? ""}|${r.no ?? r.ref}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const range = publicRange(r.collection);
+    out.push({ ref: r.ref, no: r.no, range, category: publicCategory(r.sourcePdf, r.collection ?? ""), thumb, image });
+  }
+  const rank = (c: string) => (CATEGORY_ORDER.indexOf(c) + 1 || 99);
+  return out.sort((a, b) => rank(a.category) - rank(b.category) || a.range.localeCompare(b.range) || a.ref.localeCompare(b.ref));
+}

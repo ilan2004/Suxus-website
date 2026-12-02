@@ -616,3 +616,52 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
 .ow-inch [lang="ml"] { display: block; color: var(--muted); font-size: .85rem; }
 .ow-input select { width: 150px; height: 48px; padding: 0 10px; font: 600 1.15rem var(--f-body); border: 1.5px solid var(--green); background: var(--cream); color: var(--green); border-radius: 0; }
 .ow-input select.empty { font-weight: 400; font-size: .95rem; color: var(--muted); }
+
+/* ── Fabric catalogue (supplier swatches, live from the ERP) ── */
+.cat-tools { display: grid; gap: 12px; margin: 4px 0 22px; align-items: end; }
+@media (min-width: 720px) { .cat-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 16px; } }
+.cat-field { display: grid; gap: 6px; min-width: 0; }
+.cat-field span { font: 600 .7rem/1 var(--f-body); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.cat-field select, .cat-field input {
+  width: 100%; min-width: 0; font: 400 1rem/1.2 var(--f-body); color: var(--ink); background: var(--white);
+  border: 1px solid var(--rule); border-radius: 0; padding: 12px 14px; appearance: none;
+}
+.cat-field select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--green) 50%), linear-gradient(135deg, var(--green) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 36px;
+}
+.cat-field select:focus, .cat-field input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.cat-count { margin: 0; font: 600 .85rem/1 var(--f-body); color: var(--muted); white-space: nowrap; padding-bottom: 14px; }
+.cat-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 720px) { .cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
+@media (min-width: 1060px) { .cat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; } }
+.cat-card { background: var(--white); border: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0; transition: border-color .15s, transform .15s; }
+.cat-card:hover { border-color: var(--gold); transform: translateY(-2px); }
+.cat-open { display: block; padding: 0; border: 0; background: #e9e4d8; cursor: zoom-in; }
+.cat-img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #e9e4d8; }
+.cat-body { padding: 8px 10px 10px; display: grid; gap: 2px; min-width: 0; }
+.cat-no { font: 600 .9rem/1.2 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
+.cat-range { font: 500 .66rem/1.3 var(--f-body); letter-spacing: .1em; text-transform: uppercase; color: var(--gold-dark); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-card.skeleton .cat-img { animation: fab-pulse 1.2s ease-in-out infinite alternate; }
+.cat-card.skeleton .fab-line { display: block; height: 10px; margin: 10px; background: #ece7dc; }
+.cat-more { display: flex; justify-content: center; margin-top: 28px; }
+.cat-more .btn .muted { font-weight: 400; margin-left: 4px; }
+.cat-sheet-img { position: relative; background: #e9e4d8; }
+.cat-sheet img { aspect-ratio: 1 / 1; object-fit: contain; }
+.cat-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; border-radius: 50%;
+  background: rgba(247, 242, 232, .92); color: var(--green); font: 400 1.8rem/1 var(--f-body); cursor: pointer; display: grid; place-items: center;
+}
+.cat-nav.prev { left: 10px; } .cat-nav.next { right: 10px; }
+.cat-nav:disabled { opacity: .35; cursor: default; }
+.cat-steps { display: grid; gap: 18px; counter-reset: s; }
+@media (min-width: 720px) { .cat-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } }
+.cat-steps li { list-style: none; border-top: 2px solid var(--gold); padding-top: 14px; }
+.cat-steps h3 { font-size: 1.05rem; margin-bottom: 4px; }
+@media (max-width: 719px) {
+  .cat .fab-filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(-1 * var(--gutter)) 16px; padding: 0 var(--gutter) 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .cat .fab-filters::-webkit-scrollbar { display: none; }
+  .cat .fab-filters button { flex: 0 0 auto; scroll-snap-align: start; padding: 10px 14px; }
+  .cat-tools { grid-template-columns: 1fr 1.3fr; gap: 10px; }
+  .cat-count { grid-column: 1 / -1; padding: 0; }
+}

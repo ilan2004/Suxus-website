@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/app/page-header";
 import { poFull } from "@/lib/procurement";
 import { fmtDate, rupees } from "@/lib/utils";
 import { PoActions } from "./po-actions";
+import { poText } from "@/lib/procurement-wa";
+import { SupplierWhatsApp } from "@/components/app/supplier-whatsapp";
 
 export const metadata = { title: "Purchase order" };
 
@@ -60,7 +62,12 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
             ))}
           </div>
         </article>
-        <div className="print:hidden"><PoActions id={po.id} status={po.status} prices={prices} /></div>
+        <div className="grid content-start gap-3 print:hidden">
+          {po.status === "placed" && prices && (
+            <SupplierWhatsApp kind="po" id={po.id} supplierId={po.supplierId} supplierName={po.supplierName} phone={po.supplierPhone} text={poText({ poNo: po.poNo, supplierName: po.supplierName, orderDate: po.orderDate, expectedDate: po.expectedDate, note: po.note, total: po.total, lines: po.lines }, shop, prices)} title="Send the order to the supplier" ml="ഓർഡർ WhatsApp-ൽ അയക്കുക" />
+          )}
+          <PoActions id={po.id} status={po.status} prices={prices} />
+        </div>
       </div>
     </>
   );

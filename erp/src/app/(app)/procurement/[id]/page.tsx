@@ -8,6 +8,9 @@ import { requestFull } from "@/lib/procurement";
 import { cn, fmtDate, rupees } from "@/lib/utils";
 import { Confirmation, NoStockNote, StageBadge } from "../ui";
 import { RequestActions } from "./actions";
+import { getSettings } from "@/lib/settings";
+import { supplierAskText } from "@/lib/procurement-wa";
+import { SupplierWhatsApp } from "@/components/app/supplier-whatsapp";
 
 export const metadata = { title: "Supplier request" };
 
@@ -21,6 +24,12 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   if (!r) notFound();
   const prices = can(session.role, "prices");
   const reached = r.stage === "partial" ? 1 : FLOW.indexOf(r.stage as (typeof FLOW)[number]);
+  const shop = (await getSettings()).shop;
+  const canAsk = ["waiting", "available", "partial", "not_available", "approved"].includes(r.stage);
+  const askText = supplierAskText(
+    { reqNo: r.reqNo, supplierName: r.supplierName, fabricCode: r.fabricCode, fabricDesc: r.fabricDesc, metres: r.metres, again: r.responses.some((a) => a.status !== "asked"), swatch: r.swatch ? { sourcePdf: r.swatch.sourcePdf, page: r.swatch.page, collection: r.swatch.collection, image: r.swatch.image } : null },
+    shop,
+  );
   return (
     <>
       <PageHeader
@@ -95,7 +104,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                   {r.responses.map((a) => (
                     <tr key={a.id} className="border-t">
                       <td className="py-1 pr-2 text-xs text-muted-foreground">{new Date(a.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })}</td>
-                      <td className="py-1 pr-2">{a.status.replace("_", " ")}{a.availableMtr != null ? ` · ${a.availableMtr} m` : ""}{prices && a.supplierRate != null ? ` · ${rupees(a.supplierRate)}/m` : ""}{a.leadDays != null ? ` · ${a.leadDays} d` : ""}</td>
+                      <td className="py-1 pr-2">{a.status === "asked" ? "asked the supplier" : a.status.replace("_", " ")}{a.availableMtr != null ? ` · ${a.availableMtr} m` : ""}{prices && a.supplierRate != null ? ` · ${rupees(a.supplierRate)}/m` : ""}{a.leadDays != null ? ` · ${a.leadDays} d` : ""}</td>
                       <td className="py-1 pr-2 text-xs">{[a.via, a.supplierRef, a.note].filter(Boolean).join(" · ")}</td>
                       <td className="py-1 text-xs text-muted-foreground">{a.recordedBy}</td>
                     </tr>
@@ -127,10 +136,15 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           )}
           <NoStockNote />
         </div>
+        <div className="grid content-start gap-4">
+        {canAsk && (
+          <SupplierWhatsApp kind="ask" id={r.id} supplierId={r.supplierId} supplierName={r.supplierName} phone={r.supplierPhone} text={askText} title={r.responses.some((a) => a.status !== "asked") ? "Ask the supplier again on WhatsApp" : "Ask the supplier on WhatsApp"} ml="സപ്ലയറോട് WhatsApp-ൽ ചോദിക്കുക" />
+        )}
         <RequestActions
           r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, supplierRate: prices ? r.supplierRate : null, sellingRate: prices ? r.sellingRate : null, leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, confirmedDays: r.confirmedDays }}
           prices={prices}
         />
+        </div>
       </div>
     </>
   );

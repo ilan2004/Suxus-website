@@ -11,6 +11,7 @@ import { features } from "@/lib/db/features";
 import { nextNumber, pad } from "@/lib/numbering";
 import { mediaUrl } from "@/lib/catalogue";
 import { round2, today } from "@/lib/utils";
+import { PHONE_HELP, toIntlPhone } from "@/lib/phone";
 import { fail, ok, type Result } from "./util";
 
 /*
@@ -289,5 +290,42 @@ export async function linkCatalogueSupplier(input: { versionId: number; supplier
   await db.update(schema.catalogueVersions).set({ supplierId: input.supplierId }).where(eq(schema.catalogueVersions.id, input.versionId));
   await audit(db, user, "update", "catalogue-version", input.versionId, `supplier → ${input.supplierId ?? "none"}`);
   revalidatePath("/procurement/catalogue");
+  return ok(null);
+}
+
+/** Save a supplier's WhatsApp number from the request / purchase order page (anyone signed in, like Suppliers). */
+export async function setSupplierPhone(input: { supplierId: number; phone: string }): Promise<Result<{ phone: string }>> {
+  const user = await requireUser();
+  const phone = toIntlPhone(input.phone);
+  if (!phone) return fail(`Phone number not readable — ${PHONE_HELP}`);
+  const db = await getDb();
+  const [s] = await db.update(schema.suppliers).set({ phone }).where(eq(schema.suppliers.id, input.supplierId)).returning({ id: schema.suppliers.id, name: schema.suppliers.name });
+  if (!s) return fail("Supplier not found");
+  await audit(db, user, "update", "supplier", s.id, `WhatsApp number ${phone} (from procurement)`);
+  revalidatePath("/suppliers");
+  revalidatePath(`/suppliers/${s.id}`);
+  revalidatePath("/procurement", "layout");
+  return ok({ phone });
+}
+
+/** Note in the request's history that the supplier was asked on WhatsApp (the status stays as it is). */
+export async function noteAskedOnWhatsApp(id: number): Promise<Result<null>> {
+  const user = await requireUser();
+  if (!(await ready())) return fail("Update the database first (migration 0039)");
+  const db = await getDb();
+  const t = schema.procurementRequests;
+  const [r] = await db.select({ id: t.id, status: t.status, poId: t.poId }).from(t).where(eq(t.id, id));
+  if (!r || r.status === "cancelled" || r.poId) return ok(null);
+  await db.insert(schema.procurementResponses).values({ requestId: id, status: "asked", via: "WhatsApp", note: "Message opened in WhatsApp", recordedBy: user.name });
+  refresh(id);
+  return ok(null);
+}
+
+/** Note on the purchase order that it was sent to the supplier on WhatsApp (audit log). */
+export async function notePoSent(id: number): Promise<Result<null>> {
+  const user = await requireUser({ can: "prices" });
+  const db = await getDb();
+  const [po] = await db.select({ id: schema.procurementPos.id, poNo: schema.procurementPos.poNo }).from(schema.procurementPos).where(eq(schema.procurementPos.id, id));
+  if (po) await audit(db, user, "update", "procurement_po", po.id, `${po.poNo} sent to the supplier on WhatsApp`);
   return ok(null);
 }

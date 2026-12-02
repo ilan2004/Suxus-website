@@ -112,7 +112,7 @@ export async function requestFull(id: number) {
   const [r] = await selectRequests(eq(schema.procurementRequests.id, id), 1);
   if (!r) return null;
   const db = await getDb();
-  const [responses, item, history, webOrder] = await Promise.all([
+  const [responses, item, history, webOrder, supplier] = await Promise.all([
     db.select().from(schema.procurementResponses).where(eq(schema.procurementResponses.requestId, id)).orderBy(desc(schema.procurementResponses.id)),
     r.catalogueItemId
       ? db
@@ -123,6 +123,7 @@ export async function requestFull(id: number) {
       : Promise.resolve([]),
     purchaseHistory({ code: r.fabricCode, excludePo: r.poId }),
     r.webOrderId ? db.select({ id: schema.webOrders.id, name: schema.webOrders.name }).from(schema.webOrders).where(eq(schema.webOrders.id, r.webOrderId)) : Promise.resolve([]),
+    supplierContact(r.supplierId),
   ]);
   const it = item[0];
   return {
@@ -131,7 +132,16 @@ export async function requestFull(id: number) {
     swatch: it ? { ...it, thumb: mediaUrl(it.thumbKey), image: mediaUrl(it.imageKey), pageImage: mediaUrl(it.pageKey) } : null,
     history,
     webOrder: webOrder[0] ?? null,
+    supplierPhone: supplier?.phone ?? null,
   };
+}
+
+/** The supplier's phone (their WhatsApp number) — null when the request / PO is not linked to a supplier. */
+async function supplierContact(id: number | null) {
+  if (!id) return null;
+  const db = await getDb();
+  const [s] = await db.select({ phone: schema.suppliers.phone }).from(schema.suppliers).where(eq(schema.suppliers.id, id));
+  return s ?? null;
 }
 export type RequestFull = NonNullable<Awaited<ReturnType<typeof requestFull>>>;
 
@@ -181,7 +191,8 @@ export async function poFull(id: number) {
     .leftJoin(schema.customers, eq(schema.customers.id, schema.procurementRequests.customerId))
     .where(eq(schema.procurementPoLines.poId, id))
     .orderBy(asc(schema.procurementPoLines.id));
-  return { ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines };
+  const supplier = await supplierContact(po.supplierId);
+  return { ...po, createdAt: iso(po.createdAt)!, updatedAt: iso(po.updatedAt)!, lines, supplierPhone: supplier?.phone ?? null };
 }
 
 /** Requests for one stitching order / website order (the panels on those pages). Empty before migration 0039. */

@@ -146,8 +146,9 @@ const HIDE_FLAGS = ["crop_review_poor", "crop_review_partial", "same_image_two_c
  *  (cut again from the PDF page, no caption) are shown */
 const CAPTIONED = /GWALIOR|DARSHAN VALJI|MUKESH UNIFORMS-2|SPARSH/i;
 /** the order the website shows the categories in */
-/** catalogues whose pictures show the printed label or a black-and-white copy rather than the cloth — kept off the website */
-const NOT_PUBLIC = /DARSHAN VALJI/i;
+/** catalogues whose pictures show a black-and-white copy rather than the cloth — kept off the website
+ *  (INOX was here too until Sahim rescanned it; its rescans are clean and shown) */
+const NOT_PUBLIC = /DORIAN GREY/i;
 const CATEGORY_ORDER = ["School uniforms", "Shirting", "Suiting", "Uniform colours"];
 /** supplier and catalogue names never shown to customers */
 const SUPPLIER_WORDS = /\b(shree\s+uniforms?|gwalior|mukesh\s+uniforms?|sparsh[-\s]?fab|darshan\s+valji|fast\s+track|mini\s+hub|mini\s+express)\b/gi;

@@ -128,7 +128,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           <NoStockNote />
         </div>
         <RequestActions
-          r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, supplierRate: r.supplierRate, sellingRate: r.sellingRate, leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, confirmedDays: r.confirmedDays }}
+          r={{ id: r.id, reqNo: r.reqNo, stage: r.stage, status: r.status, metres: r.metres, availableMtr: r.availableMtr, supplierRate: prices ? r.supplierRate : null, sellingRate: prices ? r.sellingRate : null, leadDays: r.leadDays, moqMtr: r.moqMtr, supplierRef: r.supplierRef, poId: r.poId, approved: !!r.customerApprovedAt, confirmedDays: r.confirmedDays }}
           prices={prices}
         />
       </div>

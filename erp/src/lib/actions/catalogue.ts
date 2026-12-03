@@ -20,7 +20,7 @@ const Input = z.object({
  * Swatch Review: approve / reject / back to pending — the owner only. Approving needs a picture, a printed identifier
  * and a picture no other approved swatch uses (no duplicate image mapping; the database index enforces it too);
  * a picture with glare on the original scan waits for a better one.
- * Reviewing never publishes anything: publication is a separate, later step.
+ * The website follows the review: rejected swatches leave it, approved ones are always shown (see publicCatalogue).
  */
 export async function setSwatchReview(input: z.input<typeof Input>): Promise<Result<{ changed: number; skipped: string[] }>> {
   const user = await requireUser();

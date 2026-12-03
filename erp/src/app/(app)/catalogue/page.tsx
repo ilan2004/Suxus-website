@@ -3,14 +3,15 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
 import { PageHeader } from "@/components/app/page-header";
-import { FLAG_LABEL, IDENTIFIER_LABEL, IDENTIFIER_TYPES, REVIEW_STATUSES, catalogueList, catalogueSummary, mediaConfigured, type CatalogueFilter } from "@/lib/catalogue";
+import { FLAG_LABEL, IDENTIFIER_LABEL, IDENTIFIER_TYPES, REVIEW_STATUSES, catalogueList, catalogueSummary, mediaConfigured, publicCatalogue, type CatalogueFilter } from "@/lib/catalogue";
 import { ReviewGrid } from "./review-grid";
 
 export const metadata = { title: "Supplier catalogue — swatch review" };
 
 /**
  * Swatch Review: every swatch from the suppliers' catalogues, checked one by one against the original PDF page.
- * Approve / reject is the owner's. Nothing here is on the website: publication is a separate later step.
+ * Approve / reject is the owner's. The shop website shows these swatches too (see publicCatalogue): approved ones always,
+ * pending ones when the picture is a clean re-cut with no problem flag, rejected ones never.
  */
 export default async function CataloguePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireUser({ can: "prices" });
@@ -24,7 +25,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const f: CatalogueFilter = { version: sp.version ? Number(sp.version) : undefined, type: sp.type, status: sp.status ?? "pending", flag: sp.flag, q: sp.q, page: sp.page ? Number(sp.page) : 1 };
   if (sp.status === "all") f.status = undefined;
-  const [sum, list] = await Promise.all([catalogueSummary(), catalogueList(f)]);
+  const [sum, list, onSite] = await Promise.all([catalogueSummary(), catalogueList(f), publicCatalogue().then((r) => r.length)]);
   const total = Object.values(sum.status).reduce((a, b) => a + b, 0);
   const href = (p: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
@@ -36,7 +37,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="Supplier catalogue — swatch review"
         ml="സ്വാച്ച് പരിശോധന"
-        description="Suppliers' swatches (no stock — customers enquire, we confirm with the supplier). Check each picture against its original PDF page. Nothing here is on the website."
+        description="Suppliers' swatches (no stock — customers enquire, we confirm with the supplier). Check each picture against its original PDF page. These swatches are also on the shop website."
       />
       <div className="grid gap-3">
         <div className="flex flex-wrap gap-2 text-sm" data-testid="catalogue-summary">
@@ -46,8 +47,17 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
               {s === "pending" ? "Pending" : s === "approved" ? "Approved" : "Rejected"} {sum.status[s] ?? 0}
             </Link>
           ))}
-          <span className="rounded-full border border-dashed px-3 py-1 text-muted-foreground" data-testid="count-published">On the website: {sum.published}</span>
+          <span className="rounded-full border border-dashed px-3 py-1 text-muted-foreground" data-testid="count-published">On the website: {onSite}</span>
           <span className="rounded-full border border-dashed px-3 py-1 text-muted-foreground">Labels without a swatch (kept apart): {sum.sourcePending}</span>
+        </div>
+        <div className="grid gap-1 rounded-xl border bg-card p-3 text-sm" data-testid="review-legend">
+          <p>
+            <b className="text-success">Approved</b> — always on the website · <b>Pending</b> — on the website when the picture is a clean re-cut · <b className="text-destructive">Rejected</b> — never on the website.
+            {" "}A wrong picture (wrong colour, another fabric, empty slot): <b>Reject</b> it.
+          </p>
+          <p className="ml text-muted-foreground">
+            Approved — വെബ്സൈറ്റിൽ എപ്പോഴും കാണിക്കും · Pending — നല്ല ഫോട്ടോ ആണെങ്കിൽ കാണിക്കും · Rejected — കാണിക്കില്ല. തെറ്റായ ഫോട്ടോ കണ്ടാൽ Reject ചെയ്യുക.
+          </p>
         </div>
         <form className="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-3 text-sm" action="/catalogue">
           <input type="hidden" name="status" value={sp.status ?? "pending"} />

@@ -142,7 +142,7 @@ export async function catalogueSummary() {
 export type PublicSwatch = { ref: string; no: string | null; range: string; category: string; thumb: string; image: string; plain: boolean };
 /** colour cards: every swatch is a plain (solid colour) cloth — the website says so, because the close-up can make the
  *  weave look like a pattern */
-const PLAIN_BOOKS = /INOX|GWALIOR|SPARSH|MUKESH|PARTYWEAR|QMAX|FOREVER|MAFATLAL/i;
+const PLAIN_BOOKS = /INOX|GWALIOR|SPARSH|MUKESH|PARTYWEAR|QMAX|FOREVER|MAFATLAL|BALENO|THAI COTTON|HOTSPUN|SAGAR|VISTARA|SANGAM/i;
 
 const HIDE_FLAGS = ["crop_review_poor", "crop_review_partial", "same_image_two_codes", "duplicate_review"];
 /** catalogues whose handover pictures carry a printed caption with the supplier's name — only their re-cut pictures
@@ -154,14 +154,14 @@ const CAPTIONED = /GWALIOR|DARSHAN VALJI|MUKESH UNIFORMS-2|SPARSH/i;
 const NOT_PUBLIC = /(?!)/;
 const CATEGORY_ORDER = ["School uniforms", "Shirting", "Suiting", "Uniform colours"];
 /** supplier and catalogue names never shown to customers */
-const SUPPLIER_WORDS = /\b(shree\s+uniforms?|gwalior|mukesh\s+uniforms?|sparsh[-\s]?fab|darshan\s+valji|fast\s+track|mini\s+hub|mini\s+express|qmax|mafatlal|forever)\b/gi;
+const SUPPLIER_WORDS = /\b(shree\s+uniforms?|gwalior|mukesh\s+uniforms?|sparsh[-\s]?fab|darshan\s+valji|fast\s+track|mini\s+hub|mini\s+express|qmax|mafatlal|forever|beavor|beovar|sangam|sagar|wocky\s+tocky)\b/gi;
 
 export function publicCategory(sourcePdf: string, range: string) {
   const p = sourcePdf.toUpperCase();
   if (p.includes("FAST TRACK")) return "School uniforms";
   if (p.includes("GWALIOR") || p.includes("SPARSH") || (p.includes("MUKESH") && !p.includes("-2"))) return "Uniform colours";
   if (p.includes("MINI HUB")) return /suiting|lycra|polywool|woolmark|jacquard/i.test(range) ? "Suiting" : "Shirting";
-  if (p.includes("MAFATLAL")) return "Suiting";
+  if (/MAFATLAL|SUITINGS|SANGAM|WOCKY TOCKY|BEOVAR 1/.test(p)) return "Suiting";
   return "Shirting";
 }
 

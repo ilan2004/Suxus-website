@@ -20,7 +20,7 @@ const work = [
   {
     n: "03",
     t: "Tailoring",
-    d: "Gents shirts, trousers and kurtas, wedding group dress, alterations. Measurements kept on file, so the next one fits the same. Embroidery on request, done with our partner unit.",
+    d: "Shirts, trousers, kurtas, churidar tops and blouses, wedding group dress, alterations. Measurements kept on file, so the next one fits the same. Embroidery on request, done with our partner unit.",
     href: "/tailoring-fabrics/",
   },
   {

@@ -143,6 +143,8 @@ export type PublicSwatch = { ref: string; no: string | null; range: string; cate
 /** colour cards: every swatch is a plain (solid colour) cloth — the website says so, because the close-up can make the
  *  weave look like a pattern */
 const PLAIN_BOOKS = /INOX|GWALIOR|SPARSH|MUKESH|PARTYWEAR|QMAX|FOREVER|MAFATLAL|BALENO|THAI COTTON|HOTSPUN|SAGAR|VISTARA|SANGAM/i;
+/** books with stripes or checks — never called plain, even when the brand (QMAX) is a colour-card brand */
+const PATTERN_BOOKS = /STRIPES|CHECKS/i;
 
 const HIDE_FLAGS = ["crop_review_poor", "crop_review_partial", "same_image_two_codes", "duplicate_review"];
 /** catalogues whose handover pictures carry a printed caption with the supplier's name — only their re-cut pictures
@@ -209,7 +211,7 @@ export async function publicCatalogue(): Promise<PublicSwatch[]> {
     if (seen.has(key)) continue;
     seen.add(key);
     const range = publicRange(r.collection);
-    out.push({ ref: r.ref, no: r.no, range, category: publicCategory(r.sourcePdf, r.collection ?? ""), thumb, image, plain: PLAIN_BOOKS.test(r.sourcePdf) });
+    out.push({ ref: r.ref, no: r.no, range, category: publicCategory(r.sourcePdf, r.collection ?? ""), thumb, image, plain: PLAIN_BOOKS.test(r.sourcePdf) && !PATTERN_BOOKS.test(r.sourcePdf) });
   }
   const rank = (c: string) => (CATEGORY_ORDER.indexOf(c) + 1 || 99);
   return out.sort((a, b) => rank(a.category) - rank(b.category) || a.range.localeCompare(b.range) || a.ref.localeCompare(b.ref));

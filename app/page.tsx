@@ -1,48 +1,44 @@
 import Link from "next/link";
-import { FabricBolt, Scissors, Shirt } from "@/components/illustrations";
-import { StitchingShirt } from "@/components/illustrations/StitchingShirt";
-import { LiveFabrics } from "@/components/LiveFabrics";
-import { Photo } from "@/components/Photo";
-import { MapEmbed, SchoolSteps, SectionHead, WhatsAppButton } from "@/components/Site";
+import { FabricCount } from "@/components/FabricCount";
+import { WhatsAppButton } from "@/components/Site";
 import { TryOnBand } from "@/components/TryOnBand";
-import { business, fullAddress } from "@/lib/site";
+import { business, fullAddress, waLink } from "@/lib/site";
 
-const services = [
+const work = [
   {
     n: "01",
-    Icon: Shirt,
-    t: "Uniforms",
-    ml: "യൂണിഫോം",
-    d: "School, hospital, hotel, college, madrasa and company uniforms, stitched in bulk in our own unit. Your logo embroidered.",
+    t: "School Uniforms",
+    d: "Full sets by size list, stitched to the school's own pattern. Balance and delivery tracked per order.",
     href: "/school-uniforms/",
-    link: "School uniforms",
   },
   {
     n: "02",
-    Icon: FabricBolt,
-    t: "Fabrics",
-    ml: "തുണിത്തരങ്ങൾ",
-    d: "Shirting, linen and suiting fabrics in our new showroom. Choose one shade at a time, in daylight.",
-    href: "/tailoring-fabrics/",
-    link: "See the showroom",
+    t: "Institutional & Corporate",
+    d: "Hospitals, hotels, shops and offices. Bulk rates, repeat sizes kept on file for re-orders.",
+    href: "/institutional-uniforms/",
   },
   {
     n: "03",
-    Icon: Scissors,
     t: "Tailoring",
-    ml: "തയ്യൽ",
-    d: "Gents shirts and trousers, alterations, wedding group dress and festival dress codes. Cut by hand.",
+    d: "Gents shirts, trousers and kurtas, wedding group dress, alterations. Measurements kept on file, so the next one fits the same. Embroidery on request, done with our partner unit.",
     href: "/tailoring-fabrics/",
-    link: "Tailoring",
+  },
+  {
+    n: "04",
+    t: "Fabric by the metre",
+    d: "Shirting and suiting from stock. Buy the cloth alone, or buy it stitched.",
+    href: "/tailoring-fabrics/#stock",
   },
 ];
+
+const UNIFORM_WA = "Hello SUXUS | Heritage Tailor, I would like a rate for uniforms. Institution: , number of pieces: .";
 
 export default function Home() {
   return (
     <>
       <section className="hero">
-        <div className="wrap grid">
-          <div className="c-7">
+        <div className="wrap hero2">
+          <div>
             <span className="label">Pallikkal Bazar · Malappuram</span>
             <h1>
               SUXUS
@@ -56,111 +52,171 @@ export default function Home() {
             </p>
             <p className="services-strip">{business.strip}</p>
             <div className="actions">
-              <Link className="btn" href="/school-uniforms/#enquiry">
+              <a className="btn" href="#try-on">
+                Try fabric on your photo
+              </a>
+              <Link className="btn ghost" href="/school-uniforms/#enquiry">
                 Uniform enquiry
-              </Link>
-              <Link className="btn ghost" href="/order/">
-                Order online
               </Link>
               <WhatsAppButton className="btn ghost" />
             </div>
           </div>
-          <div className="c-5 hero-figure">
-            <StitchingShirt />
-          </div>
+          <figure className="shirtcard">
+            <span className="shirtcard-cap">See it before it is cut</span>
+            <div className="shirtwrap">
+              <img src="/suxus-fabrics.jpg" alt="A shirt shape filled with SUXUS shirting fabrics" />
+              <svg className="shirt-seam" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <g className="seam-line">
+                  <path d="M50 11 V96" />
+                  <path d="M22 36 L18 44" />
+                  <path d="M78 36 L82 44" />
+                  <rect x="57" y="30" width="14" height="13" rx="1" />
+                </g>
+                <g className="seam-btn">
+                  <circle cx="50" cy="26" r="1" />
+                  <circle cx="50" cy="42" r="1" />
+                  <circle cx="50" cy="58" r="1" />
+                  <circle cx="50" cy="74" r="1" />
+                </g>
+              </svg>
+            </div>
+            <figcaption className="shirtcard-foot">
+              <span>Measured · Cut · Stitched in Pallikkal</span>
+              <em>
+                <FabricCount /> fabrics in stock
+              </em>
+            </figcaption>
+          </figure>
         </div>
       </section>
 
-      <section className="section paper">
+      <TryOnBand />
+
+      <section className="section" id="work">
         <div className="wrap">
-          <SectionHead num="01" label="What we do" title="Three things, done carefully." ml="മൂന്ന് കാര്യങ്ങൾ, ശ്രദ്ധയോടെ." />
-          <div className="cards">
-            {services.map((s) => (
-              <article className="card" key={s.t}>
-                <s.Icon />
-                <span className="num">{s.n}</span>
-                <h3>{s.t}</h3>
-                <p className="ml-line" lang="ml">
-                  {s.ml}
-                </p>
-                <p className="muted">{s.d}</p>
-                <Link className="arrow-link" href={s.href}>
-                  {s.link}
-                </Link>
-              </article>
+          <div className="sechead2">
+            <h2>What we make</h2>
+            <p className="muted">One shirt or four hundred. The same cutting table either way.</p>
+          </div>
+          <div className="grid4">
+            {work.map((w) => (
+              <Link className="card4" href={w.href} key={w.t}>
+                <span className="num">{w.n}</span>
+                <h3>{w.t}</h3>
+                <p>{w.d}</p>
+              </Link>
             ))}
           </div>
         </div>
       </section>
 
+      <section className="craft">
+        <img src="/suxus-stitching.jpg" alt="Stitching a seam at the SUXUS cutting table" loading="lazy" />
+        <div className="wrap craft-in">
+          <span className="label">Measured · Cut · Stitched in Pallikkal</span>
+          <h2>Nothing leaves here that we did not cut ourselves.</h2>
+          <p>
+            Krishnankutty has been at this cutting table for about thirty-five years. Every order is measured in the shop,
+            cut by hand, and checked before it goes out.
+          </p>
+        </div>
+      </section>
+
       <section className="section" id="fabrics">
-        <div className="wrap">
-          <SectionHead num="02" label="In stock now" title="Fabrics in our showroom today." ml="ഇന്ന് ഷോറൂമിലുള്ള തുണികൾ." />
-          <LiveFabrics limit={8} filters={false} moreHref="/tailoring-fabrics/#stock" />
-        </div>
-      </section>
-
-      <section className="section dark">
-        <div className="wrap">
-          <SectionHead
-            num="03"
-            label="For schools"
-            title="School uniforms in four steps."
-            ml="നാല് ഘട്ടങ്ങളിൽ സ്കൂൾ യൂണിഫോം."
-          />
-          <SchoolSteps />
-          <div className="grid mt-m">
-            <div className="c-6">
-              <p className="note">
-                No individual measuring. Sizes are fixed at a free camp with sample garments, then kept on record for
-                next year.
-              </p>
-            </div>
-            <div className="c-6">
-              <Link className="btn gold" href="/school-uniforms/">
-                How the size-fixing camp works
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="wrap grid">
-          <div className="c-6">
-            <Photo src="/images/fabric-cubes.jpg" alt="Fabric display cubes in the SUXUS showroom" caption="Fabric display" />
-          </div>
-          <div className="c-5 s-8">
-            <span className="label">04 / The showroom</span>
-            <h2>Come and feel the cloth.</h2>
-            <p className="ml-line" lang="ml">
-              ഷോറൂം സന്ദർശിക്കൂ.
+        <div className="wrap fabric2">
+          <img src="/suxus-fabrics.jpg" alt="Shirting fabrics in stripes, checks and plain shades" loading="lazy" />
+          <div>
+            <h2>Shirting and suiting, kept in stock</h2>
+            <p className="muted mt-s">
+              Stripes, checks and plain shades, in cotton and blends. Come and feel the cloth; every piece in the showroom
+              is coded, so you can ask for the same one again by its code.
             </p>
-            <p className="mt-s">
-              Our new fabric showroom sits in the same building as the stitching unit. Pick a shirting or suiting
-              fabric, and our cutting master takes it from there.
+            <p className="muted">
+              Not sure how it will look on you? <a href="#try-on">Use the try-on</a> before you decide.
             </p>
-            <p className="muted small">Price confirmed on enquiry — fabric rates change through the year.</p>
-            <Link className="arrow-link mt-s" href="/tailoring-fabrics/">
-              Tailoring and fabrics
+            <div className="facts">
+              <div>
+                <b>
+                  <FabricCount />
+                </b>
+                <span>Fabrics in stock</span>
+              </div>
+              <div>
+                <b>1.3–1.8</b>
+                <span>Metres per shirt</span>
+              </div>
+              <div>
+                <b>35</b>
+                <span>Years at the table</span>
+              </div>
+            </div>
+            <Link className="arrow-link mt-s" href="/tailoring-fabrics/#stock">
+              See today&apos;s fabrics
             </Link>
           </div>
         </div>
       </section>
 
-      <TryOnBand num="05" />
-
-      <section className="section paper">
-        <div className="wrap">
-          <SectionHead num="06" label="Find us" title="Kadoor Complex, Pallikkal Bazar." />
-          <MapEmbed />
-          <div className="grid mt-s">
-            <p className="c-6 muted small">{fullAddress}</p>
-            <p className="c-6 small">
-              <a className="arrow-link" href={business.googleProfile} target="_blank" rel="noopener">
-                Open in Google Maps
-              </a>
+      <section className="section paper" id="visit">
+        <div className="wrap visit2">
+          <div>
+            <h2>Come to the shop</h2>
+            <p className="muted mt-s">Kadoor Complex, Pallikkal Bazar. Bring a shirt that fits you well and we will cut to it.</p>
+            <dl className="dl2">
+              <div>
+                <dt>Hours</dt>
+                <dd>
+                  Monday – Saturday, 9:00 AM – 9:00 PM
+                  <br />
+                  <span className="muted">Sunday closed</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Phone</dt>
+                <dd>
+                  <a href={`tel:${business.phones[0].tel}`}>{business.phones[0].display}</a>
+                </dd>
+              </div>
+              <div>
+                <dt>WhatsApp</dt>
+                <dd>
+                  <a href={waLink()} target="_blank" rel="noopener">
+                    Message us
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>
+                  <a href="mailto:info@suxus.shop">info@suxus.shop</a>
+                </dd>
+              </div>
+              <div>
+                <dt>Address</dt>
+                <dd>
+                  {fullAddress}
+                  <br />
+                  <a href={business.googleProfile} target="_blank" rel="noopener">
+                    Open in Google Maps
+                  </a>
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div>
+            <h3>Bulk and uniform orders</h3>
+            <p className="muted mt-s">
+              Schools, hospitals, hotels and offices — send the size list and we will come back with a rate and a delivery
+              date. Repeat orders use the sizes already on file.
             </p>
+            <div className="actions mt-s">
+              <a className="btn gold" href={waLink(UNIFORM_WA)} target="_blank" rel="noopener">
+                Send a uniform enquiry
+              </a>
+              <Link className="btn ghost" href="/institutional-uniforms/">
+                Institutional uniforms
+              </Link>
+            </div>
           </div>
         </div>
       </section>

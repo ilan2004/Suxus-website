@@ -1,0 +1,11 @@
+{
+  "name": "suxus-pitch-deck",
+  "private": true,
+  "description": "Builds the SUXUS shop plan pitch deck (PowerPoint) from build-deck.cjs and the images in ../images",
+  "scripts": {
+    "build": "node build-deck.cjs"
+  },
+  "dependencies": {
+    "pptxgenjs": "^3.12.0"
+  }
+}

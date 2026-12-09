@@ -46,11 +46,30 @@ function findImage(id) {
   return null;
 }
 
+// Pixel size of a PNG (from its IHDR header). pptxgenjs's "cover" sizing needs the image's
+// real proportions to work out the crop; without them it stretches the image to the slot.
+function pngSize(p) {
+  const b = fs.readFileSync(p);
+  if (b.length > 24 && b.toString("ascii", 12, 16) === "IHDR") {
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  }
+  return null;
+}
+
 const missing = [];
-function image(slide, id, label, x, y, w, h, dark = false) {
+// fit "cover" crops the image to fill the slot; "contain" shows the whole image, centred in the slot.
+function image(slide, id, label, x, y, w, h, dark = false, fit = "cover") {
   const p = findImage(id);
   if (p) {
-    slide.addImage({ path: p, x, y, w, h, sizing: { type: "cover", w, h }, altText: label });
+    const px = pngSize(p);
+    if (fit === "contain" && px) {
+      const s = Math.min(w / px.w, h / px.h);
+      const cw = px.w * s, ch = px.h * s;
+      slide.addImage({ path: p, x: x + (w - cw) / 2, y: y + (h - ch) / 2, w: cw, h: ch, altText: label });
+      return;
+    }
+    const ih = px ? (w * px.h) / px.w : h; // image height at slot width, keeping its proportions
+    slide.addImage({ path: p, x, y, w, h: ih, sizing: { type: "cover", w, h }, altText: label });
     return;
   }
   missing.push(id);
@@ -427,7 +446,8 @@ zoneSlide({
     eyebrow(s, "Appendix", false);
     title(s, `Wall boards to print (${p / 4 + 1} of 3)`, false);
     const gw = (W - 2 * M - 0.75) / 4;
-    boards.slice(p, p + 4).forEach(([id, l], i) => image(s, id, l, M + i * (gw + 0.25), 2.1, gw, 4.4));
+    // Boards are print designs in fixed shapes: show each one whole rather than cropped.
+    boards.slice(p, p + 4).forEach(([id, l], i) => image(s, id, l, M + i * (gw + 0.25), 2.1, gw, 4.4, false, "contain"));
   }
 }
 

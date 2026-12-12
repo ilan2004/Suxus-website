@@ -413,7 +413,7 @@ export function CorporateView({
         onSaved={(r, isNew) => {
           setStaffDlg(null);
           if (isNew) {
-            if (r.reused) toast.success("His measurements from an earlier order were found — check them");
+            if (r.reused) toast.success(`Found in ${r.foundAs} — his earlier measurements are linked; check them`);
             setMeasureNext(r.wearerId);
           }
           router.refresh();
@@ -500,7 +500,7 @@ function StaffDialog({
 }: {
   value: CorporateStaffInput | null;
   onClose: () => void;
-  onSaved: (r: { wearerId: number | null; customerId: number | null; reused: boolean }, isNew: boolean) => void;
+  onSaved: (r: { wearerId: number | null; customerId: number | null; reused: boolean; foundAs: string | null }, isNew: boolean) => void;
 }) {
   const [v, setV] = React.useState<CorporateStaffInput | null>(value);
   const [pending, start] = React.useTransition();

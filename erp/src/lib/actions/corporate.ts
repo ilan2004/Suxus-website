@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { nextNumber, pad, nextDocNo } from "@/lib/numbering";
 import { postCash, removeCash } from "@/lib/cashbook";
 import { intlOrAsTyped } from "@/lib/phone";
+import { selfWearerId } from "@/lib/wearer-db";
 import { round2, today } from "@/lib/utils";
 import { CO_ORDER_STATUSES, CO_STAFF_STATUSES, isCut, rollUpStatus, tagNoFor } from "@/lib/corporate";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
@@ -200,11 +201,20 @@ async function wearerForStaff(
       .where(and(eq(CS.phone, s.phone), s.staffId ? ne(CS.id, s.staffId) : undefined))
       .orderBy(desc(CS.id))
       .limit(1);
-    if (prev?.wearerId) return { wearerId: prev.wearerId as number, reused: true };
+    if (prev?.wearerId) return { wearerId: prev.wearerId as number, reused: true, foundAs: "an earlier corporate order" };
+    // Already one of our customers (came for his own stitching before): use his own record, so his earlier
+    // measurements come with him and he is not entered twice
+    const [cu] = await tx
+      .select({ id: schema.customers.id, code: schema.customers.code, name: schema.customers.name })
+      .from(schema.customers)
+      .where(and(ne(schema.customers.id, customerId), sql`(${c(schema.customers.phone)} = ${s.phone} or ${c(schema.customers.altPhone)} = ${s.phone})`))
+      .orderBy(asc(schema.customers.id))
+      .limit(1);
+    if (cu) return { wearerId: await selfWearerId(tx, cu.id), reused: true, foundAs: `Customers (${cu.code} ${cu.name})` };
   }
   const note = [s.phone ? `Phone ${s.phone}` : null, s.designation].filter(Boolean).join(" · ") || null;
   const [w] = await tx.insert(schema.wearers).values({ customerId, name: s.name, relation: "Other", note }).returning({ id: schema.wearers.id });
-  return { wearerId: w.id as number, reused: false };
+  return { wearerId: w.id as number, reused: false, foundAs: null as string | null };
 }
 
 /* ───── Staff ───── */
@@ -227,6 +237,7 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
     wearerId: number | null;
     customerId: number | null;
     reused: boolean;
+    foundAs: string | null;
     tagNo: string;
   }>
 > {
@@ -264,8 +275,9 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
         };
       let wearerId = old.wearerId as number | null;
       let reused = false;
+      let foundAs: string | null = null;
       if (!wearerId)
-        ({ wearerId, reused } = await wearerForStaff(tx, customerId, {
+        ({ wearerId, reused, foundAs } = await wearerForStaff(tx, customerId, {
           name: d.staffName,
           phone,
           designation: d.designation ?? null,
@@ -292,7 +304,7 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
         })
         .where(eq(CS.id, old.id));
       await audit(tx, user, "update", "corporate_staff", old.id, `${o.orderNo} ${d.staffName}`);
-      return { id: old.id, wearerId, customerId, reused, tagNo: old.tagNo };
+      return { id: old.id, wearerId, customerId, reused, foundAs, tagNo: old.tagNo };
     }
     const [m] = await tx
       .select({ n: max(CS.slNo) })
@@ -300,7 +312,7 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
       .where(eq(CS.corporateOrderId, o.id));
     const slNo = (m?.n ?? 0) + 1;
     const tagNo = tagNoFor(o.orderNo, slNo);
-    const { wearerId, reused } = await wearerForStaff(tx, customerId, {
+    const { wearerId, reused, foundAs } = await wearerForStaff(tx, customerId, {
       name: d.staffName,
       phone,
       designation: d.designation ?? null,
@@ -321,7 +333,7 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
       })
       .returning({ id: CS.id });
     await audit(tx, user, "create", "corporate_staff", row.id, `${o.orderNo} ${d.staffName} (${tagNo})`);
-    return { id: row.id, wearerId, customerId, reused, tagNo };
+    return { id: row.id, wearerId, customerId, reused, foundAs, tagNo };
   });
   if ("error" in res) return fail(String(res.error));
   refresh(d.corporateOrderId);
@@ -331,6 +343,7 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
       wearerId: number | null;
       customerId: number | null;
       reused: boolean;
+      foundAs: string | null;
       tagNo: string;
     },
   );

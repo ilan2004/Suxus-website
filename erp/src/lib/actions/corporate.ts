@@ -228,6 +228,8 @@ const StaffInput = z.object({
   item: optText,
   qty: z.coerce.number<number>().int().min(1, "At least 1").max(20, "Too many"),
   remarks: optText,
+  /** picked from Customers in the dialog: use that customer's own record and measurements */
+  existingCustomerId: optId,
 });
 export type CorporateStaffInput = z.input<typeof StaffInput>;
 
@@ -312,11 +314,17 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
       .where(eq(CS.corporateOrderId, o.id));
     const slNo = (m?.n ?? 0) + 1;
     const tagNo = tagNoFor(o.orderNo, slNo);
-    const { wearerId, reused, foundAs } = await wearerForStaff(tx, customerId, {
+    let picked: { wearerId: number; reused: boolean; foundAs: string | null } | null = null;
+    if (d.existingCustomerId) {
+      const [cu] = await tx.select({ id: schema.customers.id, code: schema.customers.code, name: schema.customers.name }).from(schema.customers).where(eq(schema.customers.id, d.existingCustomerId));
+      if (!cu) return { error: "That customer was not found" };
+      picked = { wearerId: await selfWearerId(tx, cu.id), reused: true, foundAs: `Customers (${cu.code} ${cu.name})` };
+    }
+    const { wearerId, reused, foundAs } = picked ?? (await wearerForStaff(tx, customerId, {
       name: d.staffName,
       phone,
       designation: d.designation ?? null,
-    });
+    }));
     const [row] = await tx
       .insert(CS)
       .values({

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Field } from "@/components/app/field";
+import { SearchSelect } from "@/components/app/search-select";
 import { StatusBadge } from "@/components/app/status-badge";
 import { PayDialog } from "@/components/forms/pay-dialog";
 import { MeasurementDialog, type MeasurementRow } from "@/components/forms/measurement-dialog";
@@ -30,10 +31,12 @@ import { formatPhone } from "@/lib/phone";
 import { cn, fmtDate, rupees, today, waLink } from "@/lib/utils";
 
 type Staff = CorporateDetail["staff"][number];
+type Cust = { id: number; code: string; name: string; phone: string | null; place: string | null };
 
 export function CorporateView({
   data,
   measurements,
+  customers,
   modes,
   customerTypes,
   fits,
@@ -41,6 +44,7 @@ export function CorporateView({
 }: {
   data: CorporateDetail;
   measurements: MeasurementRow[];
+  customers: Cust[];
   modes: string[];
   customerTypes: string[];
   fits: string[];
@@ -408,6 +412,7 @@ export function CorporateView({
       </div>
 
       <StaffDialog
+        customers={customers}
         value={staffDlg}
         onClose={() => setStaffDlg(null)}
         onSaved={(r, isNew) => {
@@ -494,10 +499,12 @@ function Info({ label, value, className }: { label: string; value: string; class
 }
 
 function StaffDialog({
+  customers,
   value,
   onClose,
   onSaved,
 }: {
+  customers: Cust[];
   value: CorporateStaffInput | null;
   onClose: () => void;
   onSaved: (r: { wearerId: number | null; customerId: number | null; reused: boolean; foundAs: string | null }, isNew: boolean) => void;
@@ -526,6 +533,26 @@ function StaffDialog({
             });
           }}
         >
+          {!v.id && (
+            <Field label="Already a customer? Find him" ml="കസ്റ്റമർ ലിസ്റ്റിൽ തിരയുക" hint="Type his name or phone. His earlier measurements come with him.">
+              <SearchSelect
+                allowClear
+                value={v.existingCustomerId ? String(v.existingCustomerId) : null}
+                placeholder="Search Customers…"
+                searchPlaceholder="Name or phone…"
+                onChange={(x) => {
+                  const cu = customers.find((c) => String(c.id) === x);
+                  set(cu ? { existingCustomerId: cu.id, staffName: cu.name, phone: cu.phone } : { existingCustomerId: null });
+                }}
+                options={customers.map((c) => ({
+                  value: String(c.id),
+                  label: c.name,
+                  sub: [c.code, formatPhone(c.phone), c.place].filter(Boolean).join(" · "),
+                  keywords: [c.code, c.phone ?? "", (c.phone ?? "").replace(/^\+91/, "")],
+                }))}
+              />
+            </Field>
+          )}
           <Field label="Name" ml="പേര്" required>
             <Input autoFocus value={v.staffName} onChange={(e) => set({ staffName: e.target.value })} />
           </Field>

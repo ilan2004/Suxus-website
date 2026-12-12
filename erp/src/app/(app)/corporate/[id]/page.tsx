@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { corporateOrder, staffMeasurements } from "@/lib/corporate-queries";
+import { customerOptions } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
 import { CorporateView } from "./corporate-view";
 import { NotYet } from "../not-yet";
@@ -19,6 +20,7 @@ export default async function CorporateOrderPage({ params }: { params: Promise<{
     <CorporateView
       data={d}
       measurements={measurements}
+      customers={(await customerOptions()).filter((c) => c.id !== d.order.customerId).map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, place: c.place }))}
       modes={s.lists.paymentMode}
       customerTypes={s.lists.customerType}
       fits={s.lists.fit}

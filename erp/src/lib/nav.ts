@@ -25,6 +25,7 @@ import {
   QrCode,
   SwatchBook,
   PackageSearch,
+  BriefcaseBusiness,
   type LucideIcon,
 } from "lucide-react";
 import type { Perm } from "./permissions";
@@ -41,6 +42,7 @@ export const NAV: NavGroup[] = [
       { href: "/orders", en: "Stitching Orders", ml: "തയ്യൽ ഓർഡർ", icon: Scissors },
       { href: "/orders/board", en: "Order board", ml: "ഓർഡർ ബോർഡ്", icon: KanbanSquare },
       { href: "/bulk", en: "Bulk Orders", ml: "ബൾക്ക് ഓർഡർ", icon: Building2 },
+      { href: "/corporate", en: "Corporate Orders", ml: "കോർപ്പറേറ്റ് ഓർഡർ", icon: BriefcaseBusiness },
       { href: "/web-orders", en: "Website Orders", ml: "വെബ്സൈറ്റ് ഓർഡർ", icon: Globe },
       { href: "/procurement", en: "Supplier Orders", ml: "സപ്ലയർ ഓർഡർ", icon: PackageSearch },
       { href: "/cash-book", en: "Cash Book", ml: "ക്യാഷ് ബുക്ക്", icon: BookOpen },

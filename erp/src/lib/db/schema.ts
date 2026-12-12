@@ -1095,3 +1095,125 @@ export const procurementPoLines = pgTable(
   },
   (t) => [index("procurement_po_lines_po_idx").on(t.poId), index("procurement_po_lines_code_idx").on(t.fabricCode)],
 );
+
+/* ───────────────────────── Corporate orders (migration 0040) ─────────────────────────
+ * A third kind of order, between Stitching Orders (one person, who pays) and Bulk Orders (size-wise quantities for an
+ * institution, delivered together): every staff member of a company is measured and collects his own garment, but the
+ * whole order is billed to the COMPANY in one bill. The wearer and the payer are different parties.
+ * Measurements go into the ordinary measurements table (customer = the company, wearer = the staff member).
+ * The fabric is the shop's own stock: cutting a staff member's garment takes its metres off the fabric (a stock
+ * adjustment that names the order), and one embroidered logo piece off the embroidered-pieces stock. */
+
+/** One company order — one rate for everyone. Staff count, pieces, metres, amount and balance are worked out from the
+ *  staff rows and payments (never stored, so they cannot disagree). */
+export const corporateOrders = pgTable(
+  "corporate_orders",
+  {
+    id: serial("id").primaryKey(),
+    orderNo: text("order_no").notNull(), // CO-0001
+    date: date("date").notNull(),
+    companyName: text("company_name").notNull(),
+    /** whose work it is for, e.g. "Nesto" (the company may be a contractor for them) */
+    clientBrand: text("client_brand"),
+    contactPerson: text("contact_person"),
+    contactPhone: text("contact_phone"),
+    billingAddress: text("billing_address"),
+    gstin: text("gstin"),
+    /** the company as a customer — the staff are its wearers, their measurements are under it */
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    item: text("item").notNull().default("Shirt"),
+    /** one rate per piece for the whole order */
+    rate: money("rate").notNull().default(0),
+    fabricId: integer("fabric_id").references(() => fabrics.id, { onDelete: "set null" }),
+    /** the fabric code as it was when chosen (kept if the fabric is later renamed or removed) */
+    fabricCode: text("fabric_code"),
+    metresPerPiece: money("metres_per_piece").notNull().default(0),
+    /** logo / design code of the embroidered pocket piece used (empty = no embroidery) */
+    embroideryCode: text("embroidery_code"),
+    deliveryDate: date("delivery_date"),
+    // Measuring · Cutting · Stitching · Part Ready · All Ready · Part Delivered · Delivered · Billed · Paid
+    status: text("status").notNull().default("Measuring"),
+    remarks: text("remarks"),
+    createdBy: text("created_by"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("corporate_orders_no_idx").on(t.orderNo), index("corporate_orders_status_idx").on(t.status)],
+);
+
+/** One staff member on a corporate order. No money here at all — staff never see an amount. */
+export const corporateStaff = pgTable(
+  "corporate_staff",
+  {
+    id: serial("id").primaryKey(),
+    corporateOrderId: integer("corporate_order_id")
+      .notNull()
+      .references(() => corporateOrders.id, { onDelete: "cascade" }),
+    slNo: integer("sl_no").notNull(),
+    staffName: text("staff_name").notNull(),
+    /** full international number — the ready message goes here, and next year's order finds his measurements by it */
+    phone: text("phone"),
+    /** designation or vehicle number */
+    designation: text("designation"),
+    item: text("item").notNull(),
+    qty: integer("qty").notNull().default(1),
+    /** CO-0001-03 — printed on the tag and as its barcode */
+    tagNo: text("tag_no").notNull(),
+    // Measured · Cut · Stitched · Ready · Collected
+    status: text("status").notNull().default("Measured"),
+    readyOn: date("ready_on"),
+    collectedOn: date("collected_on"),
+    collectedBy: text("collected_by"),
+    /** when the "uniform is ready" WhatsApp was last opened for him */
+    readyMessageAt: timestamp("ready_message_at", { withTimezone: true }),
+    remarks: text("remarks"),
+    /** the wearer under the company's customer record, whose measurements these are */
+    wearerId: integer("wearer_id").references(() => wearers.id, { onDelete: "set null" }),
+    /** What cutting took from stock, so moving back from Cut gives exactly that back (null = not taken yet). */
+    cutFabricId: integer("cut_fabric_id").references(() => fabrics.id, { onDelete: "set null" }),
+    cutMetres: money("cut_metres"),
+    cutEmbBatchId: integer("cut_emb_batch_id"),
+    cutEmbQty: integer("cut_emb_qty"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    index("corporate_staff_order_idx").on(t.corporateOrderId),
+    index("corporate_staff_phone_idx").on(t.phone),
+    index("corporate_staff_status_idx").on(t.status),
+    uniqueIndex("corporate_staff_tag_idx").on(t.tagNo),
+  ],
+);
+
+/** Embroidered logo pocket pieces bought in batches (Blue Chip) and kept in stock — a simple counter. */
+export const embroideredPieces = pgTable("embroidered_pieces", {
+  id: serial("id").primaryKey(),
+  date: date("date").notNull(),
+  designCode: text("design_code").notNull(),
+  qtyReceived: integer("qty_received").notNull(),
+  rate: money("rate").notNull().default(0),
+  supplier: text("supplier"),
+  /** pieces taken out when staff garments were cut (kept up to date by the cutting step) */
+  qtyUsed: integer("qty_used").notNull().default(0),
+  remarks: text("remarks"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+});
+
+/** Money received from the company against a corporate order (also posted to the cash book). */
+export const corporatePayments = pgTable(
+  "corporate_payments",
+  {
+    id: serial("id").primaryKey(),
+    corporateOrderId: integer("corporate_order_id")
+      .notNull()
+      .references(() => corporateOrders.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    amount: money("amount").notNull(),
+    mode: text("mode").notNull().default("Bank"),
+    note: text("note"),
+    createdBy: text("created_by"),
+    createdAt: created(),
+  },
+  (t) => [index("corporate_payments_order_idx").on(t.corporateOrderId)],
+);

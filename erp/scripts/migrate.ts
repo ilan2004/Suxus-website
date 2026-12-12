@@ -63,6 +63,10 @@ const REQUIRED: [string, string][] = [
   ["catalogue_items", "review_status"],
   ["procurement_requests", "req_no"],
   ["procurement_po_lines", "po_id"],
+  ["corporate_orders", "order_no"],
+  ["corporate_staff", "cut_emb_qty"],
+  ["embroidered_pieces", "qty_used"],
+  ["corporate_payments", "amount"],
 ];
 
 async function main() {

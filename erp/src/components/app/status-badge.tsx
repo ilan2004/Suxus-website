@@ -8,6 +8,17 @@ const MAP: Record<string, "secondary" | "info" | "violet" | "gold" | "success" |
   Delivered: "success",
   Cancelled: "destructive",
   Express: "warning",
+  // Corporate orders
+  Measuring: "secondary",
+  Measured: "secondary",
+  Cutting: "info",
+  Stitched: "violet",
+  "Part Ready": "gold",
+  "All Ready": "gold",
+  "Part Delivered": "info",
+  Collected: "success",
+  Billed: "warning",
+  Paid: "success",
 };
 
 export function StatusBadge({ status }: { status: string }) {

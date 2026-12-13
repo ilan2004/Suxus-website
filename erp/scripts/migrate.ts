@@ -65,6 +65,10 @@ const REQUIRED: [string, string][] = [
   ["procurement_po_lines", "po_id"],
   ["corporate_orders", "order_no"],
   ["corporate_staff", "cut_emb_qty"],
+  ["corporate_staff", "order_id"],
+  ["stored_files", "data"],
+  ["corporate_orders", "discount_value"],
+  ["thread_entries", "cones"],
   ["embroidered_pieces", "qty_used"],
   ["corporate_payments", "amount"],
 ];

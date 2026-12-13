@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 import { PageHeader } from "@/components/app/page-header";
+import { photosLeftOnSupabase, storedFileCount } from "@/lib/actions/photo-move";
 import { SettingsView } from "./settings-view";
 import { listTemplates } from "@/lib/actions/messages";
 import { listUsers } from "@/lib/actions/users";
@@ -15,7 +16,7 @@ export const metadata = { title: "Settings" };
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const me = await requireUser({ can: "settings" });
   const db = await getDb();
-  const [settings, templates, { tab }, users, photoLog] = await Promise.all([
+  const [settings, templates, { tab }, users, photoLog, photosLeft, stored] = await Promise.all([
     getSettings(),
     listTemplates(),
     searchParams,
@@ -27,6 +28,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       .leftJoin(schema.fabrics, eq(schema.fabrics.id, schema.fabricPhotoLog.fabricId))
       .orderBy(desc(schema.fabricPhotoLog.id))
       .limit(100),
+    // photo storage: what is still on the old Supabase storage, and what is on ours
+    photosLeftOnSupabase(),
+    storedFileCount(),
   ]);
   return (
     <>
@@ -55,6 +59,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         users={users}
         meId={me.id}
         simpleAvailable={(await features()).simple}
+        photoStorage={{ left: photosLeft, stored, canMove: can(me.role, "delete") }}
         photoLog={photoLog.map(({ l, code, brand, pattern }) => ({ ...l, at: new Date(l.createdAt).toISOString(), code, brand, pattern }))}
       />
     </>

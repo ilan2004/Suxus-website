@@ -5,7 +5,7 @@ import path from "node:path";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { fabricsWithStock } from "./queries";
-import { LOCAL_DIR } from "./storage";
+import { LOCAL_DIR, ourPath, readFile as readStored } from "./storage";
 import { col } from "./db/ext";
 import { features } from "./db/features";
 import { isPantCloth } from "./combo";
@@ -102,8 +102,16 @@ export async function usage(
   const g = schema.tryonGenerations;
   const since = todayStartIST();
   const okCount = sql<number>`count(*) filter (where ${g.ok})`.mapWith(Number);
-  const [i] = ip ? await db.select({ ok: okCount }).from(g).where(and(eq(g.ip, ip), gte(g.createdAt, since))) : [{ ok: 0 }];
-  const [att] = await db.select({ all: sql<number>`count(*)`.mapWith(Number) }).from(g).where(and(eq(g.device, device), gte(g.createdAt, since)));
+  const [i] = ip
+    ? await db
+        .select({ ok: okCount })
+        .from(g)
+        .where(and(eq(g.ip, ip), gte(g.createdAt, since)))
+    : [{ ok: 0 }];
+  const [att] = await db
+    .select({ all: sql<number>`count(*)`.mapWith(Number) })
+    .from(g)
+    .where(and(eq(g.device, device), gte(g.createdAt, since)));
   const flooded = att.all >= LIMITS.attemptsPerDevice || i.ok >= LIMITS.perIp;
 
   if (web) {
@@ -111,9 +119,15 @@ export async function usage(
     // a WhatsApp code: its own try-ons, outside the website and shop counts
     const fromCode = ctx.code ? await codeLeft(ctx.code) : 0;
     if (fromCode > 0) return { left: fromCode, limit: fromCode, blocked: null, via: "code" };
-    const [day] = await db.select({ ok: okCount }).from(g).where(and(eq(g.source, "web"), gte(g.createdAt, since)));
+    const [day] = await db
+      .select({ ok: okCount })
+      .from(g)
+      .where(and(eq(g.source, "web"), gte(g.createdAt, since)));
     if (day.ok >= c.webPerDay) return { left: 0, limit, blocked: "web_day", via };
-    const [mine] = await db.select({ ok: okCount }).from(g).where(and(eq(g.device, device), eq(g.source, "web")));
+    const [mine] = await db
+      .select({ ok: okCount })
+      .from(g)
+      .where(and(eq(g.device, device), eq(g.source, "web")));
     const left = Math.max(0, limit - mine.ok);
     if (left === 0) return { left: 0, limit, blocked: "web_limit", via };
     return flooded ? { left: 0, limit, blocked: "limit", via } : { left, limit, blocked: null, via };
@@ -121,9 +135,15 @@ export async function usage(
 
   // the shop's own count leaves out website and code try-ons (rows before 0033 have no source: shop)
   const shopRows = feat.tryonWeb ? sql`coalesce(${g.source}, 'shop') = 'shop'` : sql`true`;
-  const [shop] = await db.select({ ok: okCount }).from(g).where(and(gte(g.createdAt, since), shopRows));
+  const [shop] = await db
+    .select({ ok: okCount })
+    .from(g)
+    .where(and(gte(g.createdAt, since), shopRows));
   if (shop.ok >= c.shopPerDay) return { left: 0, limit, blocked: "shop_limit", via };
-  const [d] = await db.select({ ok: okCount }).from(g).where(and(eq(g.device, device), gte(g.createdAt, since), shopRows));
+  const [d] = await db
+    .select({ ok: okCount })
+    .from(g)
+    .where(and(eq(g.device, device), gte(g.createdAt, since), shopRows));
   const left = Math.max(0, limit - d.ok);
   const blocked = left === 0 || flooded;
   return { left: blocked ? 0 : left, limit, blocked: blocked ? "limit" : null, via };
@@ -186,8 +206,15 @@ export async function tryonFabrics(): Promise<TryonFabric[]> {
 
 /** The fabric photo WITHOUT the scale card (photoUrls holds the cropped versions; the originals are photoOriginalUrls). */
 async function fabricPhotoBytes(url: string, origin: string): Promise<Buffer> {
-  const local = url.match(/^\/api\/uploads\?path=(fabrics\/\d{4}-\d{2}\/[a-f0-9-]+(?:-thumb|-orig)?\.(?:webp|jpg))$/);
-  if (local) return fs.readFile(path.join(LOCAL_DIR, local[1]));
+  // our own storage (database on the VPS); a photo saved in local development before that is still on disk
+  const own = ourPath(url);
+  if (own) {
+    const f = await readStored(own);
+    if (f) return Buffer.from(f.data);
+    return fs.readFile(path.join(LOCAL_DIR, own)).catch(() => {
+      throw new TryonError("fabric_photo", "fabric photo not found");
+    });
+  }
   const abs = url.startsWith("http") ? url : new URL(url, origin).toString();
   const r = await fetch(abs, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new TryonError("fabric_photo", `fabric photo ${r.status}`);
@@ -198,13 +225,44 @@ async function fabricPhotoBytes(url: string, origin: string): Promise<Buffer> {
 
 /** Named colours for the instruction ("#781E28 — a maroon"). */
 const NAMED: [string, string][] = [
-  ["white", "#F7F7F5"], ["off-white", "#EDE8DC"], ["cream", "#EFE3C8"], ["beige", "#D8C3A0"], ["khaki", "#B8A47A"], ["sand", "#C9B48E"],
-  ["light grey", "#C8C8C8"], ["grey", "#8E8E8E"], ["charcoal grey", "#45474B"], ["black", "#1C1C1C"],
-  ["sky blue", "#8EC5E8"], ["light blue", "#B9D7EE"], ["powder blue", "#A9C4DC"], ["blue", "#2F5DAA"], ["royal blue", "#2849A8"], ["navy blue", "#1E2A4A"], ["denim blue", "#3E5F8A"], ["teal", "#1F6F73"], ["turquoise", "#3BB5B0"],
-  ["mint green", "#A8DCC0"], ["sea green", "#2E8B6E"], ["green", "#3E8A44"], ["olive green", "#6B6B3A"], ["bottle green", "#1F4B35"],
-  ["yellow", "#E9CF4A"], ["mustard", "#C99A2E"], ["orange", "#E07B2E"], ["peach", "#F2B99A"], ["rust", "#A8502A"],
-  ["pink", "#E8A3B8"], ["red", "#C0302E"], ["maroon", "#781E28"], ["wine", "#5E1A2E"], ["purple", "#6A3D8F"], ["lavender", "#B9A7D8"],
-  ["brown", "#6E4A2E"], ["coffee brown", "#4A3426"], ["tan", "#B07D4F"],
+  ["white", "#F7F7F5"],
+  ["off-white", "#EDE8DC"],
+  ["cream", "#EFE3C8"],
+  ["beige", "#D8C3A0"],
+  ["khaki", "#B8A47A"],
+  ["sand", "#C9B48E"],
+  ["light grey", "#C8C8C8"],
+  ["grey", "#8E8E8E"],
+  ["charcoal grey", "#45474B"],
+  ["black", "#1C1C1C"],
+  ["sky blue", "#8EC5E8"],
+  ["light blue", "#B9D7EE"],
+  ["powder blue", "#A9C4DC"],
+  ["blue", "#2F5DAA"],
+  ["royal blue", "#2849A8"],
+  ["navy blue", "#1E2A4A"],
+  ["denim blue", "#3E5F8A"],
+  ["teal", "#1F6F73"],
+  ["turquoise", "#3BB5B0"],
+  ["mint green", "#A8DCC0"],
+  ["sea green", "#2E8B6E"],
+  ["green", "#3E8A44"],
+  ["olive green", "#6B6B3A"],
+  ["bottle green", "#1F4B35"],
+  ["yellow", "#E9CF4A"],
+  ["mustard", "#C99A2E"],
+  ["orange", "#E07B2E"],
+  ["peach", "#F2B99A"],
+  ["rust", "#A8502A"],
+  ["pink", "#E8A3B8"],
+  ["red", "#C0302E"],
+  ["maroon", "#781E28"],
+  ["wine", "#5E1A2E"],
+  ["purple", "#6A3D8F"],
+  ["lavender", "#B9A7D8"],
+  ["brown", "#6E4A2E"],
+  ["coffee brown", "#4A3426"],
+  ["tan", "#B07D4F"],
 ];
 function lab(hex: string) {
   const n = parseInt(hex.replace("#", ""), 16);
@@ -265,23 +323,29 @@ export function tryonPrompt(f: PromptFabric, sleeve: "full" | "half", pant?: { f
         p === "check" ? "Keep the checks small and dense, not oversized." : "Keep the stripes fine and closely spaced, not oversized."
       }`,
     );
-  } else if (f.pattern) lines.push(`The pattern is ${f.pattern.toLowerCase()}. Keep it exactly the scale it is in the reference - small and true to size, not enlarged.`);
+  } else if (f.pattern)
+    lines.push(`The pattern is ${f.pattern.toLowerCase()}. Keep it exactly the scale it is in the reference - small and true to size, not enlarged.`);
   if (pant) {
     // the trousers' own colour and pattern, after the shirt's (the shirt blocks above are unchanged)
     const t = pant.fabric;
     if (t.hex) {
       const named = colourName(t.hex);
       const shopName = t.colour && t.colour.toLowerCase() !== named ? ` (the shop calls it "${t.colour}")` : "";
-      lines.push(`The trouser fabric's dominant colour is ${t.hex.toUpperCase()} - a ${named}${shopName}. That colour must cover the trousers and be as deep and saturated as the reference. Do NOT produce a pale or washed-out version.`);
+      lines.push(
+        `The trouser fabric's dominant colour is ${t.hex.toUpperCase()} - a ${named}${shopName}. That colour must cover the trousers and be as deep and saturated as the reference. Do NOT produce a pale or washed-out version.`,
+      );
     } else lines.push(`Match the trouser fabric's colour exactly - as deep and saturated as the reference.`);
     const tp = (t.pattern ?? "").toLowerCase();
     if (tp.startsWith("plain")) lines.push(`The trouser fabric is plain (solid).`);
-    else if ((tp === "check" || tp === "stripe") && t.patternMm && t.patternMm > 0) lines.push(`The trouser fabric has a ${tp} with a repeat of about ${Math.round(t.patternMm * 10) / 10} mm; keep it small and true to size.`);
+    else if ((tp === "check" || tp === "stripe") && t.patternMm && t.patternMm > 0)
+      lines.push(`The trouser fabric has a ${tp} with a repeat of about ${Math.round(t.patternMm * 10) / 10} mm; keep it small and true to size.`);
     else if (t.pattern) lines.push(`The trouser fabric is ${t.pattern.toLowerCase()}; keep its scale true to the reference.`);
   }
   lines.push(
     `Keep the person's face, hair, skin tone, body shape, pose, expression and the background completely unchanged. Do not alter their face shape, weight or age.`,
-    ...(pant ? [`If the person's legs are not visible in the photograph, change only the shirt; do not extend the photograph or invent legs or trousers.`] : []),
+    ...(pant
+      ? [`If the person's legs are not visible in the photograph, change only the shirt; do not extend the photograph or invent legs or trousers.`]
+      : []),
     `Keep the exact same camera framing and crop. Do not zoom out, do not extend the image, do not show more of the body.`,
     `Natural drape, realistic folds, lighting matching the original photo.`,
   );
@@ -306,7 +370,8 @@ function findImage(o: unknown): { data: string; mime: string } | null {
     if (!v || typeof v !== "object") return;
     if (Array.isArray(v)) return v.forEach(walk);
     const r = v as Record<string, unknown>;
-    if (r.type === "image" && typeof r.data === "string" && r.data.length > 100) found = { data: r.data, mime: typeof r.mime_type === "string" ? r.mime_type : "image/jpeg" };
+    if (r.type === "image" && typeof r.data === "string" && r.data.length > 100)
+      found = { data: r.data, mime: typeof r.mime_type === "string" ? r.mime_type : "image/jpeg" };
     for (const k of Object.keys(r)) if (k !== "data") walk(r[k]);
   };
   walk(o);
@@ -352,7 +417,8 @@ async function callGemini(prompt: string, person: Buffer, fabric: Buffer, pantFa
   const text = await r.text();
   if (r.status === 429 || r.status === 503) throw new TryonError("busy", `${r.status} ${text.slice(0, 300)}`);
   // a key / billing / permission problem is ours, not the customer's photo
-  if (r.status === 401 || r.status === 403 || /api key|API_KEY|billing|PERMISSION_DENIED/i.test(text)) throw new TryonError("config", `${r.status} ${text.slice(0, 300)}`);
+  if (r.status === 401 || r.status === 403 || /api key|API_KEY|billing|PERMISSION_DENIED/i.test(text))
+    throw new TryonError("config", `${r.status} ${text.slice(0, 300)}`);
   if (!r.ok) throw new TryonError(r.status === 400 ? "blocked" : "api", `${r.status} ${text.slice(0, 300)}`);
   let json: unknown;
   try {
@@ -452,7 +518,11 @@ export async function generateTryon(o: {
       .toBuffer();
     // the existing instruction unchanged; the style sentences only AFTER it (the colour block stays first)
     const pantJpeg = pantFabric
-      ? await sharp(await fabricPhotoBytes(pantFabric.photo, o.origin)).rotate().resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()
+      ? await sharp(await fabricPhotoBytes(pantFabric.photo, o.origin))
+          .rotate()
+          .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 90 })
+          .toBuffer()
       : null;
     const prompt =
       tryonPrompt(fabric, o.sleeve, pantFabric && o.pant ? { fabric: pantFabric, model: o.pant.model } : null) +
@@ -464,7 +534,9 @@ export async function generateTryon(o: {
     await db.insert(schema.tryonImages).values({ id: resultId, device: o.device, kind: "result", mime: "image/jpeg", data: result });
     await log({ ok: true, cost, resultId });
     // One line per success for the Vercel logs (cost and time per generation)
-    console.log(`[tryon] ok via=${o.source?.via ?? "shop"} model=${TRYON_MODEL} fabric=${fabric.code}${pantFabric ? ` pant=${pantFabric.code}/${o.pant?.model}` : ""} variant=${o.variant} sleeve=${o.style?.sleeve ?? "-"} tuck=${o.style?.tuck ?? "-"} pocket=${o.style?.pocket ?? "-"} promptChars=${prompt.length} ms=${Date.now() - started} costUsd=${cost} usage=${usageText}`);
+    console.log(
+      `[tryon] ok via=${o.source?.via ?? "shop"} model=${TRYON_MODEL} fabric=${fabric.code}${pantFabric ? ` pant=${pantFabric.code}/${o.pant?.model}` : ""} variant=${o.variant} sleeve=${o.style?.sleeve ?? "-"} tuck=${o.style?.tuck ?? "-"} pocket=${o.style?.pocket ?? "-"} promptChars=${prompt.length} ms=${Date.now() - started} costUsd=${cost} usage=${usageText}`,
+    );
     return { resultId, cost, ms: Date.now() - started, prompt };
   } catch (e) {
     const err = e instanceof TryonError ? e : new TryonError("api", (e as Error).message);

@@ -39,6 +39,7 @@ import {
   ArrowLeftRight,
   CheckCheck,
   type LucideIcon,
+  Spool,
 } from "lucide-react";
 import type { Perm } from "./permissions";
 
@@ -68,6 +69,7 @@ export const NAV: NavGroup[] = [
       { href: "/customers", en: "Customers", ml: "കസ്റ്റമർ", icon: Users },
       { href: "/measurements", en: "Measurements", ml: "അളവുകൾ", icon: Ruler },
       { href: "/fabrics", en: "Fabric Stock", ml: "തുണി സ്റ്റോക്ക്", icon: Layers },
+      { href: "/thread", en: "Thread Stock", ml: "നൂൽ സ്റ്റോക്ക്", icon: Spool },
       { href: "/purchases", en: "Purchases", ml: "വാങ്ങൽ", icon: Truck },
       { href: "/suppliers", en: "Suppliers", ml: "സപ്ലയർ", icon: Contact },
       { href: "/catalogue", en: "Supplier Catalogue", ml: "സപ്ലയർ കാറ്റലോഗ്", icon: SwatchBook, perm: "prices" },

@@ -33,7 +33,11 @@ export type AppSettings = {
   tryon: TryonControls;
   /** Settings → Combinations: trouser suggestions for a shirt fabric (pure colour logic — no AI, no cost) */
   combo: ComboControls;
+  /** Thread stock: cones of thread one piece of each garment takes (other = any garment not listed), and when to warn */
+  thread: ThreadSettings;
 };
+export type ThreadSettings = { perPiece: Record<string, number>; other: number; lowCones: number };
+export const DEFAULT_THREAD: ThreadSettings = { perPiece: {}, other: 0, lowCones: 5 };
 export type ComboControls = {
   /** shown to customers on the try-on page; owner / partner (and staff on the fabric page) always see them */
   enabled: boolean;
@@ -73,6 +77,7 @@ const DEFAULTS: AppSettings = {
   variants: DEFAULT_VARIANTS,
   tryon: DEFAULT_TRYON,
   combo: DEFAULT_COMBO,
+  thread: DEFAULT_THREAD,
 };
 
 export async function getSettings(): Promise<AppSettings> {
@@ -84,7 +89,7 @@ export async function getSettings(): Promise<AppSettings> {
   const out = structuredClone(DEFAULTS) as AppSettings;
   for (const r of rows) {
     const k = r.key as keyof AppSettings;
-    if (k === "lists" || k === "shop" || k === "tryon" || k === "combo") {
+    if (k === "lists" || k === "shop" || k === "tryon" || k === "combo" || k === "thread") {
       // merge so that newly added default keys appear for old databases
       (out[k] as object) = { ...DEFAULTS[k], ...(r.value as object) };
     } else if (k === "fabricRequirement") {
@@ -110,6 +115,7 @@ export async function getSetting<K extends keyof AppSettings>(key: K): Promise<A
   if (!row) return DEFAULTS[key];
   if (key === "tryon") return { ...DEFAULT_TRYON, ...(row.value as object) } as AppSettings[K];
   if (key === "combo") return { ...DEFAULT_COMBO, ...(row.value as object) } as AppSettings[K];
+  if (key === "thread") return { ...DEFAULT_THREAD, ...(row.value as object) } as AppSettings[K];
   if (key === "fabricRequirement") return withDefaultWidths(row.value as FabricRequirementTables) as AppSettings[K];
   if (key === "lists" || key === "shop") return { ...DEFAULTS[key], ...(row.value as object) } as AppSettings[K];
   return row.value as AppSettings[K];

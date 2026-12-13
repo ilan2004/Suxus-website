@@ -1130,6 +1130,11 @@ export const corporateOrders = pgTable(
     metresPerPiece: money("metres_per_piece").notNull().default(0),
     /** logo / design code of the embroidered pocket piece used (empty = no embroidery) */
     embroideryCode: text("embroidery_code"),
+    /** charged to the company per embroidered logo piece (all staff pieces when the order has a logo) */
+    logoRate: money("logo_rate").notNull().default(40),
+    /** discount on the company bill: "amount" (₹) or "percent" (%) of the bill before discount */
+    discountType: text("discount_type").notNull().default("amount"),
+    discountValue: money("discount_value").notNull().default(0),
     deliveryDate: date("delivery_date"),
     // Measuring · Cutting · Stitching · Part Ready · All Ready · Part Delivered · Delivered · Billed · Paid
     status: text("status").notNull().default("Measuring"),
@@ -1174,6 +1179,9 @@ export const corporateStaff = pgTable(
     cutMetres: money("cut_metres"),
     cutEmbBatchId: integer("cut_emb_batch_id"),
     cutEmbQty: integer("cut_emb_qty"),
+    /** His own stitching order (garments + fabric bill) whose amount the COMPANY pays — billed on the company bill
+     *  instead of qty × rate, and no longer a balance on him. Null = billed at the order's rate. */
+    orderId: integer("order_id").references(() => orders.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),
   },
@@ -1218,12 +1226,42 @@ export const corporatePayments = pgTable(
   (t) => [index("corporate_payments_order_idx").on(t.corporateOrderId)],
 );
 
+/**
+ * Fabric photos (photo, thumbnail, original with the scale card), stored in our own database on the VPS and served by
+ * /api/uploads. Replaces Supabase Storage. `path` is the same "fabrics/YYYY-MM/<uuid>[-thumb|-orig].webp" as before.
+ */
+export const storedFiles = pgTable("stored_files", {
+  path: text("path").primaryKey(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: created(),
+});
+
+/**
+ * Thread (നൂൽ) stock, counted in cones — one total, no colours. Entries: the opening count, cones bought and
+ * corrections. What is used is worked out from the garments stitched since the first entry (Settings → per garment),
+ * never stored, so the balance cannot drift.
+ */
+export const threadEntries = pgTable("thread_entries", {
+  id: serial("id").primaryKey(),
+  date: date("date").notNull(),
+  /** opening · purchase · adjust */
+  kind: text("kind").notNull(),
+  cones: money("cones").notNull(),
+  rate: money("rate"),
+  supplier: text("supplier"),
+  remarks: text("remarks"),
+  createdBy: text("created_by"),
+  createdAt: created(),
+});
+
 /* ───────────────────────── Accounts (double-entry books) ───────────────────────── */
 /*
  * The journal for sales, orders, payments, purchases, wages, setup and capital is worked out from those records
  * (src/lib/accounting/ledger.ts), so it can never disagree with them. These tables hold only what has no other
  * home: accounts the owner adds to the chart, and manual journal entries (opening balances, depreciation, bank
- * deposits, corrections …). Migration 0041.
+ * deposits, corrections …). Migration 0044.
  */
 
 /** Accounts the owner adds. System accounts (cash, debtors, sales …) are defined in code. */
@@ -1248,14 +1286,14 @@ export const journalEntries = pgTable(
     entryNo: text("entry_no").notNull().unique(),
     date: date("date").notNull(),
     narration: text("narration").notNull(),
-    /** Draft (not in the books yet) | Posted | Voided (kept for the record, out of the books). 0042 */
+    /** Draft (not in the books yet) | Posted | Voided (kept for the record, out of the books). 0044 */
     status: text("status").notNull().default("Posted"),
     postedBy: text("posted_by"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     voidReason: text("void_reason"),
-    /** JV (journal voucher) | Contra (money moved between cash and bank). 0043 */
+    /** JV (journal voucher) | Contra (money moved between cash and bank). 0044 */
     voucherType: text("voucher_type").notNull().default("JV"),
-    /** Deposit slip / cheque / UTR number of a contra entry. 0043 */
+    /** Deposit slip / cheque / UTR number of a contra entry. 0044 */
     reference: text("reference"),
     createdBy: text("created_by"),
     updatedBy: text("updated_by"),
@@ -1281,7 +1319,7 @@ export const journalLines = pgTable(
   (t) => [index("journal_lines_entry_idx").on(t.entryId), index("journal_lines_account_idx").on(t.accountCode)],
 );
 
-/** Bank / cash details of a cash-type ledger account (1000 Cash in hand, 1010 Bank / UPI, or one the owner adds). 0043 */
+/** Bank / cash details of a cash-type ledger account (1000 Cash in hand, 1010 Bank / UPI, or one the owner adds). 0044 */
 export const bankAccounts = pgTable("bank_accounts", {
   id: serial("id").primaryKey(),
   accountCode: text("account_code").notNull().unique(),
@@ -1299,7 +1337,7 @@ export const bankAccounts = pgTable("bank_accounts", {
   updatedAt: updated(),
 });
 
-/** A bank statement matched against the books: the entries ticked as on the statement up to its date. 0043 */
+/** A bank statement matched against the books: the entries ticked as on the statement up to its date. 0044 */
 export const bankReconciliations = pgTable("bank_reconciliations", {
   id: serial("id").primaryKey(),
   accountCode: text("account_code").notNull(),

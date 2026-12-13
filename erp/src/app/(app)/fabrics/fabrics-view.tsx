@@ -465,7 +465,7 @@ export function FabricSheet({
                 </>
               ) : (
                 <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  Photo storage is not set up yet — add SUPABASE_SERVICE_ROLE_KEY in Vercel to enable photos. Saving works without photos.
+                  Photo storage is not available right now. Saving works without photos.
                 </p>
               )}
             </Field>

@@ -241,3 +241,50 @@ export async function undoStockMove(id: number): Promise<Result<{ code: string; 
   done();
   return ok(res);
 }
+
+/* ───── Count a stock entry as opening stock ───── */
+
+/**
+ * A stock entry that was really part of the first (opening) stock — e.g. the partner's cloth entered as 0 m and then
+ * added with Add stock. Folds its metres into the first entry (so the partner's opening-stock capital counts them)
+ * and removes the entry. Bought, Sold and the balance do not change. Owner / Partner only; only fabrics brought in
+ * by a partner.
+ */
+export async function stockMoveToOpening(id: number): Promise<Result<{ code: string; openingMtr: number }>> {
+  const user = await requireUser({ can: "delete" });
+  if (!(await features()).stock) return fail(NOT_YET);
+  const db = await getDb();
+  const res = await db.transaction(async (tx: Tx) => {
+    const [m] = await tx.select().from(schema.fabricStockMoves).where(eq(schema.fabricStockMoves.id, id));
+    if (!m) return { error: "This entry is no longer there" };
+    if (m.kind !== "receipt") return { error: "Only a stock received entry can be counted as opening stock" };
+    const f = await lockFabric(tx, m.fabricId);
+    if (!f) return { error: "Fabric not found" };
+    const [x] = await tx
+      .select({ broughtInBy: schema.fabrics.broughtInBy, openingCost: col.fabricOpeningCost })
+      .from(schema.fabrics)
+      .where(eq(schema.fabrics.id, f.id));
+    if (!x?.broughtInBy) return { error: "This fabric is a business purchase — set “Brought in by” on the fabric first" };
+    const before = f.openingMtr ?? round2(f.purchaseMtr - m.metres);
+    const beforeRate = x.openingCost ?? m.rateBefore ?? f.costPerMtr;
+    const openingMtr = round2(before + m.metres);
+    // the opening rate: this entry's rate when the first entry had no metres, else the average of the two
+    const lotRate = m.rate ?? beforeRate;
+    const openingRate = before <= 0 ? lotRate : round2((before * beforeRate + m.metres * lotRate) / openingMtr);
+    await tx.delete(schema.fabricStockMoves).where(eq(schema.fabricStockMoves.id, m.id));
+    // the first entry is written out (metres and rate), so it stays right whatever entries come later
+    await tx.update(fabricsExt).set({ openingMtr, openingCostPerMtr: openingRate }).where(eq(fabricsExt.id, f.id));
+    await audit(
+      tx,
+      user,
+      "update",
+      "fabric",
+      f.id,
+      `${f.code}: stock entry of ${m.metres} m (${m.date}) counted as opening stock of ${x.broughtInBy} — opening now ${openingMtr} m`,
+    );
+    return { code: f.code, openingMtr };
+  });
+  if ("error" in res) return fail(String(res.error));
+  done();
+  return ok(res);
+}

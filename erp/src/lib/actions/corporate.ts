@@ -45,6 +45,10 @@ const OrderInput = z.object({
   fabricId: optId,
   metresPerPiece: z.coerce.number<number>().min(0).max(20, "Metres per piece looks too large"),
   embroideryCode: optText,
+  /** ₹ per embroidered logo piece on the company bill */
+  logoRate: z.coerce.number<number>().min(0, "Logo charge cannot be negative").default(40),
+  discountType: z.enum(["amount", "percent"]).default("amount"),
+  discountValue: z.coerce.number<number>().min(0, "Discount cannot be negative").default(0),
   deliveryDate: optText,
   remarks: optText,
 });
@@ -57,6 +61,7 @@ export async function saveCorporateOrder(input: CorporateOrderInput): Promise<Re
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, ...d } = parsed.data;
   if (d.deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(d.deliveryDate)) return fail("Enter a valid delivery date");
+  if (d.discountType === "percent" && d.discountValue > 100) return fail("Discount cannot be more than 100%");
   const db = await getDb();
   let fabricCode: string | null = null;
   if (d.fabricId) {
@@ -71,6 +76,8 @@ export async function saveCorporateOrder(input: CorporateOrderInput): Promise<Re
     fabricId: d.fabricId ?? null,
     fabricCode,
     rate: round2(d.rate),
+    logoRate: round2(d.logoRate),
+    discountValue: round2(d.discountValue),
     metresPerPiece: round2(d.metresPerPiece),
     deliveryDate: d.deliveryDate || null,
   };
@@ -316,15 +323,20 @@ export async function saveCorporateStaff(input: CorporateStaffInput): Promise<
     const tagNo = tagNoFor(o.orderNo, slNo);
     let picked: { wearerId: number; reused: boolean; foundAs: string | null } | null = null;
     if (d.existingCustomerId) {
-      const [cu] = await tx.select({ id: schema.customers.id, code: schema.customers.code, name: schema.customers.name }).from(schema.customers).where(eq(schema.customers.id, d.existingCustomerId));
+      const [cu] = await tx
+        .select({ id: schema.customers.id, code: schema.customers.code, name: schema.customers.name })
+        .from(schema.customers)
+        .where(eq(schema.customers.id, d.existingCustomerId));
       if (!cu) return { error: "That customer was not found" };
       picked = { wearerId: await selfWearerId(tx, cu.id), reused: true, foundAs: `Customers (${cu.code} ${cu.name})` };
     }
-    const { wearerId, reused, foundAs } = picked ?? (await wearerForStaff(tx, customerId, {
-      name: d.staffName,
-      phone,
-      designation: d.designation ?? null,
-    }));
+    const { wearerId, reused, foundAs } =
+      picked ??
+      (await wearerForStaff(tx, customerId, {
+        name: d.staffName,
+        phone,
+        designation: d.designation ?? null,
+      }));
     const [row] = await tx
       .insert(CS)
       .values({
@@ -647,5 +659,42 @@ export async function deleteEmbroideryBatch(id: number): Promise<Result<null>> {
   await db.delete(EP).where(eq(EP.id, id));
   await audit(db, user, "delete", "embroidered_pieces", id, `${b.designCode} × ${b.qtyReceived}`);
   refresh();
+  return ok(null);
+}
+
+/**
+ * Bill a staff member's own stitching order (garments + its fabric bill) to the company, or take it off again
+ * (orderId null). The company bill then carries that order's amount for him instead of qty × rate, and the order no
+ * longer shows a balance on him. Owner / partner only.
+ */
+export async function linkCorporateStaffOrder(staffId: number, orderId: number | null): Promise<Result<null>> {
+  const user = await requireUser({ can: "delete" });
+  if (!(await features()).coOrder) return fail("This needs the latest database update — it has not run yet");
+  const db = await getDb();
+  const res = await db.transaction(async (tx: Tx) => {
+    const [s] = await tx.select().from(CS).where(eq(CS.id, staffId)).for("update");
+    if (!s) return { error: "Staff member not found" };
+    const [co] = await tx.select({ orderNo: CO.orderNo }).from(CO).where(eq(CO.id, s.corporateOrderId));
+    let what = "taken off the company bill";
+    if (orderId) {
+      const [o] = await tx.select({ orderNo: schema.orders.orderNo, status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
+      if (!o) return { error: "Stitching order not found" };
+      if (o.status === "Cancelled") return { error: `${o.orderNo} is cancelled` };
+      const [other] = await tx
+        .select({ tagNo: CS.tagNo })
+        .from(CS)
+        .where(and(eq(CS.orderId, orderId), ne(CS.id, s.id)));
+      if (other) return { error: `${o.orderNo} is already on the company bill (${other.tagNo})` };
+      what = `${o.orderNo} billed to ${co?.orderNo ?? "the company"}`;
+    }
+    await tx.update(CS).set({ orderId }).where(eq(CS.id, s.id));
+    await audit(tx, user, "update", "corporate_staff", s.id, `${s.tagNo} ${s.staffName}: ${what}`);
+    return { coId: s.corporateOrderId as number, orderId: orderId ?? s.orderId };
+  });
+  if ("error" in res) return fail(String(res.error));
+  refresh(res.coId);
+  if (res.orderId) revalidatePath(`/orders/${res.orderId}`);
+  revalidatePath("/orders");
+  revalidatePath("/");
   return ok(null);
 }

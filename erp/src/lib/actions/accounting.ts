@@ -13,7 +13,7 @@ import { COMPUTED, GROUPS_FOR, SYSTEM_ACCOUNTS, type AccountKind, type AccountMa
 import { ACCOUNT_MAP_KEY, chartOfAccounts } from "@/lib/accounting/ledger";
 import { fail, ok, reqDate, zodError, type Result } from "./util";
 
-const NOT_READY = "The accounts tables are not in the database yet — run the database migration (0041_accounting) first.";
+const NOT_READY = "The accounts tables are not in the database yet — run the database migration (0044_accounting_banking) first.";
 
 function revalidateBooks() {
   for (const p of ["/accounts", "/accounts/journal", "/accounts/ledger", "/accounts/trial-balance", "/accounts/profit-loss", "/accounts/balance-sheet"]) revalidatePath(p);

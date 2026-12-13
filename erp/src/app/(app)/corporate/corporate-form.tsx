@@ -27,7 +27,7 @@ export function CorporateForm({
 }) {
   const router = useRouter();
   const [v, setV] = React.useState<CorporateOrderInput>(
-    initial ?? { date: today(), companyName: "", item: "Shirt", rate: 0, metresPerPiece: 0, fabricId: null, embroideryCode: null },
+    initial ?? { date: today(), companyName: "", item: "Shirt", rate: 0, metresPerPiece: 0, fabricId: null, embroideryCode: null, logoRate: 40, discountType: "amount", discountValue: 0 },
   );
   const [pending, start] = React.useTransition();
   const set = (p: Partial<CorporateOrderInput>) => setV((o) => ({ ...o, ...p }));
@@ -81,6 +81,23 @@ export function CorporateForm({
         </Field>
         <Field label="Rate per piece (₹)" ml="ഒരു പീസിന്" hint="One rate for the whole order — the company bill is pieces × rate" required>
           <Input type="number" min={0} step="1" value={v.rate ?? 0} onChange={(e) => set({ rate: Number(e.target.value) })} />
+        </Field>
+        <Field label="Embroidered logo charge (₹ per piece)" ml="ലോഗോ ചാർജ്" hint="Added to the company bill for every piece when the order has an embroidered logo">
+          <Input type="number" min={0} step="1" value={v.logoRate ?? 40} onChange={(e) => set({ logoRate: Number(e.target.value) })} />
+        </Field>
+        <Field label="Discount on the company bill" ml="ഡിസ്കൗണ്ട്" hint={v.discountType === "percent" ? "% of the bill before discount" : "₹ off the bill"}>
+          <div className="flex gap-2">
+            <Input type="number" min={0} step="1" value={v.discountValue ?? 0} onChange={(e) => set({ discountValue: Number(e.target.value) })} aria-label="Discount" />
+            <select
+              aria-label="Discount in"
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={v.discountType ?? "amount"}
+              onChange={(e) => set({ discountType: e.target.value as "amount" | "percent" })}
+            >
+              <option value="amount">₹</option>
+              <option value="percent">%</option>
+            </select>
+          </div>
         </Field>
         <Field label="Fabric (from Fabric Stock)" ml="തുണി" className="sm:col-span-2">
           <SearchSelect

@@ -35,6 +35,9 @@ export default async function EditCorporate({ params }: { params: Promise<{ id: 
           fabricId: o.fabricId,
           metresPerPiece: o.metresPerPiece,
           embroideryCode: o.embroideryCode,
+          logoRate: o.logoRate,
+          discountType: o.discountType === "percent" ? "percent" : "amount",
+          discountValue: o.discountValue,
           deliveryDate: o.deliveryDate,
           remarks: o.remarks,
         }}

@@ -3,7 +3,23 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleDollarSign, FileText, MessageCircle, Pencil, Plus, Printer, Ruler, Send, Tag, Trash2, TriangleAlert, UserCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleDollarSign,
+  FileText,
+  Link2,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Printer,
+  Ruler,
+  Send,
+  Tag,
+  Trash2,
+  TriangleAlert,
+  Unlink,
+  UserCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +35,7 @@ import {
   deleteCorporateOrder,
   deleteCorporatePayment,
   deleteCorporateStaff,
+  linkCorporateStaffOrder,
   markReadyMessageSent,
   saveCorporateStaff,
   setCorporateOrderStatus,
@@ -60,6 +77,19 @@ export function CorporateView({
   const [sendAll, setSendAll] = React.useState(false);
   const [pay, setPay] = React.useState(false);
   const [busy, start] = React.useTransition();
+  // A staff member's own stitching order (garments + fabric bill) billed to the company, or taken off again
+  const linkOrder = (staffId: number, orderId: number | null, orderNo: string, due?: number) => {
+    const q = orderId
+      ? `Bill ${orderNo} to ${o.companyName}?\n\n${rupees(due ?? 0)} goes on the company bill, and ${orderNo} no longer shows a balance on him.`
+      : `Take ${orderNo} off the company bill?\n\nIts balance goes back on him.`;
+    if (!confirm(q)) return;
+    start(async () => {
+      const r = await linkCorporateStaffOrder(staffId, orderId);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(orderId ? `${orderNo} billed to ${o.orderNo}` : `${orderNo} taken off the company bill`);
+      router.refresh();
+    });
+  };
   const pendingRows = staff.filter((s) => s.status === "Ready");
   // After "Save and measure": open his measurements once the refreshed staff list has him
   const [measureNext, setMeasureNext] = React.useState<number | null>(null);
@@ -206,9 +236,34 @@ export function CorporateView({
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Pieces × rate</span>
               <span className="tabular-nums">
-                {data.pieces} × {rupees(o.rate)}
+                {data.ratePieces} × {rupees(o.rate)}
               </span>
             </div>
+            {data.orderBills.map((b) => (
+              <div key={b.id} className="flex justify-between gap-2 text-sm" data-testid="order-bill">
+                <span className="text-muted-foreground">
+                  {b.staffName} ·{" "}
+                  <Link href={`/orders/${b.id}`} className="font-mono text-xs underline-offset-2 hover:underline">
+                    {b.orderNo}
+                  </Link>
+                </span>
+                <span className="tabular-nums">{rupees(b.due)}</span>
+              </div>
+            ))}
+            {data.logoPieces > 0 && (
+              <div className="flex justify-between text-sm" data-testid="logo-line">
+                <span className="text-muted-foreground">Embroidered logo</span>
+                <span className="tabular-nums">
+                  {data.logoPieces} × {rupees(o.logoRate)}
+                </span>
+              </div>
+            )}
+            {data.discount > 0 && (
+              <div className="flex justify-between text-sm" data-testid="discount-line">
+                <span className="text-muted-foreground">Discount{o.discountType === "percent" ? ` (${o.discountValue}%)` : ""}</span>
+                <span className="tabular-nums">− {rupees(data.discount, true)}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-sm text-muted-foreground">Total</span>
               <span className="font-display text-xl font-semibold tabular-nums">{rupees(data.total, true)}</span>
@@ -304,6 +359,39 @@ export function CorporateView({
                   <TableCell className="min-w-40 whitespace-normal">
                     <div className="font-medium">{s.staffName}</div>
                     <div className="text-xs text-muted-foreground">{[formatPhone(s.phone), s.designation].filter(Boolean).join(" · ")}</div>
+                    {s.order ? (
+                      <div className="mt-1 flex items-center gap-1 text-xs">
+                        <Link href={`/orders/${s.order.id}`} className="rounded bg-success/10 px-1.5 py-0.5 font-medium text-success hover:underline">
+                          {s.order.orderNo} · company pays {rupees(s.order.due)}
+                        </Link>
+                        {isPartner && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Take ${s.order.orderNo} off the company bill`}
+                            title="Take off the company bill"
+                            disabled={busy}
+                            onClick={() => linkOrder(s.id, null, s.order!.orderNo)}
+                          >
+                            <Unlink className="text-muted-foreground" />
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      isPartner &&
+                      s.candidates.map((c) => (
+                        <Button
+                          key={c.id}
+                          variant="outline"
+                          size="sm"
+                          className="mt-1 h-7 text-xs"
+                          disabled={busy}
+                          onClick={() => linkOrder(s.id, c.id, c.orderNo, c.due)}
+                        >
+                          <Link2 /> Bill {c.orderNo} ({rupees(c.due)}) to company
+                        </Button>
+                      ))
+                    )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {s.item} × {s.qty}

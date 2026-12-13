@@ -17,10 +17,10 @@ Routes: `src/app/(app)/finance/*` — the same paths as in MERCON (`/finance/pro
 Ids: an account's id is its code, a journal entry's id is its key (`sale.12`, `journal.5`), a period
 is a month (`2026-04`), a customer / supplier is its name.
 
-Manual journal vouchers go Draft → Posted → Voided (migration 0042). Entries made from bills,
+Manual journal vouchers go Draft → Posted → Voided (migration 0044). Entries made from bills,
 orders and the cash book are read-only here — change the bill and the books follow.
 
-Bank & cash (migration 0043): a bank account is a cash-type ledger account (1000 Cash in hand,
+Bank & cash (migration 0044): a bank account is a cash-type ledger account (1000 Cash in hand,
 1010 Bank / UPI, or any asset account you add); `bank_accounts` holds its bank name, A/c no,
 IFSC, UPI ID and opening balance (posted Dr account / Cr 3900 Opening balance). A contra entry
 (cash deposit, cash withdrawal, bank to bank) is a posted journal voucher numbered `CT-####`;

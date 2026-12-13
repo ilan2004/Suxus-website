@@ -24,11 +24,12 @@ import { getDb } from "./index";
  *   pantStyle 0035 Pant style on a pant record         measurements.pant_style
  *   pantDraft 0036 Pant style in simple-mode drafts     measurement_drafts.pant_style
  *   corporate 0040 Corporate orders (company bill, staff collect)  corporate_orders, corporate_staff, embroidered_pieces
- *   accounting 0041 Accounts: added accounts + manual journal entries   accounts, journal_entries, journal_lines
- *   journalStatus 0042 Draft / posted / voided journal vouchers   journal_entries.status
- *   banking 0043 Bank accounts, contra entries, reconciliation   bank_accounts, bank_reconciliations, journal_entries.voucher_type
+ *   coOrder  0041  A staff member's stitching order billed to the company  corporate_staff.order_id
+ *   accounting 0044 Accounts: added accounts + manual journal entries   accounts, journal_entries, journal_lines
+ *   journalStatus 0044 Draft / posted / voided journal vouchers   journal_entries.status
+ *   banking 0044 Bank accounts, contra entries, reconciliation   bank_accounts, bank_reconciliations, journal_entries.voucher_type
  */
-export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean; accounting: boolean; journalStatus: boolean; banking: boolean };
+export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean; accounting: boolean; journalStatus: boolean; banking: boolean; coOrder: boolean };
 
 const NEEDS: Record<keyof Features, string[]> = {
   stock: ["fabrics.opening_mtr", "fabrics.opening_cost_per_mtr", "fabric_stock_moves.id"],
@@ -52,6 +53,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   accounting: ["accounts.code", "accounts.grp", "journal_entries.entry_no", "journal_lines.account_code"],
   journalStatus: ["journal_entries.status", "journal_entries.void_reason"],
   banking: ["bank_accounts.account_code", "bank_accounts.opening_balance", "bank_reconciliations.cleared", "journal_entries.voucher_type", "journal_entries.reference"],
+  coOrder: ["corporate_staff.order_id"],
   corporate: ["corporate_orders.order_no", "corporate_staff.cut_emb_qty", "embroidered_pieces.qty_used", "corporate_payments.amount"],
   procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id"],
   catalogue: ["catalogue_versions.source_pdf", "catalogue_items.review_status", "catalogue_items.image_sha256", "catalogue_source_pending.status"],
@@ -64,7 +66,7 @@ export async function features(): Promise<Features> {
   const c = g.__suxusFeatures;
   const all = c && Object.values(c.f).every(Boolean);
   if (c && (all || Date.now() - c.at < 60_000)) return c.f;
-  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false, accounting: false, journalStatus: false, banking: false };
+  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false, accounting: false, journalStatus: false, banking: false, coOrder: false };
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
@@ -77,6 +79,7 @@ export async function features(): Promise<Features> {
     f.jobSlip = f.jobSlip && f.wearers;
     // prices match garment AND variant
     f.prices = f.prices && f.variant;
+    f.coOrder = f.coOrder && f.corporate;
   } catch (e) {
     console.error("[features] check failed — newer features off", e);
   }

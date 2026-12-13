@@ -36,7 +36,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       <BooksNav active="/accounts" />
       {!ready && (
         <p className="mb-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
-          The books work already. To add your own accounts and journal entries, the database needs migration <code>0041_accounting</code> (it runs on the next deploy).
+          The books work already. To add your own accounts and journal entries, the database needs migration <code>0044_accounting_banking</code> (it runs on the next deploy).
         </p>
       )}
 

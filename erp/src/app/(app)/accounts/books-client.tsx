@@ -155,7 +155,7 @@ export function JournalList({
         {canEdit && (
           <Button
             className="md:ml-auto"
-            onClick={() => (ready ? setEdit(blank()) : toast.error("Run the database migration (0041_accounting) to add journal entries."))}
+            onClick={() => (ready ? setEdit(blank()) : toast.error("Run the database migration (0044_accounting_banking) to add journal entries."))}
           >
             <Plus /> New journal entry
           </Button>
@@ -408,7 +408,7 @@ export function AccountButton({ account, ready }: { account?: AccountOption & { 
   const [v, setV] = React.useState<AccountInput | null>(null);
   const [pending, start] = React.useTransition();
   const open = () => {
-    if (!ready) return void toast.error("Run the database migration (0041_accounting) to add accounts.");
+    if (!ready) return void toast.error("Run the database migration (0044_accounting_banking) to add accounts.");
     setV(account ? { existing: account.code, code: account.code, name: account.name, kind: account.kind, group: account.group, active: account.active !== false } : { name: "", kind: "expense", group: "indirect", code: "", active: true });
   };
   const submit = (e: React.FormEvent) => {

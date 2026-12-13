@@ -189,8 +189,8 @@ const manualId = (id: string) => {
 
 async function needStatus() {
   const f = await features();
-  if (!f.accounting) throw new ApiError(400, "The accounts tables are not in the database yet — run the database migration (0041_accounting) first.");
-  if (!f.journalStatus) throw new ApiError(400, "Draft journal entries need the database migration 0042_journal_status.");
+  if (!f.accounting) throw new ApiError(400, "The accounts tables are not in the database yet — run the database migration (0044_accounting_banking) first.");
+  if (!f.journalStatus) throw new ApiError(400, "Draft journal entries need the database migration 0044_accounting_banking.");
 }
 
 async function cleanLines(raw: unknown, mustBalance: boolean) {
@@ -301,10 +301,10 @@ async function deleteDraft(user: User, id: string) {
   revalidateBooks();
 }
 
-/* ───────────── Bank accounts, contra, reconciliation (migration 0043) ───────────── */
+/* ───────────── Bank accounts, contra, reconciliation (migration 0044) ───────────── */
 
 async function needBanking() {
-  if (!(await features()).banking) throw new ApiError(400, "Bank accounts need the database migration 0043_banking.");
+  if (!(await features()).banking) throw new ApiError(400, "Bank accounts need the database migration 0044_accounting_banking.");
 }
 
 async function saveBank(user: User, id: string | null, b: Record<string, unknown>) {

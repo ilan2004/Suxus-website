@@ -288,6 +288,13 @@
       "when": 1797085069687,
       "tag": "0040_corporate_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797144289723,
+      "tag": "0041_accounting",
+      "breakpoints": true
     }
   ]
 }

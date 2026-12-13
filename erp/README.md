@@ -22,6 +22,7 @@ Next.js 16 · shadcn/ui (Radix + Tailwind 4) · Drizzle ORM · PostgreSQL (Supab
 | **Purchases** | Supplier bills with qty × rate, GST 0/5/12/18 %, amount paid at purchase. |
 | **Suppliers** | Phone / UPI / bank / GST with copy buttons, purchases, payments, setup-expense history, balance due, **Pay supplier**. |
 | **Tailor Wages** | Pieces × piece rate (Settings → Piece rates, else the tailor's own rate). Finished orders without a wage entry are listed for one-click entry. Balance per tailor, **Pay tailor**. |
+| **Accounts** | Double-entry books worked out from the bills, orders, payments, purchases, wages, setup, opening stock and cash book (`src/lib/accounting/`): **Chart of accounts** (add your own; choose which account each cash-book / setup category and asset type goes to), **Journal** (day book + manual JV vouchers for opening balances, depreciation, bank deposits, corrections), **Ledger** per account with running balance, **Trial balance**, **Profit & Loss** (trading account with opening / closing fabric stock, then net profit) and **Balance sheet** (partners' capital and drawings, debtors, creditors, GST, fixed assets). Owner only. |
 
 | **Setup Expenses** | Renovation, sign board, catalogues, supplier advances… by category, with “paid by” (partner or Business Account), bill received flag, negative amounts for returns. Business-paid items go to the cash book. |
 | **Opening Stock & Assets** | Machines, tables, shelves and stock each partner brought in, with fair value. |

@@ -4,8 +4,9 @@ import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { round2 } from "@/lib/utils";
 import { fabricBalance } from "@/lib/queries";
+// Fully-qualified columns: inside a correlated subquery a bare "id" would name the subquery's own table
+import { c } from "@/lib/db/sql";
 
-const c = (x: unknown) => x as never;
 const { corporateOrders: CO, corporateStaff: CS, embroideredPieces: EP, corporatePayments: CP } = schema;
 
 /** Staff count, pieces, amount (pieces × rate) and money received — worked out, never stored. */

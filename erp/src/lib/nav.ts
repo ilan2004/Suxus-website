@@ -26,6 +26,11 @@ import {
   SwatchBook,
   PackageSearch,
   BriefcaseBusiness,
+  Library,
+  NotebookPen,
+  BookText,
+  TrendingUp,
+  Scale,
   type LucideIcon,
 } from "lucide-react";
 import type { Perm } from "./permissions";
@@ -67,6 +72,16 @@ export const NAV: NavGroup[] = [
       { href: "/staff", en: "Staff", ml: "ജീവനക്കാർ", icon: UserCog, perm: "staff" },
       { href: "/wages", en: "Tailor Wages", ml: "തയ്യൽ കൂലി", icon: HandCoins },
       { href: "/incentive", en: "Incentive", ml: "ഇൻസെന്റീവ്", icon: BadgePercent, perm: "staff" },
+    ],
+  },
+  {
+    label: "Accounts",
+    items: [
+      { href: "/accounts", en: "Chart of Accounts", ml: "അക്കൗണ്ടുകൾ", icon: Library, perm: "money" },
+      { href: "/accounts/journal", en: "Journal", ml: "ജേണൽ", icon: NotebookPen, perm: "money" },
+      { href: "/accounts/ledger", en: "Ledger", ml: "ലെഡ്ജർ", icon: BookText, perm: "money" },
+      { href: "/accounts/profit-loss", en: "Profit & Loss", ml: "ലാഭ-നഷ്ടം", icon: TrendingUp, perm: "money" },
+      { href: "/accounts/balance-sheet", en: "Balance Sheet", ml: "ബാലൻസ് ഷീറ്റ്", icon: Scale, perm: "money" },
     ],
   },
   {

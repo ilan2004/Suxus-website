@@ -1217,3 +1217,57 @@ export const corporatePayments = pgTable(
   },
   (t) => [index("corporate_payments_order_idx").on(t.corporateOrderId)],
 );
+
+/* ───────────────────────── Accounts (double-entry books) ───────────────────────── */
+/*
+ * The journal for sales, orders, payments, purchases, wages, setup and capital is worked out from those records
+ * (src/lib/accounting/ledger.ts), so it can never disagree with them. These tables hold only what has no other
+ * home: accounts the owner adds to the chart, and manual journal entries (opening balances, depreciation, bank
+ * deposits, corrections …). Migration 0041.
+ */
+
+/** Accounts the owner adds. System accounts (cash, debtors, sales …) are defined in code. */
+export const accounts = pgTable("accounts", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  /** asset | liability | equity | income | expense */
+  kind: text("kind").notNull(),
+  /** fixed | current | capital | sales | other | direct | indirect */
+  grp: text("grp").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: created(),
+});
+
+/** A manual journal voucher (JV-0001). Its lines must balance (total debit = total credit). */
+export const journalEntries = pgTable(
+  "journal_entries",
+  {
+    id: serial("id").primaryKey(),
+    entryNo: text("entry_no").notNull().unique(),
+    date: date("date").notNull(),
+    narration: text("narration").notNull(),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("journal_entries_date_idx").on(t.date)],
+);
+
+export const journalLines = pgTable(
+  "journal_lines",
+  {
+    id: serial("id").primaryKey(),
+    entryId: integer("entry_id")
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: "cascade" }),
+    /** System code (1000, 4000 …), a partner account (CAP:name / DRW:name) or an added account's code. */
+    accountCode: text("account_code").notNull(),
+    debit: money("debit").notNull().default(0),
+    credit: money("credit").notNull().default(0),
+    note: text("note"),
+  },
+  (t) => [index("journal_lines_entry_idx").on(t.entryId), index("journal_lines_account_idx").on(t.accountCode)],
+);

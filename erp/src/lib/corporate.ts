@@ -61,3 +61,19 @@ export function readyMessage(s: { staffName: string; item: string; qty: number; 
 export const tagNoFor = (orderNo: string, slNo: number) => `${orderNo}-${String(slNo).padStart(2, "0")}`;
 
 export const EMB_SUPPLIER = "Blue Chip Computerised Embroidery, Chelembra";
+/** What one embroidered logo piece costs us (₹) — the default for a new batch. */
+export const EMB_COST = 30;
+
+/**
+ * The company bill: staff billed at the rate, staff whose own stitching order the company pays, the embroidered logo
+ * pieces (every staff piece when the order has a logo) at the logo charge, less the discount (₹ or %).
+ */
+export function companyBill(o: { rate: number; logoRate: number; embroideryCode: string | null; discountType: string; discountValue: number }, x: { pieces: number; ratePieces: number; ordersDue: number }) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const rateTotal = r2(x.ratePieces * o.rate);
+  const logoPieces = o.embroideryCode ? x.pieces : 0;
+  const logoTotal = r2(logoPieces * o.logoRate);
+  const gross = r2(rateTotal + x.ordersDue + logoTotal);
+  const discount = r2(Math.min(gross, o.discountType === "percent" ? (gross * o.discountValue) / 100 : o.discountValue));
+  return { rateTotal, logoPieces, logoTotal, gross, discount, total: r2(gross - discount) };
+}

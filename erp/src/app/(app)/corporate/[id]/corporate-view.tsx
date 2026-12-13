@@ -250,6 +250,20 @@ export function CorporateView({
                 <span className="tabular-nums">{rupees(b.due)}</span>
               </div>
             ))}
+            {data.logoPieces > 0 && (
+              <div className="flex justify-between text-sm" data-testid="logo-line">
+                <span className="text-muted-foreground">Embroidered logo</span>
+                <span className="tabular-nums">
+                  {data.logoPieces} × {rupees(o.logoRate)}
+                </span>
+              </div>
+            )}
+            {data.discount > 0 && (
+              <div className="flex justify-between text-sm" data-testid="discount-line">
+                <span className="text-muted-foreground">Discount{o.discountType === "percent" ? ` (${o.discountValue}%)` : ""}</span>
+                <span className="tabular-nums">− {rupees(data.discount, true)}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-sm text-muted-foreground">Total</span>
               <span className="font-display text-xl font-semibold tabular-nums">{rupees(data.total, true)}</span>

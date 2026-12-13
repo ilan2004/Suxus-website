@@ -45,6 +45,10 @@ const OrderInput = z.object({
   fabricId: optId,
   metresPerPiece: z.coerce.number<number>().min(0).max(20, "Metres per piece looks too large"),
   embroideryCode: optText,
+  /** ₹ per embroidered logo piece on the company bill */
+  logoRate: z.coerce.number<number>().min(0, "Logo charge cannot be negative").default(40),
+  discountType: z.enum(["amount", "percent"]).default("amount"),
+  discountValue: z.coerce.number<number>().min(0, "Discount cannot be negative").default(0),
   deliveryDate: optText,
   remarks: optText,
 });
@@ -57,6 +61,7 @@ export async function saveCorporateOrder(input: CorporateOrderInput): Promise<Re
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, ...d } = parsed.data;
   if (d.deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(d.deliveryDate)) return fail("Enter a valid delivery date");
+  if (d.discountType === "percent" && d.discountValue > 100) return fail("Discount cannot be more than 100%");
   const db = await getDb();
   let fabricCode: string | null = null;
   if (d.fabricId) {
@@ -71,6 +76,8 @@ export async function saveCorporateOrder(input: CorporateOrderInput): Promise<Re
     fabricId: d.fabricId ?? null,
     fabricCode,
     rate: round2(d.rate),
+    logoRate: round2(d.logoRate),
+    discountValue: round2(d.discountValue),
     metresPerPiece: round2(d.metresPerPiece),
     deliveryDate: d.deliveryDate || null,
   };

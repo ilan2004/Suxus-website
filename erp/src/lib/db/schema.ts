@@ -1130,6 +1130,11 @@ export const corporateOrders = pgTable(
     metresPerPiece: money("metres_per_piece").notNull().default(0),
     /** logo / design code of the embroidered pocket piece used (empty = no embroidery) */
     embroideryCode: text("embroidery_code"),
+    /** charged to the company per embroidered logo piece (all staff pieces when the order has a logo) */
+    logoRate: money("logo_rate").notNull().default(40),
+    /** discount on the company bill: "amount" (₹) or "percent" (%) of the bill before discount */
+    discountType: text("discount_type").notNull().default("amount"),
+    discountValue: money("discount_value").notNull().default(0),
     deliveryDate: date("delivery_date"),
     // Measuring · Cutting · Stitching · Part Ready · All Ready · Part Delivered · Delivered · Billed · Paid
     status: text("status").notNull().default("Measuring"),
@@ -1230,5 +1235,23 @@ export const storedFiles = pgTable("stored_files", {
   contentType: text("content_type").notNull(),
   size: integer("size").notNull(),
   data: bytea("data").notNull(),
+  createdAt: created(),
+});
+
+/**
+ * Thread (നൂൽ) stock, counted in cones — one total, no colours. Entries: the opening count, cones bought and
+ * corrections. What is used is worked out from the garments stitched since the first entry (Settings → per garment),
+ * never stored, so the balance cannot drift.
+ */
+export const threadEntries = pgTable("thread_entries", {
+  id: serial("id").primaryKey(),
+  date: date("date").notNull(),
+  /** opening · purchase · adjust */
+  kind: text("kind").notNull(),
+  cones: money("cones").notNull(),
+  rate: money("rate"),
+  supplier: text("supplier"),
+  remarks: text("remarks"),
+  createdBy: text("created_by"),
   createdAt: created(),
 });

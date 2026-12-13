@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Field } from "@/components/app/field";
 import { addEmbroideryBatch, deleteEmbroideryBatch } from "@/lib/actions/corporate";
-import { EMB_SUPPLIER } from "@/lib/corporate";
+import { EMB_COST, EMB_SUPPLIER } from "@/lib/corporate";
 import { fmtDate, rupees, today } from "@/lib/utils";
 
 type Row = {
@@ -28,7 +28,7 @@ type Row = {
 export function EmbroideryView({ rows, isPartner }: { rows: Row[]; isPartner: boolean }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const [v, setV] = React.useState({ date: today(), designCode: rows[0]?.designCode ?? "", qtyReceived: 10, rate: 0, supplier: EMB_SUPPLIER, remarks: "" });
+  const [v, setV] = React.useState({ date: today(), designCode: rows[0]?.designCode ?? "", qtyReceived: 10, rate: EMB_COST, supplier: EMB_SUPPLIER, remarks: "" });
   const [pending, start] = React.useTransition();
   const byDesign = Object.entries(rows.reduce<Record<string, number>>((a, r) => ((a[r.designCode] = (a[r.designCode] ?? 0) + r.balance), a), {}));
   return (

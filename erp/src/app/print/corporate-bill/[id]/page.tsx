@@ -74,7 +74,6 @@ export default async function CorporateBill({ params }: { params: Promise<{ id: 
                   <td className="border border-black/30 px-2 py-1.5">
                     {o.item}, stitched to individual measurements
                     {o.fabricCode ? ` — fabric ${o.fabricCode}` : ""}
-                    {o.embroideryCode ? ", with embroidered logo" : ""}
                     <div className="text-[8.5pt] text-black/60">{d.staff.filter((r) => !r.order).length} staff · see the list below</div>
                   </td>
                   <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{d.ratePieces}</td>
@@ -99,8 +98,33 @@ export default async function CorporateBill({ params }: { params: Promise<{ id: 
                   <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(b.due)}</td>
                 </tr>
               ))}
+              {d.logoPieces > 0 && (
+                <tr>
+                  <td className="border border-black/30 px-2 py-1.5">{(d.ratePieces > 0 || !d.orderBills.length ? 1 : 0) + d.orderBills.length + 1}</td>
+                  <td className="border border-black/30 px-2 py-1.5">Embroidered logo{o.embroideryCode ? ` (${o.embroideryCode})` : ""}</td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{d.logoPieces}</td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(o.logoRate)}</td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(d.logoTotal)}</td>
+                </tr>
+              )}
             </tbody>
             <tfoot>
+              {d.discount > 0 && (
+                <>
+                  <tr>
+                    <td colSpan={4} className="border border-black/30 px-2 py-1.5 text-right">
+                      Sub total
+                    </td>
+                    <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">₹{num(d.gross)}</td>
+                  </tr>
+                  <tr>
+                    <td colSpan={4} className="border border-black/30 px-2 py-1.5 text-right">
+                      Discount{o.discountType === "percent" ? ` (${o.discountValue}%)` : ""}
+                    </td>
+                    <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">− ₹{num(d.discount)}</td>
+                  </tr>
+                </>
+              )}
               <tr className="font-semibold">
                 <td colSpan={4} className="border border-black/30 px-2 py-1.5 text-right">
                   Total

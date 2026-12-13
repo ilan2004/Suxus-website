@@ -5,7 +5,7 @@ export const DEFAULT_LISTS = {
   item: [
     "Shirt", "Pant", "Shirt+Pant Set", "Kurta", "School Shirt", "School Pant", "School Skirt", "Uniform Shirt",
     "Uniform Pant", "Chef Coat", "Apron", "T-Shirt", "Alteration - Pant Length", "Alteration - Waist",
-    "Alteration - Shirt Fitting", "Alteration - Other", "Other", "Churidar", "Blouse",
+    "Alteration - Shirt Fitting", "Alteration - Other", "Other", "Churidar", "Blouse", "Embroidered logo",
   ],
   status: ["Booked", "Cut", "Stitching", "Ready", "Delivered", "Cancelled"],
   paymentMode: ["Cash", "GPay/UPI", "Card", "Bank Transfer", "Credit (Due)"],

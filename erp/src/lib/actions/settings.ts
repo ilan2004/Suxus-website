@@ -62,6 +62,11 @@ const schemas = {
     shopKey: z.string().default(""),
   }),
   combo: z.object({ enabled: z.boolean(), preferSlow: z.boolean() }),
+  thread: z.object({
+    perPiece: z.record(z.string(), z.coerce.number<number>().min(0).max(5, "More than 5 cones for one piece looks wrong")),
+    other: z.coerce.number<number>().min(0).max(5),
+    lowCones: z.coerce.number<number>().min(0).max(10000),
+  }),
 } satisfies Record<keyof AppSettings, z.ZodType>;
 
 export async function updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): Promise<Result<null>> {

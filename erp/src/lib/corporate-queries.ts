@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { round2 } from "@/lib/utils";
 import { fabricBalance } from "@/lib/queries";
+import { companyBill } from "@/lib/corporate";
 
 const c = (x: unknown) => x as never;
 const { corporateOrders: CO, corporateStaff: CS, embroideredPieces: EP, corporatePayments: CP } = schema;
@@ -22,6 +23,10 @@ export async function corporateList() {
       clientBrand: CO.clientBrand,
       item: CO.item,
       rate: CO.rate,
+      logoRate: CO.logoRate,
+      embroideryCode: CO.embroideryCode,
+      discountType: CO.discountType,
+      discountValue: CO.discountValue,
       fabricCode: CO.fabricCode,
       deliveryDate: CO.deliveryDate,
       status: CO.status,
@@ -46,7 +51,7 @@ export async function corporateList() {
     .from(CO)
     .orderBy(desc(CO.date), desc(CO.id));
   return rows.map((r) => {
-    const total = round2(r.ratePieces * r.rate + r.ordersDue);
+    const { total } = companyBill(r, { pieces: r.pieces, ratePieces: r.ratePieces, ordersDue: r.ordersDue });
     return { ...r, amount: total, total, balance: round2(total - r.received) };
   });
 }
@@ -99,10 +104,10 @@ export async function corporateOrder(id: number) {
   const pieces = staff.reduce((s, r) => s + r.qty, 0);
   // Staff whose own stitching order the company pays are billed at that order (garments + fabric bill), the rest at the rate
   const ratePieces = staffWithOrder.filter((r) => !r.order).reduce((s, r) => s + r.qty, 0);
-  const rateTotal = round2(ratePieces * o.rate);
   const orderBills = staffWithOrder.filter((r) => r.order).map((r) => ({ staffName: r.staffName, ...r.order! }));
   const ordersTotal = round2(orderBills.reduce((s, b) => s + b.due, 0));
-  const total = round2(rateTotal + ordersTotal);
+  const bill = companyBill(o, { pieces, ratePieces, ordersDue: ordersTotal });
+  const { rateTotal, total } = bill;
   const received = round2(payments.reduce((s, p) => s + p.amount, 0));
   const totalMetres = round2(pieces * o.metresPerPiece);
   // Metres still to be cut (garments not cut yet) against what is in stock now
@@ -119,6 +124,11 @@ export async function corporateOrder(id: number) {
     rateTotal,
     orderBills,
     ordersTotal,
+    /** embroidered logo pieces × logo charge, the bill before discount, the discount */
+    logoPieces: bill.logoPieces,
+    logoTotal: bill.logoTotal,
+    gross: bill.gross,
+    discount: bill.discount,
     total,
     received,
     balance: round2(total - received),

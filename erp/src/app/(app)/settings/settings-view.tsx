@@ -17,6 +17,7 @@ import type { MessageTemplate } from "@/lib/actions/messages";
 import { TemplatesTab } from "./templates-tab";
 import { UsersTab } from "./users-tab";
 import { FabricPhotosTab, type PhotoLogRow } from "./fabric-photos-tab";
+import { PhotoMoveCard } from "./photo-move-card";
 import { MeasureOrderTab } from "./measure-order-tab";
 import { FabricRequirementTab } from "./fabric-requirement-tab";
 import { VariantsTab } from "./variants-tab";
@@ -46,6 +47,7 @@ export function SettingsView({
   users,
   meId,
   photoLog,
+  photoStorage,
   simpleAvailable = false,
 }: {
   settings: AppSettings;
@@ -54,6 +56,7 @@ export function SettingsView({
   users: UserRow[] | null;
   meId: number;
   photoLog: PhotoLogRow[];
+  photoStorage: React.ComponentProps<typeof PhotoMoveCard>;
   simpleAvailable?: boolean;
 }) {
   return (
@@ -114,7 +117,10 @@ export function SettingsView({
         <VariantsTab value={settings.variants ?? DEFAULT_VARIANTS} items={settings.lists.item} />
       </TabsContent>
       <TabsContent value="photos">
-        <FabricPhotosTab log={photoLog} />
+        <div className="grid gap-4">
+          <PhotoMoveCard {...photoStorage} />
+          <FabricPhotosTab log={photoLog} />
+        </div>
       </TabsContent>
       {users && (
         <TabsContent value="users">
@@ -231,14 +237,24 @@ function ListEditor({ title, ml, items, onChange }: { title: string; ml: string;
           >
             <GripVertical className="size-3.5 cursor-grab text-muted-foreground" />
             <span className="flex-1 truncate">{it}</span>
-            <button onClick={() => onChange(items.filter((x) => x !== it))} className="opacity-50 hover:text-destructive hover:opacity-100" aria-label={`Remove ${it}`}>
+            <button
+              onClick={() => onChange(items.filter((x) => x !== it))}
+              className="opacity-50 hover:text-destructive hover:opacity-100"
+              aria-label={`Remove ${it}`}
+            >
               <X className="size-3.5" />
             </button>
           </li>
         ))}
       </ul>
       <div className="flex gap-1.5">
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} placeholder="Add…" className="h-8" />
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())}
+          placeholder="Add…"
+          className="h-8"
+        />
         <Button size="icon-sm" variant="outline" onClick={add} aria-label="Add">
           <Plus />
         </Button>
@@ -259,14 +275,30 @@ function RatesForm({ rates, items }: { rates: Record<string, number>; items: str
         {items.map((i) => (
           <div key={i} className="flex items-center gap-2">
             <span className="flex-1 truncate text-sm">{i}</span>
-            <Input type="number" min={0} value={v[i] ?? ""} onChange={(e) => setV((s) => ({ ...s, [i]: e.target.value }))} className="h-8 w-24 text-right" placeholder="₹" />
+            <Input
+              type="number"
+              min={0}
+              value={v[i] ?? ""}
+              onChange={(e) => setV((s) => ({ ...s, [i]: e.target.value }))}
+              className="h-8 w-24 text-right"
+              placeholder="₹"
+            />
           </div>
         ))}
       </div>
       <Button
         className="w-fit"
         disabled={pending}
-        onClick={() => save("pieceRates", Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "").map(([k, x]) => [k, Number(x)])))}
+        onClick={() =>
+          save(
+            "pieceRates",
+            Object.fromEntries(
+              Object.entries(v)
+                .filter(([, x]) => x !== "")
+                .map(([k, x]) => [k, Number(x)]),
+            ),
+          )
+        }
       >
         {pending ? <Loader2 className="animate-spin" /> : <Save />} Save piece rates
       </Button>
@@ -285,7 +317,11 @@ function CodesForm({ comps }: { comps: AppSettings["compositions"] }) {
       {v.map((c, i) => (
         <div key={i} className="flex items-center gap-2">
           <Input value={c.name} onChange={(e) => setV((s) => s.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-          <Input value={c.prefix} onChange={(e) => setV((s) => s.map((x, j) => (j === i ? { ...x, prefix: e.target.value.toUpperCase() } : x)))} className="w-24 font-mono" />
+          <Input
+            value={c.prefix}
+            onChange={(e) => setV((s) => s.map((x, j) => (j === i ? { ...x, prefix: e.target.value.toUpperCase() } : x)))}
+            className="w-24 font-mono"
+          />
           <Button variant="ghost" size="icon-sm" onClick={() => setV((s) => s.filter((_, j) => j !== i))} aria-label="Remove">
             <X />
           </Button>
@@ -295,7 +331,15 @@ function CodesForm({ comps }: { comps: AppSettings["compositions"] }) {
         <Button variant="outline" onClick={() => setV((s) => [...s, { name: "", prefix: "" }])}>
           <Plus /> Add
         </Button>
-        <Button disabled={pending} onClick={() => save("compositions", v.filter((c) => c.name && c.prefix))}>
+        <Button
+          disabled={pending}
+          onClick={() =>
+            save(
+              "compositions",
+              v.filter((c) => c.name && c.prefix),
+            )
+          }
+        >
           {pending ? <Loader2 className="animate-spin" /> : <Save />} Save codes
         </Button>
       </div>
@@ -316,8 +360,8 @@ function ImportForm() {
         <div className="text-sm">
           <p className="font-medium">Import the SUXUS Daily Operations Book (.xlsx)</p>
           <p className="mt-1 text-muted-foreground">
-            Upload the Daily Operations Book any time. <strong>Merge</strong> adds rows that are new in the Excel and updates rows that changed
-            (matched by Entry ID, or Date + Paid To + Amount) — nothing is deleted and nothing is added twice. Use <strong>First import</strong> only on a new, empty ERP.
+            Upload the Daily Operations Book any time. <strong>Merge</strong> adds rows that are new in the Excel and updates rows that changed (matched by
+            Entry ID, or Date + Paid To + Amount) — nothing is deleted and nothing is added twice. Use <strong>First import</strong> only on a new, empty ERP.
           </p>
           <p className="ml mt-1">എക്സൽ ഫയലിലെ വിവരങ്ങൾ ഇവിടേക്ക് കൊണ്ടുവരാം.</p>
         </div>
@@ -325,15 +369,28 @@ function ImportForm() {
       <div className="grid gap-2 sm:grid-cols-2">
         {(
           [
-            ["merge", "Merge — add new rows only", "Adds rows that are new in the Excel and updates rows that changed. Nothing is deleted. Setup Expenses, Payments on Account, Purchases, Cash Book.", "പുതിയവ ചേർക്കുക, മാറിയവ പുതുക്കുക"],
-            ["first", "First import (fill empty tables)", "As before: fills only tables that are still empty, and also loads dropdown lists and shop details. Tables with data are skipped.", "ആദ്യ തവണ മാത്രം"],
+            [
+              "merge",
+              "Merge — add new rows only",
+              "Adds rows that are new in the Excel and updates rows that changed. Nothing is deleted. Setup Expenses, Payments on Account, Purchases, Cash Book.",
+              "പുതിയവ ചേർക്കുക, മാറിയവ പുതുക്കുക",
+            ],
+            [
+              "first",
+              "First import (fill empty tables)",
+              "As before: fills only tables that are still empty, and also loads dropdown lists and shop details. Tables with data are skipped.",
+              "ആദ്യ തവണ മാത്രം",
+            ],
           ] as const
         ).map(([k, title, desc, ml]) => (
           <button
             key={k}
             type="button"
             onClick={() => setMode(k)}
-            className={cn("grid gap-1 rounded-xl border p-3 text-left text-sm transition-colors", mode === k ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:bg-muted/40")}
+            className={cn(
+              "grid gap-1 rounded-xl border p-3 text-left text-sm transition-colors",
+              mode === k ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:bg-muted/40",
+            )}
           >
             <span className="flex items-center gap-2 font-medium">
               <span className={cn("grid size-4 place-items-center rounded-full border-2", mode === k ? "border-primary" : "border-muted-foreground/40")}>
@@ -416,7 +473,9 @@ function SlabsForm({ slabs }: { slabs: AppSettings["slabs"] }) {
           onClick={() =>
             save(
               "slabs",
-              v.filter((s) => s.from !== "" && s.to !== "" && s.rate !== "").map((s) => ({ from: Number(s.from), to: Number(s.to), rate: Number(s.rate) / 100 })),
+              v
+                .filter((s) => s.from !== "" && s.to !== "" && s.rate !== "")
+                .map((s) => ({ from: Number(s.from), to: Number(s.to), rate: Number(s.rate) / 100 })),
             )
           }
         >

@@ -1220,3 +1220,15 @@ export const corporatePayments = pgTable(
   },
   (t) => [index("corporate_payments_order_idx").on(t.corporateOrderId)],
 );
+
+/**
+ * Fabric photos (photo, thumbnail, original with the scale card), stored in our own database on the VPS and served by
+ * /api/uploads. Replaces Supabase Storage. `path` is the same "fabrics/YYYY-MM/<uuid>[-thumb|-orig].webp" as before.
+ */
+export const storedFiles = pgTable("stored_files", {
+  path: text("path").primaryKey(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: created(),
+});

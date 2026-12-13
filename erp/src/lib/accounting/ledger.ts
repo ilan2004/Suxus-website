@@ -45,7 +45,8 @@ import {
  *     is brought back in the Trading account and shown as an asset.
  */
 
-export type JLine = { account: string; debit: number; credit: number; note?: string | null };
+/** party: the customer / institution / supplier a debtor or creditor line belongs to (for ageing and statements). */
+export type JLine = { account: string; debit: number; credit: number; note?: string | null; party?: string | null };
 export type JEntry = {
   key: string;
   date: string;
@@ -116,12 +117,13 @@ function tidy(lines: JLine[]): JLine[] {
     if (d < 0) [c, d] = [c - d, 0];
     if (c < 0) [d, c] = [d - c, 0];
     if (d === 0 && c === 0) continue;
-    out.push({ account: l.account, debit: round2(d), credit: round2(c), note: l.note ?? null });
+    out.push({ account: l.account, debit: round2(d), credit: round2(c), note: l.note ?? null, ...(l.party ? { party: l.party } : {}) });
   }
   return out;
 }
-const dr = (account: string, amount: number, note?: string | null): JLine => ({ account, debit: amount, credit: 0, note });
-const cr = (account: string, amount: number, note?: string | null): JLine => ({ account, debit: 0, credit: amount, note });
+const dr = (account: string, amount: number, note?: string | null, party?: string | null): JLine => ({ account, debit: amount, credit: 0, note, party });
+const cr = (account: string, amount: number, note?: string | null, party?: string | null): JLine => ({ account, debit: 0, credit: amount, note, party });
+const WALK_IN = "Walk-in customers";
 
 function incomeForWork(workType: string) {
   const w = workType.toLowerCase();
@@ -158,7 +160,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       narration: `Fabric sold · ${s.customerName ?? "Walk-in"}${s.paymentMode === CREDIT ? " · on credit" : ""}`,
       source: "sale",
       href: `/sales/${s.id}`,
-      lines: [dr(A.debtorsCustomers, r(s.net)), dr(A.discount, r(s.discount)), cr(A.fabricSales, r(s.net) + r(s.discount))],
+      lines: [dr(A.debtorsCustomers, r(s.net), null, s.customerName || WALK_IN), dr(A.discount, r(s.discount)), cr(A.fabricSales, r(s.net) + r(s.discount))],
     });
   }
 
@@ -186,7 +188,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       source: "order",
       href: `/orders/${o.id}`,
       lines: [
-        dr(A.debtorsCustomers, r(o.total)),
+        dr(A.debtorsCustomers, r(o.total), null, o.customerName || WALK_IN),
         dr(A.discount, r(o.discount)),
         cr(A.fabricSales, fabric, fabric ? "shop fabric" : null),
         cr(incomeForWork(o.workType), round2(r(o.total) + r(o.discount) - fabric)),
@@ -208,7 +210,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       source: "bulk",
       href: `/bulk/${b.id}`,
       lines: [
-        dr(A.debtorsInstitutions, r(b.total)),
+        dr(A.debtorsInstitutions, r(b.total), null, b.institution),
         dr(A.discount, r(b.discount)),
         cr(A.outputGst, r(b.gstAmount)),
         cr(A.bulk, round2(r(b.total) - r(b.gstAmount) + r(b.discount))),
@@ -226,7 +228,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
         narration: `Corporate order · ${co.companyName} · ${co.pieces} pcs × ₹${co.rate}`,
         source: "corporate",
         href: `/corporate/${co.id}`,
-        lines: [dr(A.debtorsInstitutions, co.total), cr(A.corporate, co.total)],
+        lines: [dr(A.debtorsInstitutions, co.total, null, co.companyName), cr(A.corporate, co.total)],
       });
     }
   }
@@ -245,7 +247,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       narration: `Purchase${who ? ` · ${who}` : ""}${p.description ? ` · ${p.description}` : ""}`,
       source: "purchase",
       href: p.supplierId ? `/suppliers/${p.supplierId}` : "/purchases",
-      lines: [dr(A.purchases, round2(r(p.total) - r(p.gstAmount))), dr(A.inputGst, r(p.gstAmount)), cr(A.creditors, r(p.total), who)],
+      lines: [dr(A.purchases, round2(r(p.total) - r(p.gstAmount))), dr(A.inputGst, r(p.gstAmount)), cr(A.creditors, r(p.total), who, who ?? "Unknown supplier")],
     });
   }
 
@@ -263,7 +265,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       narration: p.paidBy ? `Paid ${who} — by ${p.paidBy} (own money)` : `Paid ${who} — paid by not recorded (imported)`,
       source: "supplier_payment",
       href: `/suppliers/${p.supplierId}`,
-      lines: [dr(A.creditors, r(p.amount), who), cr(p.paidBy ? capitalCode(p.paidBy) : A.suspense, r(p.amount))],
+      lines: [dr(A.creditors, r(p.amount), who, who), cr(p.paidBy ? capitalCode(p.paidBy) : A.suspense, r(p.amount))],
     });
   }
 
@@ -331,7 +333,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       narration: `${s.category}${s.description ? ` · ${s.description}` : ""}${s.paidTo ? ` · ${s.paidTo}` : ""}${credit ? " · on credit" : business ? " · return (not in the cash book)" : ` · paid by ${s.paidBy}`}`,
       source: "setup",
       href: "/setup-expenses",
-      lines: [dr(setupAccount(s.category), amount), cr(against, amount, credit ? s.paidTo : null)],
+      lines: [dr(setupAccount(s.category), amount), cr(against, amount, credit ? s.paidTo : null, credit ? s.paidTo || "Unknown supplier" : null)],
     });
   }
 
@@ -391,9 +393,23 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
   }
 
   // The cash book: every row moves Cash in hand (mode Cash) or Bank / UPI (other modes)
-  const payKinds = new Map(
-    (await db.select({ id: S.payments.id, kind: S.payments.kind, bulkOrderId: S.payments.bulkOrderId }).from(S.payments)).map((p) => [p.id, p.kind === "bulk" || p.bulkOrderId ? "bulk" : "order"]),
-  );
+  const payRows = await db.select({ id: S.payments.id, kind: S.payments.kind, orderId: S.payments.orderId, bulkOrderId: S.payments.bulkOrderId }).from(S.payments);
+  const payKinds = new Map(payRows.map((p) => [p.id, p.kind === "bulk" || p.bulkOrderId ? "bulk" : "order"]));
+  // Who each cash-book row is from / to, so debtors and creditors can be aged by party
+  const orderParty = new Map((await db.select({ id: S.orders.id, name: S.orders.customerName }).from(S.orders)).map((o) => [o.id, o.name || WALK_IN]));
+  const bulkParty = new Map((await db.select({ id: S.bulkOrders.id, name: S.bulkOrders.institution }).from(S.bulkOrders)).map((o) => [o.id, o.name]));
+  const saleParty = new Map((await db.select({ id: S.sales.id, name: S.sales.customerName }).from(S.sales)).map((o) => [o.id, o.name || WALK_IN]));
+  const payParty = new Map(payRows.map((p) => [p.id, p.bulkOrderId ? bulkParty.get(p.bulkOrderId) : p.orderId ? orderParty.get(p.orderId) : null]));
+  const purchaseParty = new Map(purchases.map((p) => [p.id, p.supplierId ? supplierNames.get(p.supplierId) : null]));
+  const supPayParty = new Map(supPays.map((p) => [p.id, supplierNames.get(p.supplierId) ?? null]));
+  const corpPayParty = new Map<number, string>();
+  if (f.corporate) {
+    const corpNames = new Map(((await corporateList()) ?? []).map((co) => [co.id, co.companyName]));
+    for (const p of await db.select({ id: S.corporatePayments.id, orderId: S.corporatePayments.corporateOrderId }).from(S.corporatePayments)) {
+      const n = corpNames.get(p.orderId);
+      if (n) corpPayParty.set(p.id, n);
+    }
+  }
   const cash = await db
     .select({
       id: S.cashBook.id,
@@ -442,9 +458,22 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       }
     };
     const money = moneyAccount(row.mode);
+    const id = row.sourceId ?? 0;
+    const party =
+      row.source === "sale"
+        ? saleParty.get(id)
+        : row.source === "payment"
+          ? payParty.get(id)
+          : row.source === "corporate_payment"
+            ? corpPayParty.get(id)
+            : row.source === "purchase"
+              ? purchaseParty.get(id)
+              : row.source === "supplier_payment"
+                ? supPayParty.get(id)
+                : null;
     const lines: JLine[] = [];
-    if (amtIn) lines.push(dr(money, amtIn, row.mode), cr(counter("in"), amtIn));
-    if (amtOut) lines.push(dr(counter("out"), amtOut), cr(money, amtOut, row.mode));
+    if (amtIn) lines.push(dr(money, amtIn, row.mode), cr(counter("in"), amtIn, null, party));
+    if (amtOut) lines.push(dr(counter("out"), amtOut, null, party), cr(money, amtOut, row.mode));
     push({
       key: `cash:${row.id}`,
       date: row.date,
@@ -458,7 +487,12 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
 
   // Manual journal vouchers
   if (f.accounting) {
-    const entries = await db.select().from(S.journalEntries);
+    const J = S.journalEntries;
+    const entries = (
+      await db
+        .select({ id: J.id, entryNo: J.entryNo, date: J.date, narration: J.narration, ...(f.journalStatus ? { status: J.status } : {}) })
+        .from(J)
+    ).filter((e) => ((e as { status?: string }).status ?? "Posted") === "Posted");
     const lines = await db.select().from(S.journalLines).orderBy(asc(S.journalLines.id));
     const byEntry = new Map<number, JLine[]>();
     for (const l of lines) {
@@ -494,7 +528,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       narration: `Opening balance owed · ${s.name}`,
       source: "supplier_opening",
       href: `/suppliers/${s.id}`,
-      lines: [dr(A.openingBalances, r(s.openingBalance)), cr(A.creditors, r(s.openingBalance), s.name)],
+      lines: [dr(A.openingBalances, r(s.openingBalance)), cr(A.creditors, r(s.openingBalance), s.name, s.name)],
     });
   }
 

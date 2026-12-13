@@ -162,3 +162,158 @@
     display: none !important;
   }
 }
+
+/* ─── Finance screens ported from MERCON (src/finance): their tokens, in SUXUS colours ─── */
+:root {
+  --color-brand: #153d33;
+  --color-brand-hover: #0f2e26;
+  --color-brand-light: #e8f0ec;
+  --color-success-bg: #ecfdf3;
+  --color-warning-bg: #fff6e5;
+  --color-error: #c0392b;
+  --color-error-bg: #fef2f2;
+  --color-info: #1d4ed8;
+  --color-info-bg: #eef3ff;
+  /* ─── Finance Tokens ──────────────────────────────────────────────────────── */
+  --fin-canvas:         #F8FAFC;
+  --fin-surface:        #FFFFFF;
+  --fin-surface-sunken: #F1F5F9;
+  --fin-surface-header: #FAFAFB;
+  --fin-row-hover:      #FAFAFB;
+  --fin-row-selected:   #f3f7f4;
+  --fin-border:         rgba(0, 0, 0, 0.06);
+  --fin-border-strong:  rgba(0, 0, 0, 0.08);
+  --fin-text:           #111111;
+  --fin-text-2:         #6E6E80;
+  --fin-text-3:         #757583;
+  --fin-brand:          #153d33;
+  --fin-brand-hover:    #0f2e26;
+  --fin-brand-tint:     #e8f0ec;
+  --fin-charcoal:       #3E3C3D;
+  --fin-positive:       #15803D;
+  --fin-positive-bg:    #ECFDF3;
+  --fin-negative:       #C2410C;
+  --fin-negative-bg:    #FEF1EE;
+  --fin-info:           #1D4ED8;
+  --fin-info-bg:        #EEF3FF;
+  --fin-warning:        #B45309;
+  --fin-warning-bg:     #FFF6E5;
+  --fin-neutral:        #4B4B57;
+  --fin-neutral-bg:     #F1F2F5;
+  --fin-muted:          #6E6E80;
+  --fin-muted-bg:       #F4F4F6;
+
+  /* ─── Chip System Tokens (Prompt 18) ──────────────────────────────────────── */
+  --chip-neutral-bg: var(--muted);
+  --chip-neutral-fg: var(--muted-foreground);
+  --chip-neutral-border: var(--border);
+  --chip-neutral-dot: #94A3B8;
+
+  --chip-positive-bg: var(--color-emerald-50, #ECFDF5);
+  --chip-positive-fg: var(--color-emerald-700, #047857);
+  --chip-positive-border: var(--color-emerald-200, #A7F3D0);
+  --chip-positive-dot: var(--color-emerald-500, #10B981);
+
+  --chip-negative-bg: var(--color-rose-50, #FFF1F2);
+  --chip-negative-fg: var(--color-rose-700, #BE123C);
+  --chip-negative-border: var(--color-rose-200, #FECDD3);
+  --chip-negative-dot: var(--color-rose-500, #F43F5E);
+
+  --chip-warning-bg: var(--color-amber-50, #FFFBEB);
+  --chip-warning-fg: var(--color-amber-700, #B45309);
+  --chip-warning-border: var(--color-amber-200, #FDE68A);
+  --chip-warning-dot: var(--color-amber-500, #F59E0B);
+
+  --chip-info-bg: var(--color-sky-50, #F0F9FF);
+  --chip-info-fg: var(--color-sky-700, #0369A1);
+  --chip-info-border: var(--color-sky-200, #BAE6FD);
+  --chip-info-dot: var(--color-sky-500, #0EA5E9);
+
+  --chip-violet-bg: var(--color-purple-50, #FAF5FF);
+  --chip-violet-fg: var(--color-purple-700, #7E22CE);
+  --chip-violet-border: var(--color-purple-200, #E9D5FF);
+  --chip-violet-dot: var(--color-purple-500, #A855F7);
+
+  --chip-teal-bg: var(--color-teal-50, #F0FDFA);
+  --chip-teal-fg: var(--color-teal-700, #0F766E);
+  --chip-teal-border: var(--color-teal-200, #99F6E4);
+  --chip-teal-dot: var(--color-teal-500, #14B8A6);
+
+  --chip-orange-bg: var(--color-orange-50, #FFF7ED);
+  --chip-orange-fg: var(--color-orange-700, #C2410C);
+  --chip-orange-border: var(--color-orange-200, #FED7AA);
+  --chip-orange-dot: var(--color-orange-500, #F97316);
+
+  --chip-brand-bg: color-mix(in oklab, #153d33 10%, #FFFFFF);
+  --chip-brand-fg: #153d33;
+  --chip-brand-border: color-mix(in oklab, #153d33 30%, #FFFFFF);
+  --chip-brand-dot: #153d33;
+}
+@theme inline {
+  --color-brand: var(--color-brand);
+  --color-brand-hover: var(--color-brand-hover);
+  --color-brand-light: var(--color-brand-light);
+  --color-charcoal: #2b3a35;
+  --color-charcoal-strong: #1d2a26;
+  --color-success-bg: var(--color-success-bg);
+  --color-warning-bg: var(--color-warning-bg);
+  --color-danger: var(--color-error);
+  --color-danger-bg: var(--color-error-bg);
+  --color-info: var(--color-info);
+  --color-info-bg: var(--color-info-bg);
+}
+@theme inline {
+  --color-chip-neutral-bg: var(--chip-neutral-bg);
+  --color-chip-neutral-fg: var(--chip-neutral-fg);
+  --color-chip-neutral-border: var(--chip-neutral-border);
+  --color-chip-neutral-dot: var(--chip-neutral-dot);
+
+  --color-chip-positive-bg: var(--chip-positive-bg);
+  --color-chip-positive-fg: var(--chip-positive-fg);
+  --color-chip-positive-border: var(--chip-positive-border);
+  --color-chip-positive-dot: var(--chip-positive-dot);
+
+  --color-chip-negative-bg: var(--chip-negative-bg);
+  --color-chip-negative-fg: var(--chip-negative-fg);
+  --color-chip-negative-border: var(--chip-negative-border);
+  --color-chip-negative-dot: var(--chip-negative-dot);
+
+  --color-chip-warning-bg: var(--chip-warning-bg);
+  --color-chip-warning-fg: var(--chip-warning-fg);
+  --color-chip-warning-border: var(--chip-warning-border);
+  --color-chip-warning-dot: var(--chip-warning-dot);
+
+  --color-chip-info-bg: var(--chip-info-bg);
+  --color-chip-info-fg: var(--chip-info-fg);
+  --color-chip-info-border: var(--chip-info-border);
+  --color-chip-info-dot: var(--chip-info-dot);
+
+  --color-chip-violet-bg: var(--chip-violet-bg);
+  --color-chip-violet-fg: var(--chip-violet-fg);
+  --color-chip-violet-border: var(--chip-violet-border);
+  --color-chip-violet-dot: var(--chip-violet-dot);
+
+  --color-chip-teal-bg: var(--chip-teal-bg);
+  --color-chip-teal-fg: var(--chip-teal-fg);
+  --color-chip-teal-border: var(--chip-teal-border);
+  --color-chip-teal-dot: var(--chip-teal-dot);
+
+  --color-chip-orange-bg: var(--chip-orange-bg);
+  --color-chip-orange-fg: var(--chip-orange-fg);
+  --color-chip-orange-border: var(--chip-orange-border);
+  --color-chip-orange-dot: var(--chip-orange-dot);
+
+  --color-chip-brand-bg: var(--chip-brand-bg);
+  --color-chip-brand-fg: var(--chip-brand-fg);
+  --color-chip-brand-border: var(--chip-brand-border);
+  --color-chip-brand-dot: var(--chip-brand-dot);
+}
+.fin-num {
+  font-family: 'Geist Variable', 'Inter Variable', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-num-mono {
+  font-family: var(--font-mono, 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+}

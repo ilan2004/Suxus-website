@@ -31,6 +31,11 @@ import {
   BookText,
   TrendingUp,
   Scale,
+  Waves,
+  ListTree,
+  Hourglass,
+  CalendarClock,
+  Settings2,
   type LucideIcon,
 } from "lucide-react";
 import type { Perm } from "./permissions";
@@ -77,11 +82,16 @@ export const NAV: NavGroup[] = [
   {
     label: "Accounts",
     items: [
-      { href: "/accounts", en: "Chart of Accounts", ml: "അക്കൗണ്ടുകൾ", icon: Library, perm: "money" },
-      { href: "/accounts/journal", en: "Journal", ml: "ജേണൽ", icon: NotebookPen, perm: "money" },
-      { href: "/accounts/ledger", en: "Ledger", ml: "ലെഡ്ജർ", icon: BookText, perm: "money" },
-      { href: "/accounts/profit-loss", en: "Profit & Loss", ml: "ലാഭ-നഷ്ടം", icon: TrendingUp, perm: "money" },
-      { href: "/accounts/balance-sheet", en: "Balance Sheet", ml: "ബാലൻസ് ഷീറ്റ്", icon: Scale, perm: "money" },
+      { href: "/finance/profit-and-loss", en: "Profit & Loss", ml: "ലാഭ-നഷ്ടം", icon: TrendingUp, perm: "money" },
+      { href: "/finance/balance-sheet", en: "Balance Sheet", ml: "ബാലൻസ് ഷീറ്റ്", icon: Scale, perm: "money" },
+      { href: "/finance/cash-flow", en: "Cash Flow", ml: "പണമൊഴുക്ക്", icon: Waves, perm: "money" },
+      { href: "/finance/trial-balance", en: "Trial Balance", ml: "ട്രയൽ ബാലൻസ്", icon: ListTree, perm: "money" },
+      { href: "/finance/general-ledger", en: "General Ledger", ml: "ലെഡ്ജർ", icon: BookText, perm: "money" },
+      { href: "/finance/journal-entries", en: "Journal Entries", ml: "ജേണൽ", icon: NotebookPen, perm: "money" },
+      { href: "/finance/ar-ageing", en: "Receivables Ageing", ml: "കിട്ടാനുള്ളത്", icon: Hourglass, perm: "money" },
+      { href: "/finance/ap-ageing", en: "Payables Ageing", ml: "കൊടുക്കാനുള്ളത്", icon: CalendarClock, perm: "money" },
+      { href: "/finance/chart-of-accounts", en: "Chart of Accounts", ml: "അക്കൗണ്ടുകൾ", icon: Library, perm: "money" },
+      { href: "/accounts", en: "Account Mapping & Classic Books", ml: "മാപ്പിംഗ്", icon: Settings2, perm: "money" },
     ],
   },
   {

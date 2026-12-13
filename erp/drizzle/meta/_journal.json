@@ -295,6 +295,13 @@
       "when": 1797144289723,
       "tag": "0041_accounting",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797155441024,
+      "tag": "0042_journal_status",
+      "breakpoints": true
     }
   ]
 }

@@ -65,12 +65,12 @@ export async function saveJournal(input: JournalInput): Promise<Result<{ id: num
         .update(schema.journalEntries)
         .set({ date: d.date, narration: d.narration, updatedBy: user.name })
         .where(eq(schema.journalEntries.id, id))
-        .returning();
+        .returning({ id: schema.journalEntries.id, entryNo: schema.journalEntries.entryNo });
       if (!entry) throw new Error("Journal entry not found");
       await tx.delete(schema.journalLines).where(eq(schema.journalLines.entryId, id));
     } else {
       const entryNo = `JV-${pad(await nextNumber(tx, "JV"))}`;
-      [entry] = await tx.insert(schema.journalEntries).values({ entryNo, date: d.date, narration: d.narration, createdBy: user.name }).returning();
+      [entry] = await tx.insert(schema.journalEntries).values({ entryNo, date: d.date, narration: d.narration, createdBy: user.name }).returning({ id: schema.journalEntries.id, entryNo: schema.journalEntries.entryNo });
     }
     await tx.insert(schema.journalLines).values(lines.map((l) => ({ entryId: entry.id, accountCode: l.account, debit: l.debit, credit: l.credit, note: l.note })));
     await audit(tx, user, id ? "update" : "create", "journal_entry", entry.id, `${entry.entryNo} ₹${dr} · ${d.narration}`);
@@ -84,7 +84,10 @@ export async function deleteJournal(id: number): Promise<Result<null>> {
   const user = await requireUser({ can: "money" });
   if (!(await features()).accounting) return fail(NOT_READY);
   const db = await getDb();
-  const [row] = await db.delete(schema.journalEntries).where(eq(schema.journalEntries.id, id)).returning();
+  const [row] = await db
+    .delete(schema.journalEntries)
+    .where(eq(schema.journalEntries.id, id))
+    .returning({ entryNo: schema.journalEntries.entryNo, narration: schema.journalEntries.narration });
   if (!row) return fail("Journal entry not found");
   await audit(db, user, "delete", "journal_entry", id, `${row.entryNo} · ${row.narration}`);
   revalidateBooks();

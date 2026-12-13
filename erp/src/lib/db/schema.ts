@@ -1248,6 +1248,11 @@ export const journalEntries = pgTable(
     entryNo: text("entry_no").notNull().unique(),
     date: date("date").notNull(),
     narration: text("narration").notNull(),
+    /** Draft (not in the books yet) | Posted | Voided (kept for the record, out of the books). 0042 */
+    status: text("status").notNull().default("Posted"),
+    postedBy: text("posted_by"),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    voidReason: text("void_reason"),
     createdBy: text("created_by"),
     updatedBy: text("updated_by"),
     createdAt: created(),

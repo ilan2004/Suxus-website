@@ -1,6 +1,6 @@
 import "server-only";
 import { eq, inArray } from "drizzle-orm";
-import { DEFAULT_FABRIC_REQUIREMENT, type FabricRequirementTables } from "./fabric-requirement";
+import { DEFAULT_FABRIC_REQUIREMENT, withDefaultWidths, type FabricRequirementTables } from "./fabric-requirement";
 import { DEFAULT_VARIANTS, type VariantLists } from "./variants";
 import { getDb, schema } from "./db";
 import {
@@ -87,6 +87,8 @@ export async function getSettings(): Promise<AppSettings> {
     if (k === "lists" || k === "shop" || k === "tryon" || k === "combo") {
       // merge so that newly added default keys appear for old databases
       (out[k] as object) = { ...DEFAULTS[k], ...(r.value as object) };
+    } else if (k === "fabricRequirement") {
+      out.fabricRequirement = withDefaultWidths(r.value as FabricRequirementTables);
     } else {
       (out[k] as unknown) = r.value;
     }
@@ -108,6 +110,7 @@ export async function getSetting<K extends keyof AppSettings>(key: K): Promise<A
   if (!row) return DEFAULTS[key];
   if (key === "tryon") return { ...DEFAULT_TRYON, ...(row.value as object) } as AppSettings[K];
   if (key === "combo") return { ...DEFAULT_COMBO, ...(row.value as object) } as AppSettings[K];
+  if (key === "fabricRequirement") return withDefaultWidths(row.value as FabricRequirementTables) as AppSettings[K];
   if (key === "lists" || key === "shop") return { ...DEFAULTS[key], ...(row.value as object) } as AppSettings[K];
   return row.value as AppSettings[K];
 }

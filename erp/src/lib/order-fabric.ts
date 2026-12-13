@@ -5,7 +5,7 @@ import { col, when } from "./db/ext";
 import { features } from "./db/features";
 import { getSetting } from "./settings";
 import { fabricsWithStock } from "./queries";
-import { fabricRequirement, measureFor, type ReqMeasure, type Requirement } from "./fabric-requirement";
+import { fabricRequirement, itemWidth, measureFor, widthOf, type ReqMeasure, type Requirement } from "./fabric-requirement";
 export type { ReqMeasure } from "./fabric-requirement";
 
 
@@ -59,11 +59,17 @@ export async function orderFabricPlan(order: {
   const billed = new Map<number, number>();
   if (order.sale && !order.sale.cancelled) for (const s of order.sale.items) if (s.fabricId) billed.set(s.fabricId, (billed.get(s.fabricId) ?? 0) + s.metres);
 
+  const widthOfId = (id: number) => {
+    const f = stock.find((x) => x.id === id);
+    return f ? widthOf(f.brand, f.type, f.shade, f.composition) : null;
+  };
+  const billWidths = [...billed.keys()].map(widthOfId).filter((w): w is number => w != null);
   const items: OrderFabricPlan["items"] = {};
   const sums = new Map<number, { need: number; garments: number }>();
   for (const i of order.items) {
     const m = measureFor(measures, i.item, i.wearerId ?? null, selfId);
-    const req = fabricRequirement(tables, i.item, i.qty, m, i.variant);
+    // the garment's fabric width (36" fabric needs more metres); no fabric chosen → the order bill's fabric
+    const req = fabricRequirement(tables, i.item, i.qty, m, i.variant, itemWidth(i.fabricId ? widthOfId(i.fabricId) : null, billWidths));
     // the garment's own fabric only — never another garment's or the whole bill's
     const fabric = lite(i.fabricId);
     items[i.id] = { req, fabric };

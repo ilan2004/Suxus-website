@@ -7,6 +7,7 @@ import { customerOptions, fabricsWithStock, staffOptions } from "@/lib/queries";
 import { features } from "@/lib/db/features";
 import { loadPrices } from "@/lib/actions/prices";
 import type { LinkedSale } from "@/components/forms/order-form";
+import { widthOf } from "@/lib/fabric-requirement";
 
 const itemsAgg = sql<string>`coalesce((select string_agg(${c(schema.saleItems.description)} || ' ' || ${c(schema.saleItems.metres)} || 'm', ', ') from ${schema.saleItems} where ${c(schema.saleItems.saleId)} = ${c(schema.sales.id)}),'')`;
 
@@ -65,7 +66,7 @@ export async function loadOrderFormData(saleId?: number | null) {
     fabricReq: {
       tables: settings.fabricRequirement,
       enabled: feat.itemFabric,
-      fabrics: stock.filter((f) => f.active).map((f) => ({ id: f.id, code: f.code, name: [f.brand, f.shade].filter(Boolean).join(" · "), balance: f.balanceMtr })),
+      fabrics: stock.filter((f) => f.active).map((f) => ({ id: f.id, code: f.code, name: [f.brand, f.shade].filter(Boolean).join(" · "), balance: f.balanceMtr, width: widthOf(f.brand, f.type, f.shade, f.composition) })),
     },
   };
 }

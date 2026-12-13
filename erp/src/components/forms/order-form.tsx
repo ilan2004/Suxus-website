@@ -13,7 +13,7 @@ import { ListSelect, SearchSelect } from "@/components/app/search-select";
 import { CustomerPicker } from "./customer-picker";
 import { AddPersonForm, WearerSelect, useWearers } from "./wearer-picker";
 import { measurementsForRequirement } from "@/lib/actions/fabric-req";
-import { fabricRequirement, measureFor, metres, requirementText, shortText, type FabricRequirementTables, type ReqMeasure, type Requirement } from "@/lib/fabric-requirement";
+import { fabricRequirement, itemWidth, measureFor, metres, requirementText, shortText, type FabricRequirementTables, type ReqMeasure, type Requirement } from "@/lib/fabric-requirement";
 import type { CustomerLite } from "./customer-dialog";
 import { saveOrder, type OrderInput } from "@/lib/actions/orders";
 import { previousVariants, type PreviousVariant } from "@/lib/actions/order-help";
@@ -56,7 +56,7 @@ export function OrderForm({
   rates: Record<string, number>;
   days: { normal: number; express: number };
   /** Fabric requirement: tables (Settings), fabrics with balance, and whether a garment can have its own fabric */
-  fabricReq?: { tables: FabricRequirementTables; enabled: boolean; fabrics: { id: number; code: string; name: string; balance: number }[] };
+  fabricReq?: { tables: FabricRequirementTables; enabled: boolean; fabrics: { id: number; code: string; name: string; balance: number; width?: number }[] };
   /** Settings → Variants; null = the database does not have variants yet (no variant field) */
   variants: VariantLists | null;
   /** Settings → Stitching Prices; null = the database does not have the price list yet */
@@ -150,11 +150,13 @@ export function OrderForm({
     // the order's bill: those metres are already off the stock balance but set aside for this order
     const billed = new Map<number, number>();
     for (const f of linked?.fabrics ?? []) if (f.fabricId) billed.set(f.fabricId, (billed.get(f.fabricId) ?? 0) + Number(f.metres));
+    const widthOfId = (id: number | null | undefined) => (id ? (fabricReq.fabrics.find((x) => x.id === id)?.width ?? null) : null);
+    const billWidths = [...billed.keys()].map(widthOfId).filter((w): w is number => w != null);
     const per = new Map<string, { req: Requirement | null; fabricId: number | null }>();
     const sums = new Map<number, number>();
     for (const i of items) {
       const m = measureFor(reqData.measures, i.item, customer ? (i.wearerId ?? reqData.selfId) : null, reqData.selfId);
-      const req = fabricRequirement(fabricReq.tables, i.item, Number(i.qty) || 1, m, i.variant);
+      const req = fabricRequirement(fabricReq.tables, i.item, Number(i.qty) || 1, m, i.variant, itemWidth(widthOfId(i.fabricId), billWidths));
       // this garment's own fabric only
       const fabricId = i.fabricId ?? null;
       per.set(i.key, { req, fabricId });

@@ -19,7 +19,7 @@ export type FabricRequirementTables = { shirtChest: BandRow[]; shirtLength: Band
 export const DEFAULT_WIDTH = 58;
 
 /** As given by the shop (58 inch fabric). */
-export const DEFAULT_FABRIC_REQUIREMENT: FabricRequirementTables = {
+const DEFAULT_58: FabricRequirementTables = {
   shirtChest: [
     { width: 58, upTo: 12, full: 1.5, half: 1.3 },
     { width: 58, upTo: 13.5, full: 1.6, half: 1.4 },
@@ -37,10 +37,59 @@ export const DEFAULT_FABRIC_REQUIREMENT: FabricRequirementTables = {
   ],
 };
 
+/**
+ * Narrow (36 inch) fabric — rare in the shop. As given by the shop: the smallest size 2.30 m full sleeve, 2.00 m half
+ * sleeve; bigger sizes go up in the same proportion as the 58 inch table (× 1.53, to the nearest 0.05). Editable in
+ * Settings.
+ */
+export const DEFAULT_NARROW: FabricRequirementTables = {
+  shirtChest: [
+    { width: 36, upTo: 12, full: 2.3, half: 2 },
+    { width: 36, upTo: 13.5, full: 2.45, half: 2.15 },
+    { width: 36, upTo: null, full: 2.75, half: 2.45 },
+  ],
+  shirtLength: [
+    { width: 36, upTo: 29, full: 2.3, half: 2 },
+    { width: 36, upTo: 31, full: 2.45, half: 2.15 },
+    { width: 36, upTo: 33, full: 2.6, half: 2.3 },
+    { width: 36, upTo: null, full: 2.75, half: 2.45 },
+  ],
+  pant: [
+    { width: 36, model: "Regular", metres: 2 },
+    { width: 36, model: "Loose", metres: 2.3 },
+  ],
+};
+
+/** Saved tables + the default rows of any width they do not have at all (so older settings get the 36 inch rows). */
+export function withDefaultWidths(t: FabricRequirementTables): FabricRequirementTables {
+  const add = <R extends { width: number }>(mine: R[], def: R[]) => [...mine, ...def.filter((d) => !mine.some((m) => m.width === d.width))];
+  return { shirtChest: add(t.shirtChest, DEFAULT_NARROW.shirtChest), shirtLength: add(t.shirtLength, DEFAULT_NARROW.shirtLength), pant: add(t.pant, DEFAULT_NARROW.pant) };
+}
+
+/** The shop's figures: 58 inch (most fabrics) + 36 inch (narrow). */
+export const DEFAULT_FABRIC_REQUIREMENT: FabricRequirementTables = withDefaultWidths(DEFAULT_58);
+
+/**
+ * Fabric width from the fabric's name — 36" / 36 inch / 36in. Most fabrics are 58 inch and do not say so; only a
+ * narrow one needs its width in the name (e.g. "Kaki spun cotton 36\"").
+ */
+export function widthOf(...texts: (string | null | undefined)[]): number {
+  const m = texts.filter(Boolean).join(" ").match(/\b(\d{2})\s*(?:"|”|''|inch(?:es)?\b|in\b)/i);
+  const w = m ? Number(m[1]) : NaN;
+  return w >= 30 && w <= 72 ? w : DEFAULT_WIDTH;
+}
+
+/** The width an order item is cut from: its own fabric; else the order bill's fabrics if they share one width. */
+export function itemWidth(own: number | null | undefined, billWidths: number[]): number {
+  if (own) return own;
+  const u = [...new Set(billWidths)];
+  return u.length === 1 ? u[0] : DEFAULT_WIDTH;
+}
+
 export type Sleeve = "full" | "half";
 export type Requirement =
   /** metres per piece and for the whole item (× qty), and which rule decided it */
-  | { ok: true; perPiece: number; total: number; rule: string; ruleEn: string; sleeve?: Sleeve }
+  | { ok: true; perPiece: number; total: number; rule: string; ruleEn: string; sleeve?: Sleeve; width?: number }
   /** a measurement the tables need is missing */
   | { ok: false; missing: string; missingEn: string };
 
@@ -76,6 +125,7 @@ export function fabricRequirement(
 ): Requirement | null {
   const kind = tableKindOf(item);
   if (!kind) return null;
+  tables = withDefaultWidths(tables);
   const pieces = Math.max(1, qty || 1);
   if (kind === "pant") {
     const model = pantModelOfVariant(variant);
@@ -84,7 +134,7 @@ export function fabricRequirement(
     const rows = tables.pant.filter((r) => r.width === width);
     const row = (rows.length ? rows : tables.pant.filter((r) => r.width === DEFAULT_WIDTH)).find((r) => r.model === model);
     if (!row) return { ok: false, missing: "പട്ടികയിൽ ഇല്ല", missingEn: `no ${model} figure in Settings` };
-    return { ok: true, perPiece: row.metres, total: row.metres * pieces, rule: loose ? "ലൂസ് മോഡൽ" : "സാധാരണ മോഡൽ", ruleEn: `${model} model` };
+    return { ok: true, perPiece: row.metres, total: row.metres * pieces, rule: loose ? "ലൂസ് മോഡൽ" : "സാധാരണ മോഡൽ", ruleEn: `${model} model`, width: row.width };
   }
   // Shirt: both tables, the higher figure wins. Full or half sleeve: the order item's variant only.
   const sleeve = sleeveOfVariant(variant);
@@ -102,12 +152,14 @@ export function fabricRequirement(
   const rule =
     byChest === byLength ? `നെഞ്ചളവ് ${inch(chest)}, നീളം ${inch(length)} — രണ്ടും` : byChest > byLength ? `നെഞ്ചളവ് ${inch(chest)} പ്രകാരം` : `നീളം ${inch(length)} പ്രകാരം`;
   const ruleEn = byChest === byLength ? `chest ${inch(chest)} and length ${inch(length)} — both` : byChest > byLength ? `by chest ${inch(chest)}` : `by length ${inch(length)}`;
-  return { ok: true, perPiece, total: perPiece * pieces, rule, ruleEn, sleeve };
+  const used = bandsFor(tables.shirtChest, width)[0]?.width ?? DEFAULT_WIDTH;
+  return { ok: true, perPiece, total: perPiece * pieces, rule, ruleEn, sleeve, width: used };
 }
 
 /** "തുണി വേണ്ടത്: 1.70 മീറ്റർ" (+ "2 × 1.70" for several pieces). */
 export function requirementText(r: Extract<Requirement, { ok: true }>, qty: number) {
-  return `തുണി വേണ്ടത്: ${n2(r.total)} മീറ്റർ${qty > 1 ? ` (${qty} × ${n2(r.perPiece)})` : ""}`;
+  const narrow = r.width && r.width !== DEFAULT_WIDTH ? ` · ${r.width}" തുണി` : "";
+  return `തുണി വേണ്ടത്: ${n2(r.total)} മീറ്റർ${qty > 1 ? ` (${qty} × ${n2(r.perPiece)})` : ""}${narrow}`;
 }
 export const metres = n2;
 

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, MessageCircle, Pencil, Plus, SlidersHorizontal, Tag, Undo2 } from "lucide-react";
+import { ArrowLeft, ArchiveRestore, Loader2, MessageCircle, Pencil, Plus, SlidersHorizontal, Tag, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { PhotoGallery } from "@/components/app/photo-gallery";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import type { FabricInput } from "@/lib/actions/fabrics";
 import type { FabricRow } from "@/lib/queries";
 import { cn, fmtDate, num, round2, rupees } from "@/lib/utils";
 import { StockDialog, mtr } from "@/components/forms/stock-dialogs";
-import { undoStockMove } from "@/lib/actions/fabric-stock";
+import { stockMoveToOpening, undoStockMove } from "@/lib/actions/fabric-stock";
 import { ComboRow } from "@/components/combo-row";
 import type { ComboCard } from "@/lib/combo-server";
 
@@ -275,6 +275,22 @@ function StockHistory({
     toast.success(`Entry taken back. Balance is now ${mtr(r.data.balanceAfter)}.`);
     onChanged();
   };
+  // Partner's cloth entered as 0 m and then added with Add stock → fold the entry into the first (opening) entry
+  const toOpening = async (m: StockMove) => {
+    if (!window.confirm(`Count these ${mtr(m.metres)} as opening stock brought in by ${f.broughtInBy}?\n\nThe entry moves into the first entry (his opening stock). Bought, sold and balance stay the same.`)) return;
+    setBusy(m.id);
+    const r = await stockMoveToOpening(m.id);
+    setBusy(null);
+    if (!r.ok) return void toast.error(r.error);
+    toast.success(`Opening stock is now ${mtr(r.data.openingMtr)} (${f.broughtInBy}).`);
+    onChanged();
+  };
+  const openingBtn = (m: StockMove) =>
+    canAdjust && f.broughtInBy ? (
+      <Button variant="ghost" size="icon" className="size-7" title={`Count as opening stock (${f.broughtInBy})`} aria-label="Count as opening stock" disabled={busy === m.id} onClick={() => toOpening(m)}>
+        <ArchiveRestore className="size-3.5" />
+      </Button>
+    ) : null;
   const undoBtn = (m: StockMove) =>
     canAdjust && m.id === latestId ? (
       <Button variant="ghost" size="icon" className="size-7" title="Undo this entry (latest only)" disabled={busy === m.id} onClick={() => undo(m)}>
@@ -340,7 +356,12 @@ function StockHistory({
                   {m.createdBy && <span className="block text-[11px] text-muted-foreground">by {m.createdBy}</span>}
                 </TableCell>
                 <TableCell className="text-right font-semibold tabular-nums">{mtr(m.balanceAfter)}</TableCell>
-                <TableCell>{undoBtn(m)}</TableCell>
+                <TableCell>
+                  <div className="flex justify-end">
+                    {openingBtn(m)}
+                    {undoBtn(m)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

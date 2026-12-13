@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Plus, Printer, Scissors, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, Plus, Printer, Scissors, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -118,6 +118,13 @@ export function SaleView({ sale, shop, autoPrint, canCancel }: { sale: Sale; sho
               <Plus /> Next sale
             </Link>
           </Button>
+          {canCancel && !sale.cancelled && (
+            <Button variant="outline" asChild>
+              <Link href={`/sales/${sale.id}/edit`}>
+                <Pencil /> Edit bill
+              </Link>
+            </Button>
+          )}
           {canCancel && !sale.cancelled && (
             <Button
               variant="ghost"

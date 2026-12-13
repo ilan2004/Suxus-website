@@ -40,7 +40,7 @@ const SaleInput = z.object({
 });
 export type SaleInput = z.input<typeof SaleInput>;
 
-async function stockShortfalls(tx: Tx, items: { fabricId: number | null; metres: number }[]) {
+async function stockShortfalls(tx: Tx, items: { fabricId: number | null; metres: number }[], excludeSaleId?: number) {
   const need = new Map<number, number>();
   for (const i of items) if (i.fabricId) need.set(i.fabricId, (need.get(i.fabricId) ?? 0) + i.metres);
   const short: string[] = [];
@@ -50,7 +50,7 @@ async function stockShortfalls(tx: Tx, items: { fabricId: number | null; metres:
       .select({ sold: sql<number>`coalesce(sum(${c(schema.saleItems.metres)}),0)`.mapWith(Number) })
       .from(schema.saleItems)
       .innerJoin(schema.sales, eq(schema.sales.id, schema.saleItems.saleId))
-      .where(and(eq(schema.saleItems.fabricId, fabricId), eq(schema.sales.cancelled, false)));
+      .where(and(eq(schema.saleItems.fabricId, fabricId), eq(schema.sales.cancelled, false), excludeSaleId ? ne(schema.sales.id, excludeSaleId) : undefined));
     const balance = round2((f?.purchaseMtr ?? 0) - s.sold);
     if (metres > balance) short.push(`${f?.code}: only ${balance} m left`);
   }
@@ -127,6 +127,84 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
       return { id: sale.id, billNo };
     });
     revalidatePath("/sales");
+    revalidatePath("/fabrics");
+    revalidatePath("/");
+    return ok(result);
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+}
+
+/**
+ * Corrects a saved bill — metres, rates, fabrics, discount, payment mode, customer, date, remarks. The bill number
+ * stays; stock follows the new metres (the bill's old metres are given back first), the cash-book entry and a linked
+ * stitching order are worked out again, and the change is logged with the old and new figures.
+ */
+export async function updateSale(id: number, input: SaleInput): Promise<Result<{ id: number; billNo: string; needsConfirm?: string[] }>> {
+  const user = await requireUser({ can: "delete" });
+  const parsed = SaleInput.safeParse(input);
+  if (!parsed.success) return fail(zodError(parsed.error));
+  const d = parsed.data;
+  const db = await getDb();
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [old] = await tx.select().from(schema.sales).where(eq(schema.sales.id, id)).for("update");
+      if (!old) throw new Error("Bill not found");
+      if (old.cancelled) throw new Error("This bill is cancelled — it cannot be edited");
+      if (!d.force) {
+        const short = await stockShortfalls(tx, d.items, id);
+        if (short.length) return { id, billNo: old.billNo, needsConfirm: short };
+      }
+      let customerName = d.customerName;
+      let phone = intlOrAsTyped(d.phone);
+      if (d.customerId) {
+        const [cu] = await tx.select().from(schema.customers).where(eq(schema.customers.id, d.customerId));
+        customerName = cu?.name ?? customerName;
+        phone = cu?.phone ?? phone;
+      }
+      const lines = d.items.map((i) => ({ ...i, amount: round2(i.metres * i.rate) }));
+      const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
+      if (d.discount > subtotal) throw new Error("Discount is more than the bill amount");
+      const net = round2(subtotal - d.discount);
+      const oldItems = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, id));
+      // The order link stays as it was (a bill is linked to its order from the order)
+      const stitchingHere = old.orderId ? true : d.stitchingHere;
+      await tx
+        .update(schema.sales)
+        .set({
+          date: d.date,
+          customerId: d.customerId ?? null,
+          customerName,
+          phone,
+          subtotal,
+          discount: d.discount,
+          net,
+          paymentMode: d.paymentMode,
+          soldById: d.soldById ?? null,
+          stitchingHere,
+          remarks: d.remarks,
+        })
+        .where(eq(schema.sales.id, id));
+      await tx.delete(schema.saleItems).where(eq(schema.saleItems.saleId, id));
+      await tx.insert(schema.saleItems).values(lines.map((l) => ({ ...l, saleId: id })));
+      if (old.orderId) await recalcOrder(tx, old.orderId);
+      if (!stitchingHere) {
+        await postCash(tx, {
+          source: "sale",
+          sourceId: id,
+          date: d.date,
+          particulars: `${old.billNo} · ${customerName ?? "Walk-in"}`,
+          category: "Fabric Sale",
+          amountIn: net,
+          mode: d.paymentMode,
+        });
+      } else await removeCash(tx, "sale", id);
+      const fmt = (items: { description: string; metres: number; rate: number }[]) => items.map((i) => `${i.description} ${i.metres} m × ₹${i.rate}`).join("; ");
+      await audit(tx, user, "update", "sale", id, `${old.billNo} edited — was: ${fmt(oldItems)} · net ₹${old.net} → now: ${fmt(lines)} · net ₹${net}`);
+      return { id, billNo: old.billNo };
+    });
+    revalidatePath("/sales");
+    revalidatePath(`/sales/${id}`);
     revalidatePath("/fabrics");
     revalidatePath("/");
     return ok(result);

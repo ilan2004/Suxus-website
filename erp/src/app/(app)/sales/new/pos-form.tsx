@@ -14,10 +14,24 @@ import { Field } from "@/components/app/field";
 import { SearchSelect } from "@/components/app/search-select";
 import { CustomerPicker } from "@/components/forms/customer-picker";
 import type { CustomerLite } from "@/components/forms/customer-dialog";
-import { createSale } from "@/lib/actions/sales";
+import { createSale, updateSale } from "@/lib/actions/sales";
 import { cn, num, round2, rupees, today } from "@/lib/utils";
 
 type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number };
+export type SaleEdit = {
+  id: number;
+  billNo: string;
+  date: string;
+  customerId: number | null;
+  customerName: string | null;
+  phone: string | null;
+  discount: number;
+  paymentMode: string;
+  soldById: number | null;
+  stitchingHere: boolean;
+  remarks: string | null;
+  lines: { fabricId: number | null; code: string; description: string; metres: number; rate: number }[];
+};
 type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null };
 
 const QUICK_METRES = [1, 1.25, 1.6, 2.25, 2.5, 3];
@@ -31,6 +45,7 @@ export function PosForm({
   currentUserId,
   initialCustomerId,
   orderId,
+  edit,
 }: {
   fabrics: Fabric[];
   customers: CustomerLite[];
@@ -40,20 +55,32 @@ export function PosForm({
   currentUserId: number;
   initialCustomerId: number | null;
   orderId: number | null;
+  /** Editing a saved bill: its figures fill the form; fabric balances already include this bill's own metres. */
+  edit?: SaleEdit;
 }) {
   const router = useRouter();
   const scanRef = React.useRef<HTMLInputElement>(null);
   const [scan, setScan] = React.useState("");
-  const [lines, setLines] = React.useState<Line[]>([]);
-  const [customer, setCustomer] = React.useState<CustomerLite | null>(customers.find((c) => c.id === initialCustomerId) ?? null);
-  const [walkInName, setWalkInName] = React.useState("");
-  const [walkInPhone, setWalkInPhone] = React.useState("");
-  const [date, setDate] = React.useState(today());
-  const [discount, setDiscount] = React.useState("");
-  const [mode, setMode] = React.useState(paymentModes[0] ?? "Cash");
-  const [soldBy, setSoldBy] = React.useState<number | null>(staff.some((s) => s.id === currentUserId) ? currentUserId : null);
-  const [stitchingHere, setStitchingHere] = React.useState(!!orderId);
-  const [remarks, setRemarks] = React.useState("");
+  const [lines, setLines] = React.useState<Line[]>(() =>
+    (edit?.lines ?? []).map((l) => ({
+      key: crypto.randomUUID(),
+      fabricId: l.fabricId,
+      code: l.code,
+      description: l.description,
+      metres: String(l.metres),
+      rate: String(l.rate),
+      balance: l.fabricId ? (fabrics.find((f) => f.id === l.fabricId)?.balanceMtr ?? null) : null,
+    })),
+  );
+  const [customer, setCustomer] = React.useState<CustomerLite | null>(customers.find((c) => c.id === (edit ? edit.customerId : initialCustomerId)) ?? null);
+  const [walkInName, setWalkInName] = React.useState(edit && !edit.customerId ? (edit.customerName ?? "") : "");
+  const [walkInPhone, setWalkInPhone] = React.useState(edit && !edit.customerId ? (edit.phone ?? "") : "");
+  const [date, setDate] = React.useState(edit?.date ?? today());
+  const [discount, setDiscount] = React.useState(edit?.discount ? String(edit.discount) : "");
+  const [mode, setMode] = React.useState(edit?.paymentMode ?? paymentModes[0] ?? "Cash");
+  const [soldBy, setSoldBy] = React.useState<number | null>(edit ? edit.soldById : staff.some((s) => s.id === currentUserId) ? currentUserId : null);
+  const [stitchingHere, setStitchingHere] = React.useState(edit ? edit.stitchingHere : !!orderId);
+  const [remarks, setRemarks] = React.useState(edit?.remarks ?? "");
   const [pending, start] = React.useTransition();
   const [camera, setCamera] = React.useState(false);
 
@@ -107,7 +134,7 @@ export function PosForm({
       if (!lines.length) return void toast.error("Add at least one fabric");
       if (lines.some((l) => !(Number(l.metres) > 0))) return void toast.error("Enter metres for every fabric");
       start(async () => {
-        const r = await createSale({
+        const input = {
           date,
           customerId: customer?.id ?? null,
           customerName: customer ? null : walkInName || null,
@@ -120,19 +147,21 @@ export function PosForm({
           orderId,
           remarks: remarks || null,
           force,
-        });
+        };
+        const r = edit ? await updateSale(edit.id, input) : await createSale(input);
         if (!r.ok) return void toast.error(r.error);
         if (r.data.needsConfirm) {
           if (confirm(`Stock is short:\n${r.data.needsConfirm.join("\n")}\n\nSave the bill anyway?`)) save(true);
           return;
         }
-        toast.success(`Bill ${r.data.billNo} saved`);
-        if (orderId) router.push(`/orders/${orderId}`);
+        toast.success(`Bill ${r.data.billNo} ${edit ? "updated" : "saved"}`);
+        if (edit) router.push(`/sales/${edit.id}`);
+        else if (orderId) router.push(`/orders/${orderId}`);
         else if (stitchingHere) router.push(`/orders/new?sale=${r.data.id}`);
         else router.push(`/sales/${r.data.id}?print=1`);
       });
     },
-    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, router],
+    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, router, edit],
   );
 
   React.useEffect(() => {
@@ -372,7 +401,7 @@ export function PosForm({
           </div>
           <Button size="lg" className="mt-2 h-12 text-base" disabled={pending || !lines.length} onClick={() => save()}>
             {pending && <Loader2 className="animate-spin" />}
-            {stitchingHere && !orderId ? "Save & create order" : "Save & print bill"}
+            {edit ? `Save changes to ${edit.billNo}` : stitchingHere && !orderId ? "Save & create order" : "Save & print bill"}
           </Button>
           <p className="text-center text-[11px] text-muted-foreground">Ctrl + Enter to save · F2 to scan</p>
         </div>

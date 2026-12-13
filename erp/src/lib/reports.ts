@@ -174,7 +174,8 @@ export async function summary(from: string, to: string) {
     db
       .select({ v: num(sql`sum(${orders.total} - coalesce((select sum(${c(payments.amount)}) from ${payments} where ${c(payments.orderId)} = ${c(orders.id)}),0))`) })
       .from(orders)
-      .where(ne(orders.status, "Cancelled")),
+      // orders billed to a company are on the company order, not the customer
+      .where(and(ne(orders.status, "Cancelled"), (await features()).coOrder ? sql`not exists (select 1 from corporate_staff cs where cs.order_id = ${c(orders.id)})` : undefined)),
   );
   const custBulk = await one(
     db

@@ -1174,6 +1174,9 @@ export const corporateStaff = pgTable(
     cutMetres: money("cut_metres"),
     cutEmbBatchId: integer("cut_emb_batch_id"),
     cutEmbQty: integer("cut_emb_qty"),
+    /** His own stitching order (garments + fabric bill) whose amount the COMPANY pays — billed on the company bill
+     *  instead of qty × rate, and no longer a balance on him. Null = billed at the order's rate. */
+    orderId: integer("order_id").references(() => orders.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),
   },

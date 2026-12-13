@@ -10,7 +10,8 @@ const { corporateOrders: CO, corporateStaff: CS, embroideredPieces: EP, corporat
 
 /** Staff count, pieces, amount (pieces × rate) and money received — worked out, never stored. */
 export async function corporateList() {
-  if (!(await features()).corporate) return null;
+  const feat = await features();
+  if (!feat.corporate) return null;
   const db = await getDb();
   const rows = await db
     .select({
@@ -24,25 +25,36 @@ export async function corporateList() {
       fabricCode: CO.fabricCode,
       deliveryDate: CO.deliveryDate,
       status: CO.status,
-      staff: sql<number>`(select count(*) from ${CS} where ${c(CS.corporateOrderId)} = ${c(CO.id)})`.mapWith(Number),
-      pieces: sql<number>`(select coalesce(sum(${c(CS.qty)}),0) from ${CS} where ${c(CS.corporateOrderId)} = ${c(CO.id)})`.mapWith(Number),
-      ready: sql<number>`(select count(*) from ${CS} where ${c(CS.corporateOrderId)} = ${c(CO.id)} and ${c(CS.status)} in ('Ready','Collected'))`.mapWith(
-        Number,
-      ),
-      pending: sql<number>`(select count(*) from ${CS} where ${c(CS.corporateOrderId)} = ${c(CO.id)} and ${c(CS.status)} = 'Ready')`.mapWith(Number),
-      received: sql<number>`(select coalesce(sum(${c(CP.amount)}),0) from ${CP} where ${c(CP.corporateOrderId)} = ${c(CO.id)})`.mapWith(Number),
+      // written with explicit table names: inside a subquery the outer order's id must not resolve to the inner row's id
+      staff: sql<number>`(select count(*) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id")`.mapWith(Number),
+      pieces: sql<number>`(select coalesce(sum(cs.qty),0) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id")`.mapWith(Number),
+      ready: sql<number>`(select count(*) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id" and cs.status in ('Ready','Collected'))`.mapWith(Number),
+      pending: sql<number>`(select count(*) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id" and cs.status = 'Ready')`.mapWith(Number),
+      received: sql<number>`(select coalesce(sum(cp.amount),0) from corporate_payments cp where cp.corporate_order_id = "corporate_orders"."id")`.mapWith(Number),
+      // staff whose own stitching order the company pays: that order's amount still unpaid, instead of qty × rate
+      ratePieces: feat.coOrder
+        ? sql<number>`(select coalesce(sum(cs.qty),0) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id" and cs.order_id is null)`.mapWith(
+            Number,
+          )
+        : sql<number>`(select coalesce(sum(cs.qty),0) from corporate_staff cs where cs.corporate_order_id = "corporate_orders"."id")`.mapWith(Number),
+      ordersDue: feat.coOrder
+        ? sql<number>`(select coalesce(sum(o.total - coalesce((select sum(p.amount) from payments p where p.order_id = o.id),0)),0) from corporate_staff cs join orders o on o.id = cs.order_id where cs.corporate_order_id = "corporate_orders"."id")`.mapWith(
+            Number,
+          )
+        : sql<number>`0`.mapWith(Number),
     })
     .from(CO)
     .orderBy(desc(CO.date), desc(CO.id));
   return rows.map((r) => {
-    const total = round2(r.pieces * r.rate);
+    const total = round2(r.ratePieces * r.rate + r.ordersDue);
     return { ...r, amount: total, total, balance: round2(total - r.received) };
   });
 }
 export type CorporateListRow = NonNullable<Awaited<ReturnType<typeof corporateList>>>[number];
 
 export async function corporateOrder(id: number) {
-  if (!(await features()).corporate) return null;
+  const feat = await features();
+  if (!feat.corporate) return null;
   const db = await getDb();
   const [o] = await db.select().from(CO).where(eq(CO.id, id));
   if (!o) return undefined;
@@ -68,16 +80,29 @@ export async function corporateOrder(id: number) {
       /** whose customer record the wearer is under (an earlier company, if he moved) */
       wearerCustomerId: schema.wearers.customerId,
       /** latest measurement of this person (Measured On) */
-      measuredOn: sql<string | null>`(select max(m.date)::text from measurements m where m.wearer_id = ${c(CS.wearerId)})`,
-      measurements: sql<number>`(select count(*) from measurements m where m.wearer_id = ${c(CS.wearerId)})`.mapWith(Number),
+      measuredOn: sql<string | null>`(select max(m.date)::text from measurements m where m.wearer_id = "corporate_staff"."wearer_id")`,
+      measurements: sql<number>`(select count(*) from measurements m where m.wearer_id = "corporate_staff"."wearer_id")`.mapWith(Number),
+      /** his own stitching order that the company pays for (null = billed at the order's rate) */
+      orderId: feat.coOrder ? sql<number | null>`"corporate_staff"."order_id"` : sql<number | null>`null`,
     })
     .from(CS)
     .leftJoin(schema.wearers, eq(schema.wearers.id, CS.wearerId))
     .where(eq(CS.corporateOrderId, id))
     .orderBy(asc(CS.slNo));
   const payments = await db.select().from(CP).where(eq(CP.corporateOrderId, id)).orderBy(asc(CP.date), asc(CP.id));
+  const linked = await staffOrders(staff, feat.coOrder);
+  const staffWithOrder = staff.map((r) => ({
+    ...r,
+    order: r.orderId ? (linked.orders.get(r.orderId) ?? null) : null,
+    candidates: linked.candidates.get(r.id) ?? [],
+  }));
   const pieces = staff.reduce((s, r) => s + r.qty, 0);
-  const total = round2(pieces * o.rate);
+  // Staff whose own stitching order the company pays are billed at that order (garments + fabric bill), the rest at the rate
+  const ratePieces = staffWithOrder.filter((r) => !r.order).reduce((s, r) => s + r.qty, 0);
+  const rateTotal = round2(ratePieces * o.rate);
+  const orderBills = staffWithOrder.filter((r) => r.order).map((r) => ({ staffName: r.staffName, ...r.order! }));
+  const ordersTotal = round2(orderBills.reduce((s, b) => s + b.due, 0));
+  const total = round2(rateTotal + ordersTotal);
   const received = round2(payments.reduce((s, p) => s + p.amount, 0));
   const totalMetres = round2(pieces * o.metresPerPiece);
   // Metres still to be cut (garments not cut yet) against what is in stock now
@@ -87,9 +112,13 @@ export async function corporateOrder(id: number) {
   const piecesToCut = staff.filter((r) => r.cutEmbQty == null).reduce((s, r) => s + r.qty, 0);
   return {
     order: o,
-    staff,
+    staff: staffWithOrder,
     payments,
     pieces,
+    ratePieces,
+    rateTotal,
+    orderBills,
+    ordersTotal,
     total,
     received,
     balance: round2(total - received),
@@ -101,6 +130,70 @@ export async function corporateOrder(id: number) {
   };
 }
 export type CorporateDetail = NonNullable<Awaited<ReturnType<typeof corporateOrder>>>;
+
+export type StaffOrder = { id: number; orderNo: string; date: string; items: string; total: number; paid: number; due: number; fabric: number; status: string };
+
+/**
+ * The stitching orders linked to staff rows, and for each unlinked staff member his open orders that could be
+ * (orders of the customer his measurements are under, or with his phone; not cancelled, not on another company order).
+ */
+async function staffOrders(staff: { id: number; orderId: number | null; wearerCustomerId: number | null; phone: string | null }[], on: boolean) {
+  const orders = new Map<number, StaffOrder>();
+  const candidates = new Map<number, StaffOrder[]>();
+  if (!on || !staff.length) return { orders, candidates };
+  const db = await getDb();
+  const O = schema.orders;
+  const custIds = [...new Set(staff.map((r) => r.wearerCustomerId).filter((x): x is number => !!x))];
+  const phones = [...new Set(staff.map((r) => r.phone?.replace(/\D/g, "").slice(-10)).filter((x): x is string => !!x && x.length === 10))];
+  const linkedIds = staff.map((r) => r.orderId).filter((x): x is number => !!x);
+  const conds = [
+    linkedIds.length ? inArray(O.id, linkedIds) : null,
+    custIds.length ? and(inArray(O.customerId, custIds), sql`${c(O.status)} <> 'Cancelled'`) : null,
+    phones.length ? and(sql`right(regexp_replace(coalesce(${c(O.phone)}, ''), '\\D', '', 'g'), 10) in ${phones}`, sql`${c(O.status)} <> 'Cancelled'`) : null,
+  ].filter(Boolean);
+  if (!conds.length) return { orders, candidates };
+  const rows = await db
+    .select({
+      id: O.id,
+      orderNo: O.orderNo,
+      date: O.date,
+      customerId: O.customerId,
+      phone: O.phone,
+      status: O.status,
+      total: O.total,
+      fabric: O.fabricAmount,
+      items: sql<string>`coalesce((select string_agg(oi.qty || ' × ' || oi.item, ', ') from order_items oi where oi.order_id = "orders"."id"), '')`,
+      paid: sql<number>`coalesce((select sum(p.amount) from payments p where p.order_id = "orders"."id"), 0)`.mapWith(Number),
+      taken: sql<boolean>`exists (select 1 from corporate_staff cs where cs.order_id = "orders"."id")`,
+    })
+    .from(O)
+    .where(sql.join(conds as never[], sql` or `))
+    .orderBy(desc(O.id));
+  const as = (r: (typeof rows)[number]): StaffOrder => ({
+    id: r.id,
+    orderNo: r.orderNo,
+    date: r.date,
+    items: r.items,
+    total: r.total,
+    paid: r.paid,
+    due: round2(r.total - r.paid),
+    fabric: r.fabric,
+    status: r.status,
+  });
+  for (const r of rows) orders.set(r.id, as(r));
+  for (const s of staff) {
+    if (s.orderId) continue;
+    const ph = s.phone?.replace(/\D/g, "").slice(-10);
+    const mine = rows.filter(
+      (r) =>
+        !r.taken &&
+        r.status !== "Cancelled" &&
+        ((s.wearerCustomerId && r.customerId === s.wearerCustomerId) || (ph && ph.length === 10 && (r.phone ?? "").replace(/\D/g, "").endsWith(ph))),
+    );
+    if (mine.length) candidates.set(s.id, mine.map(as));
+  }
+  return { orders, candidates };
+}
 
 export async function embroideryLeft(design: string) {
   const db = await getDb();

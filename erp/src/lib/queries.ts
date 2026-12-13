@@ -103,6 +103,15 @@ export async function fabricBalance(fabricId: number, excludeSaleId?: number) {
   return f.purchaseMtr - s.sold;
 }
 
+/** The company order that pays for a stitching order (a corporate staff member's own order), or null. */
+export function companyOrderSql(on: boolean) {
+  return on
+    ? sql<{ id: number; orderNo: string; company: string } | null>`(select json_build_object('id', co.id, 'orderNo', co.order_no, 'company', co.company_name) from corporate_staff cs join corporate_orders co on co.id = cs.corporate_order_id where cs.order_id = "orders"."id" order by cs.id limit 1)`
+    : sql<null>`null`;
+}
+export type CompanyOrderRef = { id: number; orderNo: string; company: string } | null;
+const asCompany = (v: unknown): CompanyOrderRef => (typeof v === "string" ? JSON.parse(v) : ((v as CompanyOrderRef) ?? null));
+
 /** Orders with paid & balance. */
 export async function ordersWithBalance(where?: ReturnType<typeof eq>) {
   const db = await getDb();
@@ -141,13 +150,17 @@ export async function ordersWithBalance(where?: ReturnType<typeof eq>) {
       itemNames,
       pieces,
       deliveredOn: orders.deliveredOn,
+      companyOrder: companyOrderSql(feat.coOrder),
     })
     .from(orders)
     .where(where)
     .orderBy(desc(orders.id));
   return rows.map((r) => {
     const lines = (typeof r.itemTailors === "string" ? JSON.parse(r.itemTailors) : r.itemTailors) as { item: string; qty: number; tailorId: number | null; tailor: string | null; wearer: string | null; variant: string | null }[];
-    return { ...r, itemTailors: lines, tailorName: tailorSummary(lines), balance: Math.round((r.total - r.paid) * 100) / 100 };
+    // billed to a company: the company pays the rest — not a balance on the customer
+    const companyOrder = asCompany(r.companyOrder);
+    const owed = Math.round((r.total - r.paid) * 100) / 100;
+    return { ...r, companyOrder, companyDue: companyOrder ? owed : 0, itemTailors: lines, tailorName: tailorSummary(lines), balance: companyOrder ? 0 : owed };
   });
 }
 
@@ -262,8 +275,14 @@ export async function getOrderFull(id: number) {
   const people = ids.length ? await db.select({ id: staff.id, name: staff.name }).from(staff).where(inArray(staff.id, ids)) : [];
   const sale = order.saleId ? await getSaleFull(order.saleId) : null;
   const paid = pays.reduce((s, p) => s + p.amount, 0);
+  const [co] = (await features()).coOrder ? await db.select({ v: companyOrderSql(true) }).from(orders).where(eq(orders.id, order.id)) : [];
+  const companyOrder = asCompany(co?.v);
+  const owed = Math.round((order.total - paid) * 100) / 100;
   return {
     ...order,
+    /** billed to a company (corporate order): what is left is the company's, not the customer's */
+    companyOrder,
+    companyDue: companyOrder ? owed : 0,
     items: itemsWithTailor,
     /** More than one person's garments in this order (or someone other than Self) — show whose each item is. */
     showWearers: itemWearers.some((w) => !w.isSelf),
@@ -272,7 +291,7 @@ export async function getOrderFull(id: number) {
     tailorName: tailorSummary(itemsWithTailor),
     broughtByName: people.find((p) => p.id === order.broughtById)?.name ?? null,
     paid,
-    balance: Math.round((order.total - paid) * 100) / 100,
+    balance: companyOrder ? 0 : owed,
   };
 }
 export type OrderFull = NonNullable<Awaited<ReturnType<typeof getOrderFull>>>;

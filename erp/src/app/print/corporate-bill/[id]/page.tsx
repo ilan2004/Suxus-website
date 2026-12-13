@@ -68,18 +68,37 @@ export default async function CorporateBill({ params }: { params: Promise<{ id: 
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-black/30 px-2 py-1.5">1</td>
-                <td className="border border-black/30 px-2 py-1.5">
-                  {o.item}, stitched to individual measurements
-                  {o.fabricCode ? ` — fabric ${o.fabricCode}` : ""}
-                  {o.embroideryCode ? ", with embroidered logo" : ""}
-                  <div className="text-[8.5pt] text-black/60">{d.staff.length} staff · see the list below</div>
-                </td>
-                <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{d.pieces}</td>
-                <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(o.rate)}</td>
-                <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(d.total)}</td>
-              </tr>
+              {(d.ratePieces > 0 || !d.orderBills.length) && (
+                <tr>
+                  <td className="border border-black/30 px-2 py-1.5">1</td>
+                  <td className="border border-black/30 px-2 py-1.5">
+                    {o.item}, stitched to individual measurements
+                    {o.fabricCode ? ` — fabric ${o.fabricCode}` : ""}
+                    {o.embroideryCode ? ", with embroidered logo" : ""}
+                    <div className="text-[8.5pt] text-black/60">{d.staff.filter((r) => !r.order).length} staff · see the list below</div>
+                  </td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{d.ratePieces}</td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(o.rate)}</td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(d.rateTotal)}</td>
+                </tr>
+              )}
+              {/* staff whose own stitching order (garments + fabric) the company pays */}
+              {d.orderBills.map((b, i) => (
+                <tr key={b.id}>
+                  <td className="border border-black/30 px-2 py-1.5">{(d.ratePieces > 0 ? 2 : 1) + i}</td>
+                  <td className="border border-black/30 px-2 py-1.5">
+                    {b.items}
+                    {b.fabric > 0 ? ", with fabric" : ""} — {b.staffName}
+                    <div className="text-[8.5pt] text-black/60">
+                      Order {b.orderNo} · {fmtDate(b.date)}
+                      {b.paid > 0 ? ` · ₹${num(b.total)} less ₹${num(b.paid)} paid by him` : ""}
+                    </div>
+                  </td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums"></td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums"></td>
+                  <td className="border border-black/30 px-2 py-1.5 text-right tabular-nums">{num(b.due)}</td>
+                </tr>
+              ))}
             </tbody>
             <tfoot>
               <tr className="font-semibold">

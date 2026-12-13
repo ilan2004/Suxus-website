@@ -24,8 +24,9 @@ import { getDb } from "./index";
  *   pantStyle 0035 Pant style on a pant record         measurements.pant_style
  *   pantDraft 0036 Pant style in simple-mode drafts     measurement_drafts.pant_style
  *   corporate 0040 Corporate orders (company bill, staff collect)  corporate_orders, corporate_staff, embroidered_pieces
+ *   coOrder  0041  A staff member's stitching order billed to the company  corporate_staff.order_id
  */
-export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean };
+export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean; coOrder: boolean };
 
 const NEEDS: Record<keyof Features, string[]> = {
   stock: ["fabrics.opening_mtr", "fabrics.opening_cost_per_mtr", "fabric_stock_moves.id"],
@@ -46,6 +47,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   webOrders: ["web_orders.items", "web_orders.status"],
   pantStyle: ["measurements.pant_style"],
   pantDraft: ["measurement_drafts.pant_style"],
+  coOrder: ["corporate_staff.order_id"],
   corporate: ["corporate_orders.order_no", "corporate_staff.cut_emb_qty", "embroidered_pieces.qty_used", "corporate_payments.amount"],
   procurement: ["procurement_requests.req_no", "procurement_responses.request_id", "procurement_pos.po_no", "procurement_po_lines.po_id"],
   catalogue: ["catalogue_versions.source_pdf", "catalogue_items.review_status", "catalogue_items.image_sha256", "catalogue_source_pending.status"],
@@ -58,7 +60,7 @@ export async function features(): Promise<Features> {
   const c = g.__suxusFeatures;
   const all = c && Object.values(c.f).every(Boolean);
   if (c && (all || Date.now() - c.at < 60_000)) return c.f;
-  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false };
+  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false, coOrder: false };
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
@@ -71,6 +73,7 @@ export async function features(): Promise<Features> {
     f.jobSlip = f.jobSlip && f.wearers;
     // prices match garment AND variant
     f.prices = f.prices && f.variant;
+    f.coOrder = f.coOrder && f.corporate;
   } catch (e) {
     console.error("[features] check failed — newer features off", e);
   }

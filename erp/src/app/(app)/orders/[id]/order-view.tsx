@@ -440,6 +440,11 @@ export function OrderView({
                 {rupees(order.balance, true)}
               </span>
             </div>
+            {order.companyOrder && (
+              <Link href={`/corporate/${order.companyOrder.id}`} className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success hover:underline" data-testid="company-pays">
+                Company pays · കമ്പനി അക്കൗണ്ട് — {rupees(order.companyDue, true)} on {order.companyOrder.orderNo} {order.companyOrder.company}
+              </Link>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <Button variant="outline" onClick={() => setPayOpen("pay")} disabled={order.status === "Cancelled"}>
                 <CircleDollarSign /> Payment

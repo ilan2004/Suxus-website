@@ -202,7 +202,7 @@ export default function ChartOfAccountsPage() {
         <button
           type="button"
           onClick={() => navigate(`/finance/general-ledger?account_id=${acc.id}`)}
-          className="font-mono font-bold text-xs text-foreground hover:text-[#FA634E] dark:hover:text-[#FA634E] transition-colors cursor-pointer"
+          className="font-mono font-bold text-xs text-foreground hover:text-[#153d33] dark:hover:text-[#153d33] transition-colors cursor-pointer"
           title="Click to view General Ledger"
         >
           {acc.account_code}
@@ -217,7 +217,7 @@ export default function ChartOfAccountsPage() {
           <button
             type="button"
             onClick={() => navigate(`/finance/general-ledger?account_id=${acc.id}`)}
-            className="font-semibold text-foreground hover:text-[#FA634E] text-xs text-left cursor-pointer transition-colors"
+            className="font-semibold text-foreground hover:text-[#153d33] text-xs text-left cursor-pointer transition-colors"
           >
             {acc.parentId && <span className="text-slate-300 font-mono mr-1.5">└</span>}
             {acc.name}
@@ -279,7 +279,7 @@ export default function ChartOfAccountsPage() {
               size="sm"
               onClick={() => navigate(`/finance/general-ledger?account_id=${acc.id}`)}
               title="View General Ledger"
-              className="h-7 px-2 text-xs text-[#FA634E] hover:text-white hover:bg-[#FA634E] font-bold rounded-lg transition-colors cursor-pointer"
+              className="h-7 px-2 text-xs text-[#153d33] hover:text-white hover:bg-[#153d33] font-bold rounded-lg transition-colors cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5 mr-1" />
               Ledger
@@ -346,7 +346,7 @@ export default function ChartOfAccountsPage() {
                 type="checkbox"
                 checked={showInactive}
                 onChange={(e) => setShowInactive(e.target.checked)}
-                className="rounded border-border text-[#FA634E] focus:ring-[#FA634E] w-3.5 h-3.5"
+                className="rounded border-border text-[#153d33] focus:ring-[#153d33] w-3.5 h-3.5"
               />
               Show Inactive
             </label>
@@ -361,7 +361,7 @@ export default function ChartOfAccountsPage() {
             </Button>
             <Button
               onClick={() => openCreateModal()}
-              className="bg-[#FA634E] hover:bg-[#e0523d] text-white h-8 text-xs font-semibold px-3 rounded-xl shadow-xs cursor-pointer"
+              className="bg-[#153d33] hover:bg-[#0f2e26] text-white h-8 text-xs font-semibold px-3 rounded-xl shadow-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 mr-1.5" />
               Add Account
@@ -493,7 +493,7 @@ export default function ChartOfAccountsPage() {
                     type="checkbox"
                     checked={formData.is_postable}
                     onChange={(e) => setFormData({ ...formData, is_postable: e.target.checked })}
-                    className="rounded border-border text-[#FA634E] focus:ring-[#FA634E]"
+                    className="rounded border-border text-[#153d33] focus:ring-[#153d33]"
                   />
                   Direct Posting Allowed
                 </label>
@@ -502,7 +502,7 @@ export default function ChartOfAccountsPage() {
                     type="checkbox"
                     checked={formData.isActive}
                     onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                    className="rounded border-border text-[#FA634E] focus:ring-[#FA634E]"
+                    className="rounded border-border text-[#153d33] focus:ring-[#153d33]"
                   />
                   Active Account
                 </label>
@@ -515,7 +515,7 @@ export default function ChartOfAccountsPage() {
                 <Button
                   type="submit"
                   disabled={createMutation.isPending || updateMutation.isPending}
-                  className="bg-[#FA634E] hover:bg-[#e0523d] text-white"
+                  className="bg-[#153d33] hover:bg-[#0f2e26] text-white"
                 >
                   {editingAccount ? 'Save Changes' : 'Create Account'}
                 </Button>

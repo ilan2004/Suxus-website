@@ -36,6 +36,8 @@ import {
   Hourglass,
   CalendarClock,
   Settings2,
+  ArrowLeftRight,
+  CheckCheck,
   type LucideIcon,
 } from "lucide-react";
 import type { Perm } from "./permissions";
@@ -87,6 +89,9 @@ export const NAV: NavGroup[] = [
       { href: "/finance/cash-flow", en: "Cash Flow", ml: "പണമൊഴുക്ക്", icon: Waves, perm: "money" },
       { href: "/finance/trial-balance", en: "Trial Balance", ml: "ട്രയൽ ബാലൻസ്", icon: ListTree, perm: "money" },
       { href: "/finance/general-ledger", en: "General Ledger", ml: "ലെഡ്ജർ", icon: BookText, perm: "money" },
+      { href: "/finance/bank-accounts", en: "Bank & Cash", ml: "ബാങ്ക് & ക്യാഷ്", icon: Landmark, perm: "money" },
+      { href: "/finance/contra", en: "Contra (Cash ↔ Bank)", ml: "കോൺട്രാ", icon: ArrowLeftRight, perm: "money" },
+      { href: "/finance/reconciliation", en: "Bank Reconciliation", ml: "ബാങ്ക് ഒത്തുനോക്കൽ", icon: CheckCheck, perm: "money" },
       { href: "/finance/journal-entries", en: "Journal Entries", ml: "ജേണൽ", icon: NotebookPen, perm: "money" },
       { href: "/finance/ar-ageing", en: "Receivables Ageing", ml: "കിട്ടാനുള്ളത്", icon: Hourglass, perm: "money" },
       { href: "/finance/ap-ageing", en: "Payables Ageing", ml: "കൊടുക്കാനുള്ളത്", icon: CalendarClock, perm: "money" },

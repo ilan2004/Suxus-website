@@ -336,7 +336,7 @@ export default function JournalEntriesPage() {
             </Button>
             <Button
               onClick={() => navigate('/finance/journal-entries/new')}
-              className="bg-[#FA634E] hover:bg-[#e0523d] text-white h-9 text-xs font-semibold px-3.5 rounded-xl shadow-xs"
+              className="bg-[#153d33] hover:bg-[#0f2e26] text-white h-9 text-xs font-semibold px-3.5 rounded-xl shadow-xs"
             >
               <Plus className="w-4 h-4 mr-1.5" />
               New entry
@@ -346,9 +346,9 @@ export default function JournalEntriesPage() {
 
         {/* Drafts notice info bar */}
         {draftCount > 0 && activeTab !== 'Draft' && (
-          <div className="bg-[var(--fin-brand-tint)] border border-[#FA634E]/20 text-[#3E3C3D] px-4 py-2.5 rounded-xl flex items-center justify-between text-xs font-medium shadow-xs">
+          <div className="bg-[var(--fin-brand-tint)] border border-[#153d33]/20 text-[#3E3C3D] px-4 py-2.5 rounded-xl flex items-center justify-between text-xs font-medium shadow-xs">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-[#FA634E] shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[#153d33] shrink-0" />
               <span>
                 <strong>{draftCount}</strong> draft {draftCount === 1 ? 'entry' : 'entries'} waiting to post
               </span>
@@ -357,7 +357,7 @@ export default function JournalEntriesPage() {
               variant="outline"
               size="sm"
               onClick={() => updateParams({ status: 'Draft', page: '1' })}
-              className="h-7 text-xs bg-card text-[#FA634E] border-[#FA634E]/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20 hover:text-[#FA634E] font-semibold"
+              className="h-7 text-xs bg-card text-[#153d33] border-[#153d33]/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20 hover:text-[#153d33] font-semibold"
             >
               Review drafts
             </Button>
@@ -402,7 +402,7 @@ export default function JournalEntriesPage() {
               { value: 'Bill', label: 'Bill', dotClass: 'bg-purple-500' },
               { value: 'BillPayment', label: 'Bill Payment', dotClass: 'bg-indigo-500' },
               { value: 'Expense', label: 'Expense', dotClass: 'bg-rose-500' },
-              { value: 'Advance', label: 'Advance', dotClass: 'bg-[#FA634E]' },
+              { value: 'Advance', label: 'Advance', dotClass: 'bg-[#153d33]' },
               { value: 'AdvanceApplication', label: 'Advance Application', dotClass: 'bg-teal-500' },
               { value: 'BankTransfer', label: 'Bank Transfer', dotClass: 'bg-blue-600' },
               { value: 'TripSubcontract', label: 'Trip Subcontract', dotClass: 'bg-orange-500' },
@@ -474,7 +474,7 @@ export default function JournalEntriesPage() {
                   <Button
                     size="sm"
                     onClick={() => navigate('/finance/journal-entries/new')}
-                    className="bg-[#FA634E] text-white hover:bg-[#e0523d]"
+                    className="bg-[#153d33] text-white hover:bg-[#0f2e26]"
                   >
                     New entry
                   </Button>
@@ -657,7 +657,7 @@ export default function JournalEntriesPage() {
                                       <span>·</span>
                                       <Link
                                         to={`/finance/journal-entries/${entry.reversalOf.id}`}
-                                        className="text-[#FA634E] hover:underline font-medium"
+                                        className="text-[#153d33] hover:underline font-medium"
                                       >
                                         Reversal of {entry.reversalOf.ref_id || 'JE'}
                                       </Link>

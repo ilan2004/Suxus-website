@@ -735,7 +735,7 @@ export default function GeneralLedgerPage() {
                                         <span className="font-mono text-muted-foreground">{acc.account_code}</span>
                                         <span className="truncate">{acc.name}</span>
                                       </div>
-                                      {accountId === acc.id && <Check className="h-3.5 w-3.5 text-[#FA634E]" />}
+                                      {accountId === acc.id && <Check className="h-3.5 w-3.5 text-[#153d33]" />}
                                     </CommandItem>
                                   ))}
                                 </CommandGroup>
@@ -794,7 +794,7 @@ export default function GeneralLedgerPage() {
                     {bankAccount && (
                       <Link
                         to={`/finance/bank-accounts/${bankAccount.id}`}
-                        className="flex items-center gap-1 text-xs text-[#FA634E] hover:underline font-medium"
+                        className="flex items-center gap-1 text-xs text-[#153d33] hover:underline font-medium"
                       >
                         <Building2 className="w-3.5 h-3.5" />
                         <span>Bank details →</span>
@@ -993,7 +993,7 @@ export default function GeneralLedgerPage() {
                             {hasMultipleContra && isDetailExpanded && (
                               <tr className="bg-muted/30">
                                 <td colSpan={customize.showVoucherType ? 7 : 6} className="py-2 px-6">
-                                  <div className="pl-6 border-l-2 border-[#FA634E] space-y-1 py-1">
+                                  <div className="pl-6 border-l-2 border-[#153d33] space-y-1 py-1">
                                     <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                                       Contra breakdown details:
                                     </div>
@@ -1077,7 +1077,7 @@ export default function GeneralLedgerPage() {
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 11 }} />
                       <RechartsTooltip />
-                      <Bar dataKey="debit" name="Debit" fill="#FA634E" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="debit" name="Debit" fill="#153d33" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="credit" name="Credit" fill="#3B82F6" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>

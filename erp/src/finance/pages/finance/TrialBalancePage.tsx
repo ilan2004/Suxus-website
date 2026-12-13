@@ -190,7 +190,7 @@ export default function TrialBalancePage() {
 
             <Button
               size="sm"
-              className="h-9 px-3 text-xs font-semibold bg-[#FA634E] hover:bg-[#e05440] text-white shadow-xs gap-1.5 cursor-pointer"
+              className="h-9 px-3 text-xs font-semibold bg-[#153d33] hover:bg-[#0f2e26] text-white shadow-xs gap-1.5 cursor-pointer"
               onClick={() => setIsExportOpen(true)}
               disabled={isLoading || items.length === 0}
             >
@@ -322,12 +322,12 @@ export default function TrialBalancePage() {
                                 className="hover:bg-muted/50 transition-colors group cursor-pointer"
                               >
                                 <td className="py-2.5 px-4"></td>
-                                <td className="py-2.5 px-4 font-mono text-xs font-semibold text-foreground group-hover:text-[#FA634E]">
+                                <td className="py-2.5 px-4 font-mono text-xs font-semibold text-foreground group-hover:text-[#153d33]">
                                   {item.account_code}
                                 </td>
-                                <td className="py-2.5 px-4 text-foreground font-medium group-hover:text-[#FA634E] flex items-center gap-1.5">
+                                <td className="py-2.5 px-4 text-foreground font-medium group-hover:text-[#153d33] flex items-center gap-1.5">
                                   <span>{item.name}</span>
-                                  <ExternalLink className="w-3 h-3 text-muted-foreground group-hover:text-[#FA634E] opacity-0 group-hover:opacity-100 transition-opacity" />
+                                  <ExternalLink className="w-3 h-3 text-muted-foreground group-hover:text-[#153d33] opacity-0 group-hover:opacity-100 transition-opacity" />
                                 </td>
                                 <td className="py-2.5 px-4 text-center text-xs text-muted-foreground">
                                   {item.account_type}

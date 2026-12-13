@@ -125,6 +125,8 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   opening_stock: { label: 'Opening stock', tone: 'neutral', icon: Upload },
   partner_fabric: { label: "Partner's fabric", tone: 'neutral', icon: Upload },
   cash: { label: 'Cash book', tone: 'positive', icon: Wallet },
+  bank_opening: { label: 'Bank opening', tone: 'neutral', icon: Building2 },
+  Contra: { label: 'Contra', tone: 'info', icon: ArrowRightLeft },
 };
 
 export function SourceChip({

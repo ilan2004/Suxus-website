@@ -15,7 +15,6 @@ import {
   KIND_OF,
   ageing,
   balanceSheetReport,
-  bankAccounts,
   cashFlowReport,
   customerStatement,
   entryActivity,
@@ -27,11 +26,14 @@ import {
   listAccounts,
   listJournal,
   listPeriods,
+  loadBanks,
   profitLossReport,
   publicSettings,
   trialBalanceReport,
 } from "@/lib/accounting/mercon";
 import { saveAccount } from "./accounting";
+import { A } from "@/lib/accounting/chart";
+import { bankAccountList, bankAccountOne, bankBalanceHistory, bankTransactions, contraList, lineKeys, reconciliationList, reconciliationOne } from "@/lib/accounting/banking";
 
 /*
  * One door for the finance screens ported from MERCON: they call `api.get('/finance/reports/…')` etc. as they did
@@ -45,7 +47,7 @@ export type FinanceApiResult = { ok: true; body: unknown } | { ok: false; status
 const NOT_HERE = "This is not part of the SUXUS books yet.";
 
 function revalidateBooks() {
-  for (const p of ["/accounts", "/accounts/journal", "/accounts/ledger", "/accounts/trial-balance", "/accounts/profit-loss", "/accounts/balance-sheet"]) revalidatePath(p);
+  for (const p of ["/finance", "/accounts", "/accounts/journal", "/accounts/ledger", "/accounts/trial-balance", "/accounts/profit-loss", "/accounts/balance-sheet"]) revalidatePath(p);
 }
 
 export async function financeApi(method: string, url: string, params: Params, body: Body): Promise<FinanceApiResult> {
@@ -116,17 +118,28 @@ export async function financeApi(method: string, url: string, params: Params, bo
       }
     }
 
-    if (seg[0] === "bank-accounts" && M === "GET") {
-      const list = await bankAccounts();
-      if (seg[1]) {
-        const one = list.find((b) => b.id === seg[1]);
-        if (!one) throw new ApiError(404, "Account not found", "NOT_FOUND");
-        return data(one);
+    // ── Bank accounts, contra entries ──
+    if (seg[0] === "bank-accounts") {
+      const id = seg[1];
+      if (M === "GET" && !id) return data(await bankAccountList());
+      if (M === "GET" && id === "transfers") {
+        const r = await contraList(q);
+        return { ok: true, body: { success: true, ...r } };
       }
-      return data(list);
+      if (M === "GET" && seg[2] === "transactions") return data(await bankTransactions(id, q));
+      if (M === "GET" && seg[2] === "balance-history") return data(await bankBalanceHistory(id, q));
+      if (M === "GET" && id) return data(await bankAccountOne(id));
+      if (M === "POST" && id === "transfer") return entryBody(await transfer(user, body ?? {}));
+      if (M === "POST" && !id) return entryBody(await saveBank(user, null, body ?? {}));
+      if ((M === "PUT" || M === "PATCH") && id) return entryBody(await saveBank(user, id, body ?? {}));
+    }
+    // ── Reconciliation ──
+    if (seg[0] === "reconciliations") {
+      if (M === "GET" && !seg[1]) return data(await reconciliationList(q));
+      if (M === "GET") return data(await reconciliationOne(seg[1]));
+      if (M === "POST" && !seg[1]) return entryBody(await reconcile(user, body ?? {}));
     }
     if (seg[0] === "advances" && M === "GET" && !seg[1]) return data([]);
-    if (seg[0] === "reconciliations" && M === "GET" && !seg[1]) return data([]);
     if (seg[0] === "settings" && seg[1] === "public") return data(await publicSettings());
     if (seg[0] === "settings" && !seg[1] && M === "GET") return data(await publicSettings());
 
@@ -286,4 +299,110 @@ async function deleteDraft(user: User, id: string) {
   if (!gone) throw new ApiError(404, "Journal entry not found", "NOT_FOUND");
   await audit(db, user, "delete", "journal_entry", n, `${gone.entryNo} · ${gone.narration}`);
   revalidateBooks();
+}
+
+/* ───────────── Bank accounts, contra, reconciliation (migration 0043) ───────────── */
+
+async function needBanking() {
+  if (!(await features()).banking) throw new ApiError(400, "Bank accounts need the database migration 0043_banking.");
+}
+
+async function saveBank(user: User, id: string | null, b: Record<string, unknown>) {
+  await needBanking();
+  const code = id ?? String(b.accountId ?? "");
+  const acct = (await chartOfAccounts()).find((a) => a.code === code);
+  if (!acct) throw new ApiError(400, "Choose the ledger account this bank account is kept in");
+  if (acct.kind !== "asset" || COMPUTED.has(code)) throw new ApiError(400, "A bank or cash account must be an asset account");
+  const db = await getDb();
+  const B = schema.bankAccounts;
+  const [existing] = await db.select({ id: B.id }).from(B).where(eq(B.accountCode, code));
+  if (!id && existing && code !== A.cash && code !== A.bank) throw new ApiError(400, `${acct.name} already has a bank account`);
+  const t = (v: unknown) => (v == null || String(v).trim() === "" ? null : String(v).trim());
+  const ifsc = t(b.iban)?.replace(/\s+/g, "").toUpperCase() ?? null;
+  if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new ApiError(400, "IFSC is 11 characters, like SBIN0070123");
+  const opening = b.opening_balance === undefined ? undefined : round2(Number(b.opening_balance) || 0);
+  const openingDate = b.opening_date === undefined ? undefined : t(b.opening_date)?.slice(0, 10) ?? null;
+  const values = {
+    ...(b.bank_name !== undefined ? { bankName: t(b.bank_name) } : {}),
+    ...(b.account_number !== undefined ? { accountNumber: t(b.account_number) } : {}),
+    ...(b.iban !== undefined ? { ifsc } : {}),
+    ...(b.swift_code !== undefined ? { upi: t(b.swift_code) } : {}),
+    ...(b.is_cash !== undefined ? { isCash: Boolean(b.is_cash) } : {}),
+    ...(opening !== undefined ? { openingBalance: opening } : {}),
+    ...(openingDate !== undefined ? { openingDate } : {}),
+    ...(b.isActive !== undefined ? { active: Boolean(b.isActive) } : {}),
+  };
+  if (existing) await db.update(B).set({ ...values, updatedAt: new Date() }).where(eq(B.id, existing.id));
+  else await db.insert(B).values({ accountCode: code, isCash: code === A.cash, ...values, createdBy: user.name });
+  await audit(db, user, existing ? "update" : "create", "bank_account", code, `${code} ${acct.name}${opening ? ` · opening ₹${opening}` : ""}`);
+  revalidateBooks();
+  return bankAccountOne(code);
+}
+
+async function transfer(user: User, b: Record<string, unknown>) {
+  await needStatus();
+  await needBanking();
+  const fromCode = String(b.fromAccountId ?? "");
+  const toCode = String(b.toAccountId ?? "");
+  const amount = round2(Number(b.amount) || 0);
+  const fee = round2(Number(b.charges_amount) || 0);
+  const date = String(b.date ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiError(400, "Enter a valid date");
+  if (!fromCode || !toCode || fromCode === toCode) throw new ApiError(400, "Choose two different accounts");
+  if (amount <= 0) throw new ApiError(400, "Enter an amount above zero");
+  if (fee < 0) throw new ApiError(400, "Bank charges can't be negative");
+  const banks = await bankAccountList();
+  const from = banks.find((x) => x.id === fromCode);
+  const to = banks.find((x) => x.id === toCode);
+  if (!from || !to) throw new ApiError(400, "Both sides must be a cash or bank account");
+  const chargesCode = fee > 0 ? String(b.charges_account_id ?? "") || A.bankCharges : null;
+  const lines = [
+    { account: toCode, debit: amount, credit: 0, note: null as string | null },
+    { account: fromCode, debit: 0, credit: amount, note: null as string | null },
+  ];
+  if (fee > 0 && chargesCode) {
+    const payer = from.is_cash ? toCode : fromCode; // a cash deposit's fee comes out of the receiving bank
+    lines.push({ account: chargesCode, debit: fee, credit: 0, note: "Bank charges" }, { account: payer, debit: 0, credit: fee, note: "Bank charges" });
+  }
+  await cleanLines(lines.map((l) => ({ accountId: l.account, debit: l.debit, credit: l.credit, description: l.note })), true);
+  const memo = String(b.memo ?? "").trim() || `Transfer: ${from.account.name} to ${to.account.name}`;
+  const reference = String(b.reference ?? "").trim() || null;
+  const db = await getDb();
+  const J = schema.journalEntries;
+  const row = await db.transaction(async (tx) => {
+    const entryNo = `CT-${pad(await nextNumber(tx, "CT"))}`;
+    const [r] = await tx
+      .insert(J)
+      .values({ entryNo, date, narration: memo, status: "Posted", postedBy: user.name, postedAt: new Date(), voucherType: "Contra", reference, createdBy: user.name })
+      .returning({ id: J.id, entryNo: J.entryNo });
+    await tx.insert(schema.journalLines).values(lines.map((l) => ({ entryId: r.id, accountCode: l.account, debit: l.debit, credit: l.credit, note: l.note })));
+    await audit(tx, user, "create", "journal_entry", r.id, `Contra ${entryNo} ₹${amount} · ${memo}`);
+    return r;
+  });
+  revalidateBooks();
+  return getEntry(`journal.${row.id}`);
+}
+
+async function reconcile(user: User, b: Record<string, unknown>) {
+  await needBanking();
+  const code = String(b.bankAccountId ?? "");
+  const date = String(b.statement_date ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiError(400, "Enter the statement date");
+  const balance = round2(Number(b.statement_closing_balance));
+  if (!Number.isFinite(balance)) throw new ApiError(400, "Enter the statement closing balance");
+  const ids = Array.isArray(b.journalLineIds) ? b.journalLineIds.map(String) : [];
+  if (!ids.length) throw new ApiError(400, "Tick the entries that are on the statement");
+  const banks = await bankAccountList();
+  if (!banks.some((x) => x.id === code)) throw new ApiError(400, "Choose a bank or cash account");
+  await loadBanks();
+  const { keys } = await lineKeys(code, ids, date);
+  const db = await getDb();
+  const R = schema.bankReconciliations;
+  const done = new Set((await db.select({ cleared: R.cleared }).from(R).where(eq(R.accountCode, code))).flatMap((r) => r.cleared ?? []));
+  const fresh = keys.filter((k) => !done.has(k));
+  if (!fresh.length) throw new ApiError(400, "Those entries are already reconciled");
+  const [row] = await db.insert(R).values({ accountCode: code, statementDate: date, statementBalance: balance, status: "Completed", cleared: fresh, createdBy: user.name }).returning({ id: R.id });
+  await audit(db, user, "create", "bank_reconciliation", row.id, `${code} statement ${date} · ₹${balance} · ${fresh.length} entries`);
+  revalidateBooks();
+  return reconciliationOne(String(row.id));
 }

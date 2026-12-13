@@ -321,7 +321,7 @@ export default function ExportModal<T = any>({
                   className={cn(
                     'px-3 py-2 rounded-lg border text-center font-semibold cursor-pointer transition-all text-xs',
                     format === 'xlsx'
-                      ? 'border-brand bg-orange-50/50 dark:bg-orange-950/20 text-brand font-bold'
+                      ? 'border-brand bg-brand/5 dark:bg-brand/20 text-brand font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:border-slate-300'
                   )}
                 >
@@ -335,7 +335,7 @@ export default function ExportModal<T = any>({
                   className={cn(
                     'px-3 py-2 rounded-lg border text-center font-semibold cursor-pointer transition-all text-xs',
                     format === 'csv'
-                      ? 'border-brand bg-orange-50/50 dark:bg-orange-950/20 text-brand font-bold'
+                      ? 'border-brand bg-brand/5 dark:bg-brand/20 text-brand font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:border-slate-300'
                   )}
                 >
@@ -349,7 +349,7 @@ export default function ExportModal<T = any>({
                   className={cn(
                     'px-3 py-2 rounded-lg border text-center font-semibold cursor-pointer transition-all text-xs',
                     format === 'pdf'
-                      ? 'border-brand bg-orange-50/50 dark:bg-orange-950/20 text-brand font-bold'
+                      ? 'border-brand bg-brand/5 dark:bg-brand/20 text-brand font-bold'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:border-slate-300'
                   )}
                 >

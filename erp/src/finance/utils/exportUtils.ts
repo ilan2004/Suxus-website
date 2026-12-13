@@ -32,7 +32,7 @@ const BRAND = {
   badText: 'FF991B1B',    // red-800
 } as const;
 
-const BRAND_HEX = '#E8450F';
+const BRAND_HEX = '#153d33';
 const INK_HEX = '#1E293B';
 const SUBTLE_HEX = '#64748B';
 const BORDER_RGB: [number, number, number] = [226, 232, 240];

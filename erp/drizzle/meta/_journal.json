@@ -302,6 +302,13 @@
       "when": 1797155441024,
       "tag": "0042_journal_status",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797161780951,
+      "tag": "0043_banking",
+      "breakpoints": true
     }
   ]
 }

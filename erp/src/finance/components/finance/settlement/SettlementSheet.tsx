@@ -409,7 +409,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                       <AlertDescription className="space-y-1.5 text-xs">
                         <p>{cur()} {formatMoney(unallocated)} is more than the open invoices.</p>
                         <label className="flex cursor-pointer items-start gap-2">
-                          <input type="checkbox" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--brand,#FA634E)]" />
+                          <input type="checkbox" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--brand,#153d33)]" />
                           <span>
                             Keep the extra <span className="fin-num font-medium">{cur()} {formatMoney(unallocated)}</span> as an advance from this customer — it's held for them and can be
                             used on their next invoice (Finance → Advances) or refunded.

@@ -392,7 +392,7 @@ export default function JournalEntryEditorPage() {
               variant="outline"
               size="sm"
               onClick={handleAddLine}
-              className="h-8 text-xs font-semibold text-[#FA634E] border-[#FA634E]/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20"
+              className="h-8 text-xs font-semibold text-[#153d33] border-[#153d33]/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20"
             >
               <Plus className="w-3.5 h-3.5 mr-1" /> Add Line
             </Button>

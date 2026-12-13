@@ -2,7 +2,7 @@
 /*
  * react-router-dom stand-ins for the finance screens ported from MERCON, on top of Next's App Router.
  * Paths are the same as in MERCON (/finance/…); the few MERCON screens SUXUS does not have are sent to the
- * nearest SUXUS screen (invoices → orders, bills → purchases, bank accounts → cash book).
+ * nearest SUXUS screen (invoices → orders, bills → purchases).
  */
 import NextLink from "next/link";
 import { useParams as useNextParams, usePathname, useRouter, useSearchParams as useNextSearchParams } from "next/navigation";
@@ -13,9 +13,6 @@ const ELSEWHERE: [RegExp, string][] = [
   [/^\/finance\/credit-notes(\/.*)?$/, "/orders"],
   [/^\/finance\/bills(\/.*)?$/, "/purchases"],
   [/^\/finance\/supplier-credits(\/.*)?$/, "/suppliers"],
-  [/^\/finance\/bank-accounts(\/.*)?$/, "/cash-book"],
-  [/^\/finance\/contra(\/.*)?$/, "/cash-book"],
-  [/^\/finance\/reconciliation(\/.*)?$/, "/cash-book"],
   [/^\/finance\/expenses(\/.*)?$/, "/setup-expenses"],
   [/^\/finance\/advances(\/.*)?$/, "/finance/journal-entries"],
   [/^\/finance\/periods(\/.*)?$/, "/finance/journal-entries"],

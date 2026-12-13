@@ -109,9 +109,9 @@ export default function CashFlowPage() {
             <div className="bg-card p-4 rounded-xl border border-border shadow-xs flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Closing Cash</p>
-                <p className="text-xl font-bold font-mono text-[#FA634E] mt-1">{cur()} {formatMoney(report.closing_cash)}</p>
+                <p className="text-xl font-bold font-mono text-[#153d33] mt-1">{cur()} {formatMoney(report.closing_cash)}</p>
               </div>
-              <div className="p-2.5 rounded-lg bg-orange-50 text-[#FA634E]">
+              <div className="p-2.5 rounded-lg bg-orange-50 text-[#153d33]">
                 <TrendingUp className="w-5 h-5" />
               </div>
             </div>
@@ -228,7 +228,7 @@ export default function CashFlowPage() {
                   <span>Cash & Cash Equivalents at Beginning of Period</span>
                   <span className="font-mono">{formatMoney(report.opening_cash)}</span>
                 </div>
-                <div className="flex justify-between font-extrabold text-[#FA634E] text-base pt-1">
+                <div className="flex justify-between font-extrabold text-[#153d33] text-base pt-1">
                   <span>Cash & Cash Equivalents at End of Period</span>
                   <span className="font-mono">{formatMoney(report.closing_cash)}</span>
                 </div>

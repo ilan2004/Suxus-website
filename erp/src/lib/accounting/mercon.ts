@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
@@ -26,7 +27,7 @@ export class ApiError extends Error {
   }
 }
 
-const TYPE: Record<AccountKind, "Asset" | "Liability" | "Equity" | "Revenue" | "Expense"> = {
+export const TYPE: Record<AccountKind, "Asset" | "Liability" | "Equity" | "Revenue" | "Expense"> = {
   asset: "Asset",
   liability: "Liability",
   equity: "Equity",
@@ -50,15 +51,35 @@ export const headerId = (kind: AccountKind, group: AccountGroup) => `H-${kind}-$
 const headerOf = (a: Account) => HEADERS.find((h) => h.kind === a.kind && h.group === a.group)!;
 
 export const entryId = (key: string) => key.replace(":", ".");
-const num = (v: unknown) => (v == null || v === "" ? null : Number(v));
-const str = (v: unknown) => (v == null || v === "" ? null : String(v));
-const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
+export const num = (v: unknown) => (v == null || v === "" ? null : Number(v));
+export const str = (v: unknown) => (v == null || v === "" ? null : String(v));
+export const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const iso = (d: string) => `${d}T00:00:00.000Z`;
 const EPOCH = "2000-01-01T00:00:00.000Z";
 
 const CASH_RE = /cash|bank|upi|wallet|petty/i;
+type BankRow = typeof schema.bankAccounts.$inferSelect;
+/** Bank / cash details (Finance → Bank accounts), by ledger account code. Loaded per request by loadBanks(). */
+let BANKS = new Map<string, BankRow>();
+let CLEARED = new Map<string, string>(); // "<entry key>|<code>" → reconciliation id
+type RecRow = typeof schema.bankReconciliations.$inferSelect;
+let RECS: RecRow[] = [];
+export const loadBanks = cache(async () => {
+  const f = await features();
+  if (!f.banking) {
+    BANKS = new Map();
+    CLEARED = new Map();
+    RECS = [];
+    return;
+  }
+  const db = await getDb();
+  BANKS = new Map((await db.select().from(schema.bankAccounts)).map((b) => [b.accountCode, b]));
+  RECS = await db.select().from(schema.bankReconciliations).orderBy(asc(schema.bankReconciliations.statementDate), asc(schema.bankReconciliations.id));
+  CLEARED = new Map();
+  for (const r of RECS) for (const k of r.cleared ?? []) CLEARED.set(k, String(r.id));
+});
 function isCashAccount(a: Account) {
-  return a.code === A.cash || a.code === A.bank || (a.kind === "asset" && a.group === "current" && !a.system && CASH_RE.test(a.name));
+  return a.code === A.cash || a.code === A.bank || BANKS.has(a.code) || (a.kind === "asset" && a.group === "current" && !a.system && CASH_RE.test(a.name));
 }
 function cashFlowCategory(a: Account): "Operating" | "Investing" | "Financing" | null {
   if (a.kind === "income" || a.kind === "expense" || isCashAccount(a) || COMPUTED.has(a.code)) return null;
@@ -110,6 +131,7 @@ function accountRef(a: Account) {
 /* ───────────── Accounts ───────────── */
 
 export async function listAccounts(q: Q) {
+  await loadBanks();
   const entries = await allEntries();
   const { chart } = await chartFor(entries);
   const all = sums(entries, null, null);
@@ -217,7 +239,7 @@ export async function listPeriods() {
 
 /* ───────────── Journal entries ───────────── */
 
-type Manual = { id: number; entryNo: string; date: string; narration: string; status: string; createdBy: string | null; postedBy: string | null; postedAt: Date | null; voidReason: string | null; createdAt: Date; updatedAt: Date };
+type Manual = { id: number; entryNo: string; date: string; narration: string; status: string; voucherType: string; reference: string | null; createdBy: string | null; postedBy: string | null; postedAt: Date | null; voidReason: string | null; createdAt: Date; updatedAt: Date };
 
 async function manualEntries() {
   const f = await features();
@@ -234,6 +256,7 @@ async function manualEntries() {
       createdAt: J.createdAt,
       updatedAt: J.updatedAt,
       ...(f.journalStatus ? { status: J.status, postedBy: J.postedBy, postedAt: J.postedAt, voidReason: J.voidReason } : {}),
+      ...(f.banking ? { voucherType: J.voucherType, reference: J.reference } : {}),
     })
     .from(J)) as Partial<Manual>[];
   const lines = new Map<number, { accountCode: string; debit: number; credit: number; note: string | null; id: number }[]>();
@@ -243,7 +266,7 @@ async function manualEntries() {
     lines.set(l.entryId, list);
   }
   return {
-    rows: rows.map((r) => ({ status: "Posted", postedBy: null, postedAt: null, voidReason: null, ...r }) as Manual),
+    rows: rows.map((r) => ({ status: "Posted", postedBy: null, postedAt: null, voidReason: null, voucherType: "JV", reference: null, ...r }) as Manual),
     lines,
   };
 }
@@ -273,6 +296,10 @@ async function everyEntry() {
   return out;
 }
 
+// A contra voucher is a manual journal numbered CT-####; without its row at hand the number tells.
+const sourceType = (e: JEntry, m?: Manual) =>
+  e.source !== "journal" ? e.source : (m ? m.voucherType === "Contra" : /^CT-/.test(e.ref)) ? "Contra" : "Manual";
+
 function shapeEntry(x: { e: JEntry; m?: Manual }, byCode: Map<string, Account>, full = false) {
   const { e, m } = x;
   const id = entryId(e.key);
@@ -285,9 +312,10 @@ function shapeEntry(x: { e: JEntry; m?: Manual }, byCode: Map<string, Account>, 
     status: (m?.status ?? "Posted") as "Draft" | "Posted" | "Voided",
     periodId: e.date.slice(0, 7),
     period: period(e.date.slice(0, 7)),
-    source_type: e.source === "journal" ? "Manual" : e.source,
+    source_type: sourceType(e, m),
     source_id: e.href,
-    source_label: SOURCE_LABEL[e.source],
+    source_label: m?.voucherType === "Contra" ? "Contra" : SOURCE_LABEL[e.source],
+    reference: m?.reference ?? null,
     void_reason: m?.voidReason ?? null,
     lines: e.lines.map((l, i) => {
       const a = byCode.get(l.account);
@@ -304,6 +332,8 @@ function shapeEntry(x: { e: JEntry; m?: Manual }, byCode: Map<string, Account>, 
         credit: l.credit,
         currency: "INR",
         description: l.note ?? l.party ?? null,
+        reconciled: CLEARED.has(`${e.key}|${l.account}`),
+        reconciliation_id: CLEARED.get(`${e.key}|${l.account}`) ?? null,
         createdAt: at,
       };
     }),
@@ -316,6 +346,7 @@ function shapeEntry(x: { e: JEntry; m?: Manual }, byCode: Map<string, Account>, 
 }
 
 export async function listJournal(q: Q) {
+  await loadBanks();
   const all = await everyEntry();
   const { byCode } = await chartFor(all.map((x) => x.e));
   const status = str(q.status);
@@ -328,7 +359,7 @@ export async function listJournal(q: Q) {
   let list = all.filter(({ e, m }) => {
     const st = m?.status ?? "Posted";
     if (status && status !== "all" && st !== status) return false;
-    if (source && source !== "all" && (e.source === "journal" ? "Manual" : e.source) !== source) return false;
+    if (source && source !== "all" && sourceType(e, m) !== source) return false;
     if (account && account !== "all" && !e.lines.some((l) => l.account === account)) return false;
     if (pid && pid !== "all" && e.date.slice(0, 7) !== pid) return false;
     if (from && e.date < from) return false;
@@ -346,6 +377,7 @@ export async function listJournal(q: Q) {
 }
 
 export async function getEntry(id: string) {
+  await loadBanks();
   const all = await everyEntry();
   const x = all.find((y) => entryId(y.e.key) === id);
   if (!x) throw new ApiError(404, "Journal entry not found", "NOT_FOUND");
@@ -423,6 +455,7 @@ export async function profitLossReport(q: Q) {
 }
 
 export async function balanceSheetReport(q: Q) {
+  await loadBanks();
   const to = day(q.as_of) ?? today();
   const bs = await balanceSheet(to);
   const line = (l: { account: Account; amount: number }) => ({ ...accountRef(l.account), is_bank_or_cash: isCashAccount(l.account), kind: l.account.group, amount: l.amount });
@@ -452,6 +485,7 @@ export async function balanceSheetReport(q: Q) {
 }
 
 export async function cashFlowReport(q: Q) {
+  await loadBanks();
   const entries = await allEntries();
   const from = day(q.date_from) ?? (await firstBookDate());
   const to = day(q.date_to) ?? today();
@@ -522,7 +556,7 @@ export async function generalLedger(q: Q) {
     });
   }
   const filtered = rows.filter((r) => {
-    const st = r.e.source === "journal" ? "Manual" : r.e.source;
+    const st = sourceType(r.e);
     if (sources?.length && !sources.includes(st)) return false;
     if (side === "debit" && r.debit <= 0) return false;
     if (side === "credit" && r.credit <= 0) return false;
@@ -553,7 +587,7 @@ export async function generalLedger(q: Q) {
       ref_id: r.e.ref,
       memo: r.e.narration,
       description: r.note,
-      source_type: r.e.source === "journal" ? "Manual" : r.e.source,
+      source_type: sourceType(r.e),
       source_id: r.e.href,
       debit: r.debit,
       credit: r.credit,
@@ -805,51 +839,7 @@ export async function customerStatement(q: Q) {
   };
 }
 
-/* ───────────── Cash and bank ───────────── */
-
-export async function bankAccounts() {
-  const entries = await allEntries();
-  const { chart } = await chartFor(entries);
-  const t = today();
-  const monthStart = `${t.slice(0, 7)}-01`;
-  const created = iso(await firstBookDate());
-  return chart.filter(isCashAccount).map((a) => {
-    let bal = 0;
-    let mIn = 0;
-    let mOut = 0;
-    const series = new Map<string, number>();
-    for (const e of entries) {
-      for (const l of e.lines) {
-        if (l.account !== a.code) continue;
-        bal += l.debit - l.credit;
-        if (e.date >= monthStart) {
-          mIn += l.debit;
-          mOut += l.credit;
-        }
-        series.set(e.date, round2(bal));
-      }
-    }
-    return {
-      id: a.code,
-      accountId: a.code,
-      account: { id: a.code, account_code: a.code, name: a.name, account_type: "Asset", is_postable: true, isActive: true },
-      bank_name: a.code === A.cash ? null : a.name,
-      account_number: null,
-      is_cash: a.code === A.cash || /cash|petty/i.test(a.name),
-      opening_balance: 0,
-      currency: "INR",
-      ledger_balance: round2(bal),
-      book_balance: round2(bal),
-      month_in: round2(mIn),
-      month_out: round2(mOut),
-      unreconciled_count: 0,
-      balance_series: [...series].slice(-60).map(([date, balance]) => ({ date, balance })),
-      isActive: true,
-      createdAt: created,
-      updatedAt: created,
-    };
-  });
-}
+/* Cash and bank: see ./banking.ts */
 
 export async function publicSettings() {
   const { shop } = await getSettings();
@@ -871,3 +861,9 @@ export async function publicSettings() {
     phone: shop.phone,
   };
 }
+
+export const bankMap = () => BANKS;
+export const clearedMap = () => CLEARED;
+export const reconciliations = () => RECS;
+export { isCashAccount, everyEntry, shapeEntry, chartFor, iso, sums, sourceType };
+export type { BankRow, RecRow, Manual };

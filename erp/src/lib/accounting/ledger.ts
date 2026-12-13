@@ -514,6 +514,25 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
     }
   }
 
+  // Opening balance of a bank / cash account (Finance → Bank accounts), on its opening date
+  if (f.banking) {
+    for (const b of await db
+      .select({ code: S.bankAccounts.accountCode, amount: S.bankAccounts.openingBalance, date: S.bankAccounts.openingDate, bank: S.bankAccounts.bankName, day: istDate(`"bank_accounts"."created_at"`) })
+      .from(S.bankAccounts)) {
+      const amount = r(b.amount);
+      if (!amount) continue;
+      push({
+        key: `bank_opening:${b.code}`,
+        date: b.date ?? b.day,
+        ref: `OB-${b.code}`,
+        narration: `Opening balance${b.bank ? ` · ${b.bank}` : ""}`,
+        source: "bank_opening",
+        href: `/finance/bank-accounts/${encodeURIComponent(b.code)}`,
+        lines: [dr(b.code, amount), cr(A.openingBalances, amount)],
+      });
+    }
+  }
+
   // Money owed to suppliers before the books started — dated on the first day of the books
   const openings = await db
     .select({ id: S.suppliers.id, name: S.suppliers.name, openingBalance: S.suppliers.openingBalance, day: istDate(`"suppliers"."created_at"`) })
@@ -546,6 +565,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
     incentive: 10,
     supplier_payment: 11,
     cash: 12,
+    bank_opening: 0,
     journal: 13,
   };
   return out.sort((a, b) => a.date.localeCompare(b.date) || order[a.source] - order[b.source] || a.key.localeCompare(b.key, undefined, { numeric: true }));

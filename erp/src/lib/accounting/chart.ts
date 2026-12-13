@@ -76,6 +76,7 @@ export const A = {
   electricity: "6110",
   transport: "6120",
   marketing: "6130",
+  bankCharges: "6140",
   preOpening: "6200",
   depreciation: "6300",
   otherExpense: "6900",
@@ -122,6 +123,7 @@ export const SYSTEM_ACCOUNTS: Account[] = [
   sys(A.electricity, "Electricity", "expense", "indirect", "കറന്റ്"),
   sys(A.transport, "Transport", "expense", "indirect"),
   sys(A.marketing, "Printing & marketing", "expense", "indirect"),
+  sys(A.bankCharges, "Bank charges", "expense", "indirect", "ബാങ്ക് ചാർജ്"),
   sys(A.preOpening, "Pre-opening & setup expenses", "expense", "indirect"),
   sys(A.depreciation, "Depreciation", "expense", "indirect", "തേയ്മാനം"),
   sys(A.otherExpense, "Other expenses", "expense", "indirect", "മറ്റ് ചെലവുകൾ"),
@@ -213,6 +215,7 @@ export type Source =
   | "opening_stock"
   | "partner_fabric"
   | "cash"
+  | "bank_opening"
   | "journal";
 
 export const SOURCE_LABEL: Record<Source, string> = {
@@ -229,5 +232,6 @@ export const SOURCE_LABEL: Record<Source, string> = {
   opening_stock: "Opening stock",
   partner_fabric: "Partner's fabric",
   cash: "Cash / bank",
+  bank_opening: "Bank opening balance",
   journal: "Journal voucher",
 };

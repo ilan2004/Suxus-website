@@ -210,7 +210,7 @@ export function Combobox({
           ref={triggerRef}
           onKeyDown={handleTriggerKeyDown}
           className={cn(
-            'h-10 w-full justify-between text-xs font-medium border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl px-3.5 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-[#FA634E] focus-visible:outline-none focus-visible:border-[#FA634E]',
+            'h-10 w-full justify-between text-xs font-medium border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl px-3.5 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-[#153d33] focus-visible:outline-none focus-visible:border-[#153d33]',
             hasError && 'border-red-500 ring-2 ring-red-500/30 bg-red-50/20 dark:bg-red-950/20 text-red-900 dark:text-red-200',
             !selected && 'text-slate-400 dark:text-slate-500 font-normal',
             triggerClassName || className
@@ -293,7 +293,7 @@ export function Combobox({
                       className={cn(
                         'flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors text-xs my-0.5 select-none',
                         isHighlighted
-                          ? 'bg-orange-50 dark:bg-orange-950/40 text-brand font-bold ring-1 ring-brand/30'
+                          ? 'bg-brand/5 dark:bg-brand/30 text-brand font-bold ring-1 ring-brand/30'
                           : isSelected
                           ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold'
                           : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300',

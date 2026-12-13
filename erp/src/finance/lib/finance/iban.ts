@@ -4,11 +4,8 @@
  */
 export function formatIban(raw: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  const chunks: string[] = [];
-  for (let i = 0; i < cleaned.length; i += 4) {
-    chunks.push(cleaned.slice(i, i + 4));
-  }
-  return chunks.join(' ');
+  // SUXUS stores an IFSC here (11 characters, read as one code), so it is not split into blocks.
+  return cleaned;
 }
 
 /**

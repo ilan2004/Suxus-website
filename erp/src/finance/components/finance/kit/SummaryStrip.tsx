@@ -64,6 +64,22 @@ export function SummaryStrip({
 
                 {isLoading ? (
                   <Skeleton className="h-7 w-28 my-1" />
+                ) : typeof item.value === 'string' && !/^-?\d+(\.\d+)?$/.test(item.value.trim()) ? (
+                  // Already-formatted text ("₹55,700.00", "2 accounts"): show as is.
+                  <span
+                    className={cn(
+                      'fin-num inline-flex items-baseline text-[15px] font-semibold',
+                      item.tone === 'positive'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : item.tone === 'negative'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : item.tone === 'muted'
+                            ? 'text-muted-foreground'
+                            : 'text-foreground'
+                    )}
+                  >
+                    {item.value}
+                  </span>
                 ) : (
                   <MoneyText
                     value={item.value}

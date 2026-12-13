@@ -1253,6 +1253,10 @@ export const journalEntries = pgTable(
     postedBy: text("posted_by"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     voidReason: text("void_reason"),
+    /** JV (journal voucher) | Contra (money moved between cash and bank). 0043 */
+    voucherType: text("voucher_type").notNull().default("JV"),
+    /** Deposit slip / cheque / UTR number of a contra entry. 0043 */
+    reference: text("reference"),
     createdBy: text("created_by"),
     updatedBy: text("updated_by"),
     createdAt: created(),
@@ -1276,3 +1280,34 @@ export const journalLines = pgTable(
   },
   (t) => [index("journal_lines_entry_idx").on(t.entryId), index("journal_lines_account_idx").on(t.accountCode)],
 );
+
+/** Bank / cash details of a cash-type ledger account (1000 Cash in hand, 1010 Bank / UPI, or one the owner adds). 0043 */
+export const bankAccounts = pgTable("bank_accounts", {
+  id: serial("id").primaryKey(),
+  accountCode: text("account_code").notNull().unique(),
+  bankName: text("bank_name"),
+  accountNumber: text("account_number"),
+  ifsc: text("ifsc"),
+  upi: text("upi"),
+  isCash: boolean("is_cash").notNull().default(false),
+  /** Balance on the opening date, before anything in the books (Dr this account, Cr Opening balances). */
+  openingBalance: money("opening_balance").notNull().default(0),
+  openingDate: date("opening_date"),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+
+/** A bank statement matched against the books: the entries ticked as on the statement up to its date. 0043 */
+export const bankReconciliations = pgTable("bank_reconciliations", {
+  id: serial("id").primaryKey(),
+  accountCode: text("account_code").notNull(),
+  statementDate: date("statement_date").notNull(),
+  statementBalance: money("statement_balance").notNull(),
+  status: text("status").notNull().default("Completed"),
+  /** "<entry key>|<account code>" of every cleared line */
+  cleared: jsonb("cleared").$type<string[]>().notNull().default([]),
+  createdBy: text("created_by"),
+  createdAt: created(),
+});

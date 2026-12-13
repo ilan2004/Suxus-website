@@ -293,7 +293,7 @@ export const DataTableContent = function DataTable<T>({
                   <Badge 
                     variant="outline" 
                     className={cn(
-                      "bg-orange-50/90 dark:bg-orange-950/40 text-[#FA634E] dark:text-orange-400 border-orange-200/80 dark:border-orange-800/60 text-[11px] font-mono font-bold px-2.5 py-0.5 shadow-2xs",
+                      "bg-emerald-50/90 dark:bg-emerald-950/40 text-[#153d33] dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/60 text-[11px] font-mono font-bold px-2.5 py-0.5 shadow-2xs",
                       recordCountClassName
                     )}
                   >

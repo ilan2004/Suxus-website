@@ -52,8 +52,10 @@ export async function corporateList() {
     .from(CO)
     .orderBy(desc(CO.date), desc(CO.id));
   return rows.map((r) => {
-    const { total } = companyBill(r, { pieces: r.pieces, ratePieces: r.ratePieces, ordersDue: r.ordersDue });
-    return { ...r, amount: total, total, balance: round2(total - r.received) };
+    const bill = companyBill(r, { pieces: r.pieces, ratePieces: r.ratePieces, ordersDue: r.ordersDue });
+    const { total } = bill;
+    // rateTotal + logoTotal = what the company order itself earns; ordersDue = staff stitching orders it pays for
+    return { ...r, amount: total, total, rateTotal: bill.rateTotal, logoTotal: bill.logoTotal, discount: bill.discount, balance: round2(total - r.received) };
   });
 }
 export type CorporateListRow = NonNullable<Awaited<ReturnType<typeof corporateList>>>[number];

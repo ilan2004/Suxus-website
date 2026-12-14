@@ -178,8 +178,21 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
     })
     .from(S.orders)
     .where(ne(S.orders.status, "Cancelled"));
+  // A staff member's own order billed to his company (Corporate Orders): what he has not paid is owed by the company
+  const billedTo = new Map<number, { company: string; paid: number }>();
+  if (f.coOrder) {
+    const res = await db.execute(
+      sql`select cs.order_id as id, co.company_name as company, coalesce((select sum(p.amount) from payments p where p.order_id = cs.order_id), 0) as paid from corporate_staff cs join corporate_orders co on co.id = cs.corporate_order_id where cs.order_id is not null`,
+    );
+    for (const x of (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: number; company: string; paid: number | string }[])
+      billedTo.set(Number(x.id), { company: x.company, paid: Number(x.paid) });
+  }
   for (const o of orders) {
     const fabric = r(o.fabricAmount);
+    const co = billedTo.get(o.id);
+    const debtor = co
+      ? [dr(A.debtorsCustomers, r(co.paid), null, o.customerName || WALK_IN), dr(A.debtorsInstitutions, round2(r(o.total) - r(co.paid)), "billed to the company", co.company)]
+      : [dr(A.debtorsCustomers, r(o.total), null, o.customerName || WALK_IN)];
     push({
       key: `order:${o.id}`,
       date: o.date,
@@ -188,7 +201,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       source: "order",
       href: `/orders/${o.id}`,
       lines: [
-        dr(A.debtorsCustomers, r(o.total), null, o.customerName || WALK_IN),
+        ...debtor,
         dr(A.discount, r(o.discount)),
         cr(A.fabricSales, fabric, fabric ? "shop fabric" : null),
         cr(incomeForWork(o.workType), round2(r(o.total) + r(o.discount) - fabric)),
@@ -225,10 +238,15 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
         key: `corporate:${co.id}`,
         date: co.date,
         ref: co.orderNo,
-        narration: `Corporate order · ${co.companyName} · ${co.pieces} pcs × ₹${co.rate}`,
+        narration: `Corporate order · ${co.companyName} · ${co.ratePieces} pcs × ₹${co.rate}${co.logoTotal ? ` + logos ₹${co.logoTotal}` : ""}`,
         source: "corporate",
         href: `/corporate/${co.id}`,
-        lines: [dr(A.debtorsInstitutions, co.total, null, co.companyName), cr(A.corporate, co.total)],
+        // staff stitching orders it pays for are on those orders (owed by the company there) — not counted again here
+        lines: [
+          dr(A.debtorsInstitutions, round2(co.total - co.ordersDue), null, co.companyName),
+          dr(A.discount, co.discount),
+          cr(A.corporate, round2(co.rateTotal + co.logoTotal)),
+        ],
       });
     }
   }

@@ -15,7 +15,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Field } from "@/components/app/field";
 import { ListSelect } from "@/components/app/search-select";
 import { StatCard } from "@/components/app/stat-card";
-import { deleteAsset, saveAsset, type AssetInput } from "@/lib/actions/business";
+import { deleteAsset, deleteAssets, saveAsset, type AssetInput } from "@/lib/actions/business";
 import { fmtDate, num, rupees, today } from "@/lib/utils";
 
 type Row = { id: number; assetType: string; description: string; qty: number; unitValue: number; ownedBy: string; condition: string | null; valuationDate: string | null; remarks: string | null };
@@ -25,6 +25,17 @@ type Cloth = { id: number; code: string; brand: string; shade: string | null; pu
 export function AssetsView({ rows, lists, cloth }: { rows: Row[]; lists: { assetType: string[]; partner: string[] }; cloth: Cloth[] }) {
   const router = useRouter();
   const [edit, setEdit] = React.useState<AssetInput | null>(null);
+  const [picked, setPicked] = React.useState<Set<number>>(new Set());
+  const [deleting, startDelete] = React.useTransition();
+  const togglePick = (id: number) =>
+    setPicked((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  // Rows whose type is not one of the asset types in Settings — e.g. fabric lines an Excel import put here.
+  const odd = rows.filter((r) => !lists.assetType.includes(r.assetType));
   const value = (r: Row) => r.qty * r.unitValue;
   const clothValue = (c: Cloth) => c.purchaseMtr * c.costPerMtr;
   const clothTotal = cloth.reduce((s, c) => s + clothValue(c), 0);
@@ -35,6 +46,29 @@ export function AssetsView({ rows, lists, cloth }: { rows: Row[]; lists: { asset
     .filter((x) => x.v);
 
   const columns: ColumnDef<Row>[] = [
+    {
+      id: "pick",
+      header: () => (
+        <input
+          type="checkbox"
+          aria-label="Select all"
+          className="size-5 accent-[var(--primary)]"
+          checked={rows.length > 0 && picked.size === rows.length}
+          onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+        />
+      ),
+      enableSorting: false,
+      cell: ({ row }) => (
+        <input
+          type="checkbox"
+          data-no-row-click
+          aria-label="Select row"
+          className="size-5 accent-[var(--primary)]"
+          checked={picked.has(row.original.id)}
+          onChange={() => togglePick(row.original.id)}
+        />
+      ),
+    },
     { accessorKey: "assetType", header: "Type", cell: ({ row }) => <Badge variant="secondary">{row.original.assetType}</Badge> },
     { accessorKey: "description", header: "Description", cell: ({ row }) => <span className="font-medium">{row.original.description}</span> },
     { accessorKey: "qty", header: "Qty / m", meta: { align: "right" }, cell: ({ row }) => num(row.original.qty) },
@@ -110,13 +144,46 @@ export function AssetsView({ rows, lists, cloth }: { rows: Row[]; lists: { asset
         data={rows}
         onRowClick={(r) => setEdit({ ...r })}
         toolbar={
+          <>
+          {odd.length > 0 && picked.size === 0 && (
+            <Button variant="outline" onClick={() => setPicked(new Set(odd.map((r) => r.id)))}>
+              Select {odd.length} not-an-asset rows
+            </Button>
+          )}
+          {picked.size > 0 && (
+            <>
+              <Button variant="ghost" onClick={() => setPicked(new Set())}>
+                Clear ({picked.size})
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={deleting}
+                onClick={() => {
+                  const sel = rows.filter((r) => picked.has(r.id));
+                  const list = sel.slice(0, 25).map((r) => `• ${r.assetType} · ${r.description}  ${rupees(value(r))}`).join("\n");
+                  const more = sel.length > 25 ? `\n… and ${sel.length - 25} more` : "";
+                  if (!confirm(`Delete these ${sel.length} items (${rupees(sel.reduce((s, r) => s + value(r), 0))})?\n\n${list}${more}\n\nTheir journal entries go too, and they will not come back on the next Excel Merge import.`)) return;
+                  startDelete(async () => {
+                    const r = await deleteAssets([...picked]);
+                    if (!r.ok) return void toast.error(r.error);
+                    toast.success(`${r.data.deleted} deleted`);
+                    setPicked(new Set());
+                    router.refresh();
+                  });
+                }}
+              >
+                {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete selected ({picked.size})
+              </Button>
+            </>
+          )}
           <Button onClick={() => setEdit({ assetType: lists.assetType.find((a) => a !== "Fabric Stock") ?? lists.assetType[0], description: "", qty: 1, unitValue: 0, ownedBy: lists.partner[0], valuationDate: today() })}>
             <Plus /> Add item
           </Button>
+          </>
         }
         footer={(rs) => (
           <TableRow>
-            <TableCell colSpan={4}>{rs.length} items</TableCell>
+            <TableCell colSpan={5}>{rs.length} items</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + value(r), 0))}</TableCell>
             <TableCell colSpan={3} />
           </TableRow>

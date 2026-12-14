@@ -116,15 +116,27 @@ export async function saveAsset(input: AssetInput): Promise<Result<null>> {
   return ok(null);
 }
 
-export async function deleteAsset(id: number): Promise<Result<null>> {
+export async function deleteAsset(id: number): Promise<Result<{ deleted: number }>> {
+  return deleteAssets([id]);
+}
+
+/** Deletes one or more opening-stock items (and so their journal entries). Remembered, so a Merge import of the Excel will not add them back. */
+export async function deleteAssets(ids: number[]): Promise<Result<{ deleted: number }>> {
   const user = await requireUser({ can: "money" });
+  const clean = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))];
+  if (!clean.length) return fail("Nothing selected");
   const db = await getDb();
-  await rememberDeleted(db, "opening_stock", [id]);
-  await db.delete(schema.openingStock).where(eq(schema.openingStock.id, id));
-  await audit(db, user, "delete", "opening_stock", id);
+  const deleted = await db.transaction(async (tx) => {
+    await rememberDeleted(tx, "opening_stock", clean);
+    const rows = await tx.delete(schema.openingStock).where(inArray(schema.openingStock.id, clean)).returning({ id: schema.openingStock.id, description: schema.openingStock.description });
+    for (const r of rows) await audit(tx, user, "delete", "opening_stock", r.id, r.description);
+    return rows.length;
+  });
   revalidatePath("/opening-stock");
   revalidatePath("/capital");
-  return ok(null);
+  revalidatePath("/accounts");
+  revalidatePath("/finance");
+  return ok({ deleted });
 }
 
 /* ───── Incentive payouts ───── */

@@ -94,6 +94,31 @@ function headerCol(ws: ExcelJS.Worksheet | undefined, re: RegExp) {
 }
 const ENTRY_ID = /entry\s*id/i;
 
+/**
+ * Fabric Stock columns by heading. The ERP's own export is recognised by its "Total Cost" / "Balance Mtr" headings;
+ * anything else is read as the Daily Operations Book (its fixed column numbers, where a heading is not found).
+ */
+function fabricColumns(sheet: ExcelJS.Worksheet | undefined) {
+  const h = (re: RegExp) => headerCol(sheet, re);
+  const isExport = h(/^total\s*cost/i) != null && h(/^balance\s*m/i) != null;
+  const pick = (re: RegExp, book: number | null) => h(re) ?? (isExport ? null : book);
+  return {
+    code: pick(/fabric\s*code|^code$/i, 1),
+    barcode: pick(/^barcode/i, 2),
+    brand: pick(/^brand|quality/i, 3),
+    type: pick(/^type$/i, 4),
+    shade: pick(/^shade/i, 5),
+    supplier: pick(/^supplier/i, 6),
+    purchaseDate: pick(/purchase\s*date/i, 7),
+    purchaseMtr: pick(/purchase\s*m(e)?tr|^bought/i, 8),
+    costPerMtr: pick(/^cost\s*(\/|per)\s*m/i, 9),
+    saleRate: pick(/^sale\s*rate/i, 11),
+    remarks: pick(/^remarks/i, 15),
+    composition: pick(/^composition/i, 17),
+    colourFamily: pick(/colou?r\s*family/i, 18),
+  };
+}
+
 /** Removes pictures / drawings / comments — the import only needs cell values, and ExcelJS can crash on some drawings. */
 async function stripDrawings(buffer: ArrayBuffer) {
   const JSZip = (await import("jszip")).default;
@@ -454,25 +479,31 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
   {
     const comps = (await getSettings()).compositions;
     const supplierOf = (remarks: unknown) => String(remarks ?? "").match(/Supplier:\s*([^·]+)/)?.[1]?.trim() ?? "";
-    const parsed = rows(ws("Fabric Stock"), [3]).map((r) => {
-      const composition = str(r.getCell(17).value) ?? "Other";
-      const supplier = str(r.getCell(6).value);
+    // Columns are found by their heading (row 2), so both layouts read right: the Daily Operations Book and this
+    // ERP's own "Fabric Stock" export (no Supplier column, Total Cost after Cost / Mtr, Sold / Balance after Sale Rate).
+    // Reading the export by the Book's column numbers put Cost / Mtr into Bought and Total Cost into the cost.
+    const fs = ws("Fabric Stock");
+    const at = fabricColumns(fs);
+    const cell = (r: ExcelJS.Row, col: number | null) => (col ? r.getCell(col).value : null);
+    const parsed = rows(fs, [at.brand ?? 3]).map((r) => {
+      const composition = str(cell(r, at.composition)) ?? "Other";
+      const supplier = str(cell(r, at.supplier));
       return {
-        code: str(r.getCell(1).value),
+        code: str(cell(r, at.code)),
         prefix: comps.find((c) => c.name === composition)?.prefix ?? "OTH",
         supplier: supplier ?? "",
         values: {
-          barcode: str(r.getCell(2).value),
-          brand: str(r.getCell(3).value)!,
-          type: str(r.getCell(4).value),
-          shade: str(r.getCell(5).value),
-          purchaseDate: d(r.getCell(7).value),
-          purchaseMtr: n(r.getCell(8).value) ?? 0,
-          costPerMtr: n(r.getCell(9).value) ?? 0,
-          saleRate: n(r.getCell(11).value) ?? 0,
-          remarks: [supplier && `Supplier: ${supplier}`, str(r.getCell(15).value)].filter(Boolean).join(" · ") || null,
+          barcode: str(cell(r, at.barcode)),
+          brand: str(cell(r, at.brand))!,
+          type: str(cell(r, at.type)),
+          shade: str(cell(r, at.shade)),
+          purchaseDate: d(cell(r, at.purchaseDate)),
+          purchaseMtr: n(cell(r, at.purchaseMtr)) ?? 0,
+          costPerMtr: n(cell(r, at.costPerMtr)) ?? 0,
+          saleRate: n(cell(r, at.saleRate)) ?? 0,
+          remarks: [supplier && `Supplier: ${supplier}`, str(cell(r, at.remarks))].filter(Boolean).join(" · ") || null,
           composition,
-          colourFamily: str(r.getCell(18).value),
+          colourFamily: str(cell(r, at.colourFamily)),
         },
       };
     });

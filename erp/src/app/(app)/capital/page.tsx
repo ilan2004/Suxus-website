@@ -12,18 +12,19 @@ const SHARE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var
 export default async function CapitalPage() {
   await requireUser({ can: "money" });
   const rows = await capitalAccount();
-  const total = (k: "setup" | "stock" | "capital" | "total" | "withdrawn" | "net") => rows.reduce((s, r) => s + r[k], 0);
-  const lines: { key: "setup" | "stock" | "capital"; en: string; ml: string; href: string }[] = [
+  const total = (k: "setup" | "stock" | "capital" | "suppliers" | "total" | "withdrawn" | "net") => rows.reduce((s, r) => s + r[k], 0);
+  const lines: { key: "setup" | "stock" | "capital" | "suppliers"; en: string; ml: string; href: string }[] = [
     { key: "setup", en: "Cash spent on setup", ml: "ഒരുക്കാൻ ചെലവാക്കിയ പണം", href: "/setup-expenses" },
     { key: "stock", en: "Stock & assets brought in", ml: "കൊണ്ടുവന്ന സ്റ്റോക്കും ആസ്തിയും", href: "/opening-stock" },
     { key: "capital", en: "Capital introduced (cash book)", ml: "മുതൽമുടക്കായി ഇട്ട പണം", href: "/cash-book" },
+    { key: "suppliers", en: "Suppliers paid from own money", ml: "സ്വന്തം പണത്തിൽ സപ്ലയർക്ക് കൊടുത്തത്", href: "/suppliers" },
   ];
   return (
     <>
       <PageHeader
         title="Capital Account"
         ml="പാർട്ണർ വിഹിതം (ഓട്ടോമാറ്റിക്)"
-        description="Nothing to type here — built from Setup Expenses, Opening Stock and Capital Introduced in the Cash Book. Use it to agree the partnership ratio."
+        description="Nothing to type here — built from Setup Expenses, Opening Stock, Capital Introduced in the Cash Book and suppliers paid from a partner's own money. Use it to agree the partnership ratio."
       />
 
       <div className="mb-5 rounded-xl border bg-card p-5">

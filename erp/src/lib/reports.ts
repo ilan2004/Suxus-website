@@ -110,7 +110,12 @@ export async function capitalAccount() {
       .select({ v: num(sql`sum(${cashBook.amountOut})`) })
       .from(cashBook)
       .where(and(eq(cashBook.category, "Owner Withdrawal"), eq(cashBook.partner, name)));
-    rows.push({ name, setup: setup.v, stock: stock.v, capital: capital.v, total: r2(setup.v + stock.v + capital.v), withdrawn: drawn.v });
+    // suppliers paid from this partner's own money (Suppliers → Pay supplier, "Paid by" = the partner)
+    const [suppliersPaid] = await db
+      .select({ v: num(sql`sum(${schema.supplierPayments.amount})`) })
+      .from(schema.supplierPayments)
+      .where(eq(schema.supplierPayments.paidBy, name));
+    rows.push({ name, setup: setup.v, stock: stock.v, capital: capital.v, suppliers: suppliersPaid.v, total: r2(setup.v + stock.v + capital.v + suppliersPaid.v), withdrawn: drawn.v });
   }
   const grand = rows.reduce((s, r) => s + r.total, 0);
   return rows.map((r) => ({ ...r, share: grand > 0 ? r.total / grand : 0, net: r2(r.total - r.withdrawn) }));

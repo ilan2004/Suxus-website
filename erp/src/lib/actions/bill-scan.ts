@@ -4,15 +4,15 @@ import { revalidatePath } from "next/cache";
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireUser, type Session } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { postCash } from "@/lib/cashbook";
 import { getSetting } from "@/lib/settings";
 import { nextNumber, pad } from "@/lib/numbering";
 import { round2 } from "@/lib/utils";
 import { BILL_MODEL, BillScanError, readBill, type ScannedBill } from "@/lib/bill-scan";
-import { BILL_PATH_RE, billMime, readFile } from "@/lib/storage";
-import { receiveStock } from "@/lib/stock-core";
+import { BILL_PATH_RE, billMime, isOurPhotoUrl, readFile } from "@/lib/storage";
+import { correctStock, receiveStock } from "@/lib/stock-core";
 import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 
@@ -82,13 +82,14 @@ export type DuplicateBill = { id: number; invoiceNo: string | null; date: string
  * The same bill already in Purchases: same supplier and bill no., or same supplier, date and total.
  * stockAdded = that purchase already has stock from a bill (Scan bill) — its stock must not be added twice.
  */
-async function duplicateOf(db: Tx, d: { supplierId: number | null; billNo: string | null; date: string | null; total: number | null }): Promise<DuplicateBill | null> {
+async function duplicateOf(db: Tx, d: { supplierId: number | null; billNo: string | null; date: string | null; total: number | null }, exceptId?: number): Promise<DuplicateBill | null> {
   if (!d.supplierId) return null;
-  const rows = await db
+  const all = await db
     .select({ id: S.purchases.id, invoiceNo: S.purchases.invoiceNo, date: S.purchases.date, total: S.purchases.total, supplier: S.suppliers.name })
     .from(S.purchases)
     .leftJoin(S.suppliers, eq(S.suppliers.id, S.purchases.supplierId))
     .where(eq(S.purchases.supplierId, d.supplierId));
+  const rows = all.filter((r: { id: number }) => r.id !== exceptId);
   const no = norm(d.billNo);
   const hit =
     (no ? rows.find((r: { invoiceNo: string | null }) => norm(r.invoiceNo) === no) : null) ??
@@ -103,9 +104,9 @@ async function duplicateOf(db: Tx, d: { supplierId: number | null; billNo: strin
 }
 
 /** Is this bill already in Purchases? (checked while reviewing, and again on Save) */
-export async function findDuplicateBill(d: { supplierId: number | null; billNo: string | null; date: string | null; total: number | null }): Promise<Result<DuplicateBill | null>> {
+export async function findDuplicateBill(d: { supplierId: number | null; billNo: string | null; date: string | null; total: number | null }, exceptId?: number): Promise<Result<DuplicateBill | null>> {
   await requireUser({ can: "delete" });
-  return ok(await duplicateOf(await getDb(), d));
+  return ok(await duplicateOf(await getDb(), d, exceptId));
 }
 
 /** Barcodes already on other items (for the warning on each item). */
@@ -131,6 +132,7 @@ const NewItem = z.object({
   type: optText,
   saleRate: z.coerce.number<number>().min(0),
 });
+const Photo = z.object({ url: z.string(), thumb: z.string(), original: z.string().nullable().optional() });
 const Target = z.object({
   lineNo: z.number().int().min(1),
   qty: z.coerce.number<number>().positive("Enter the quantity of every item"),
@@ -138,6 +140,8 @@ const Target = z.object({
   fabricId: optId,
   newItem: NewItem.nullable().optional(),
   barcode: optText,
+  /** photos of the item taken while checking the bill (added to the item, up to 4 in all) */
+  photos: z.array(Photo).max(4).optional(),
 });
 const Line = z.object({
   lineNo: z.number().int().min(1),
@@ -171,103 +175,155 @@ const SaveInput = z.object({
   addToPurchaseId: optId,
 });
 export type SaveScannedBill = z.input<typeof SaveInput>;
+type Bill = z.output<typeof SaveInput>;
+type BillTarget = z.output<typeof Target>;
+type BillLine = z.output<typeof Line>;
+
+/** Checks before any write: figures agree (or confirmed), every line goes into stock in full, photos and barcodes ok. */
+function problemOf(d: Bill) {
+  if (d.files.some((p) => !BILL_PATH_RE.test(p))) return "Bill photo link not recognised — add the photo again";
+  const diff = billDifferences(d);
+  if (!diff.ok && !d.differenceConfirmed)
+    return diff.lineErrors.length ? `Line ${diff.lineErrors.join(", ")}: qty × rate does not match the amount — fix it or confirm the difference` : `Items + GST + charges = ₹${diff.sum}, the bill says ₹${d.total} — fix it or confirm the difference`;
+  for (const l of d.lines) {
+    const parts = d.targets.filter((t) => t.lineNo === l.lineNo);
+    if (!parts.length) return `Line ${l.lineNo} (${l.name}): choose the item it goes into`;
+    const q = round2(parts.reduce((s, t) => s + t.qty, 0));
+    if (Math.abs(q - l.qty) > 0.001) return `Line ${l.lineNo} (${l.name}): the split quantities add up to ${q}, the bill says ${l.qty}`;
+    if (l.unit === "piece" && (!Number.isInteger(l.qty) || parts.some((t) => !Number.isInteger(t.qty)))) return `Line ${l.lineNo} (${l.name}): pieces are whole numbers`;
+    if (parts.some((t) => !t.fabricId && !t.newItem)) return `Line ${l.lineNo} (${l.name}): choose an existing item or fill in the new item`;
+  }
+  const codes = d.targets.map((t) => t.barcode?.trim().toLowerCase()).filter((x): x is string => !!x);
+  if (new Set(codes).size !== codes.length) return "The same barcode is on two items in this bill";
+  if (d.targets.some((t) => t.photos?.some((ph) => !isOurPhotoUrl(ph.url) || !isOurPhotoUrl(ph.thumb) || (ph.original && !isOurPhotoUrl(ph.original))))) return "Photo link not recognised — take the photo again";
+  if (d.paid > d.total) return "Paid is more than the bill total";
+  return null;
+}
+
+/** Supplier: chosen, or found by GSTIN / name, or new. */
+async function resolveSupplier(tx: Tx, d: Bill) {
+  let supplierId = d.supplierId ?? null;
+  if (!supplierId && d.supplierGstin) {
+    const [s] = await tx.select({ id: S.suppliers.id }).from(S.suppliers).where(sql`upper(replace(${S.suppliers.gstNo}, ' ', '')) = ${d.supplierGstin.toUpperCase().replace(/\s/g, "")}`);
+    supplierId = s?.id ?? null;
+  }
+  if (!supplierId && d.supplierName) {
+    const [s] = await tx.select({ id: S.suppliers.id }).from(S.suppliers).where(sql`lower(${S.suppliers.name}) = ${d.supplierName.toLowerCase()}`);
+    supplierId = s?.id ?? null;
+  }
+  if (!supplierId) {
+    if (!d.supplierName) throw new Error("Choose the supplier or type its name");
+    const [s] = await tx.insert(S.suppliers).values({ name: d.supplierName, type: "Fabric supplier", gstNo: d.supplierGstin ?? null, phone: d.supplierPhone ?? null }).returning({ id: S.suppliers.id });
+    supplierId = s.id;
+  }
+  const [sup] = await tx.select({ name: S.suppliers.name }).from(S.suppliers).where(eq(S.suppliers.id, supplierId as number));
+  return { supplierId: supplierId as number, supplierName: (sup?.name ?? "") as string };
+}
+
+/** The purchase row of a scanned bill (one row per bill: total, GST, the rest as taxable — the books use these). */
+function purchaseValues(d: Bill, supplierId: number) {
+  const diff = billDifferences(d);
+  const taxable = round2(d.total - d.gst);
+  return {
+    date: d.date,
+    supplierId,
+    invoiceNo: d.billNo ?? null,
+    description: d.lines.map((l) => `${l.name} ${l.unit === "piece" ? `${l.qty} pcs` : `${l.qty} m`}`).join(", ").slice(0, 500),
+    qty: 1,
+    rate: taxable,
+    taxable,
+    gstPct: taxable > 0 ? Math.min(99, round2((d.gst / taxable) * 100)) : 0,
+    gstAmount: round2(d.gst),
+    total: round2(d.total),
+    paid: round2(d.paid),
+    discount: round2(d.discount),
+    otherCharges: round2(d.freight),
+    roundOff: round2(d.roundOff),
+    billFiles: d.files,
+    source: "scan",
+    remarks: d.differenceConfirmed && !diff.ok ? `Saved with a confirmed difference of ₹${diff.totalDiff}` : null,
+  };
+}
+
+/** A barcode may be on one item only. */
+async function checkBarcode(tx: Tx, barcode: string | null, fabricId: number | null | undefined) {
+  if (!barcode) return;
+  const [owner] = await tx.select({ id: S.fabrics.id, code: S.fabrics.code }).from(S.fabrics).where(sql`lower(${S.fabrics.barcode}) = ${barcode.toLowerCase()} or lower(${S.fabrics.code}) = ${barcode.toLowerCase()}`);
+  if (owner && owner.id !== fabricId) throw new Error(`Barcode ${barcode} is already on ${owner.code}`);
+}
+
+/** An existing item for a bill line: same unit; its barcode is set when it has none. */
+async function existingItem(tx: Tx, t: BillTarget, l: BillLine) {
+  const [f] = await tx.select({ id: S.fabrics.id, unit: S.fabrics.unit, barcode: S.fabrics.barcode, code: S.fabrics.code }).from(S.fabrics).where(eq(S.fabrics.id, t.fabricId!));
+  if (!f) throw new Error(`Line ${t.lineNo}: that item is no longer in stock`);
+  if (f.unit !== l.unit) throw new Error(`Line ${t.lineNo}: ${f.code} is counted in ${f.unit === "piece" ? "pieces" : "metres"}, the bill line in ${l.unit === "piece" ? "pieces" : "metres"}`);
+  const barcode = t.barcode?.trim() || null;
+  if (barcode && !f.barcode) await tx.update(S.fabrics).set({ barcode }).where(eq(S.fabrics.id, f.id));
+  return f.id as number;
+}
+
+/** A new item from a bill line: its first entry is the line's quantity at the bill rate. */
+async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: string }[], d: Bill, t: BillTarget, l: BillLine, supplierId: number) {
+  const n = t.newItem!;
+  const prefix = comps.find((c) => c.name === n.composition)?.prefix ?? "OTH";
+  const code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
+  const [f] = await tx
+    .insert(S.fabrics)
+    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
+    .returning({ id: S.fabrics.id });
+  await audit(tx, user, "create", "fabric", f.id, `${code} ${n.brand} (scanned bill ${d.billNo ?? ""})`);
+  return f.id as number;
+}
+
+/** Photos taken while checking the bill go onto the item, after the ones it has (4 at most). */
+async function addPhotos(tx: Tx, fabricId: number, photos: BillTarget["photos"]) {
+  if (!photos?.length) return;
+  const [f] = await tx.select({ photoUrls: S.fabrics.photoUrls, thumbUrls: S.fabrics.thumbUrls, originals: S.fabrics.photoOriginalUrls }).from(S.fabrics).where(eq(S.fabrics.id, fabricId));
+  const room = Math.max(0, 4 - (f.photoUrls?.length ?? 0));
+  const add = photos.slice(0, room);
+  if (!add.length) return;
+  const photoUrls = [...(f.photoUrls ?? []), ...add.map((p) => p.url)];
+  const thumbUrls = [...(f.thumbUrls ?? []), ...add.map((p) => p.thumb)];
+  const originals = [...(f.originals ?? []), ...add.map((p) => p.original ?? null)];
+  await tx.update(S.fabrics).set({ photoUrls, thumbUrls, photoOriginalUrls: originals, thumbnailUrl: thumbUrls[0] ?? null }).where(eq(S.fabrics.id, fabricId));
+}
+
+function refresh() {
+  revalidatePath("/purchases");
+  revalidatePath("/suppliers");
+  revalidatePath("/fabrics", "layout");
+  revalidatePath("/");
+}
 
 export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ purchaseId: number; fabricIds: number[]; newFabricIds: number[]; added: boolean }>> {
   const user = await requireUser({ can: "delete" });
   const parsed = SaveInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const d = parsed.data;
-  if (d.files.some((p) => !BILL_PATH_RE.test(p))) return fail("Bill photo link not recognised — add the photo again");
-
-  // Figures must agree, or the owner confirms the difference
-  const diff = billDifferences(d);
-  if (!diff.ok && !d.differenceConfirmed)
-    return fail(
-      diff.lineErrors.length ? `Line ${diff.lineErrors.join(", ")}: qty × rate does not match the amount — fix it or confirm the difference` : `Items + GST + charges = ₹${diff.sum}, the bill says ₹${d.total} — fix it or confirm the difference`,
-    );
-  // Every bill line goes into stock in full (split into shades / designs)
-  for (const l of d.lines) {
-    const parts = d.targets.filter((t) => t.lineNo === l.lineNo);
-    if (!parts.length) return fail(`Line ${l.lineNo} (${l.name}): choose the item it goes into`);
-    const q = round2(parts.reduce((s, t) => s + t.qty, 0));
-    if (Math.abs(q - l.qty) > 0.001) return fail(`Line ${l.lineNo} (${l.name}): the split quantities add up to ${q}, the bill says ${l.qty}`);
-    if (l.unit === "piece" && (!Number.isInteger(l.qty) || parts.some((t) => !Number.isInteger(t.qty)))) return fail(`Line ${l.lineNo} (${l.name}): pieces are whole numbers`);
-    if (parts.some((t) => !t.fabricId && !t.newItem)) return fail(`Line ${l.lineNo} (${l.name}): choose an existing item or fill in the new item`);
-  }
-  const codes = d.targets.map((t) => t.barcode?.trim().toLowerCase()).filter((x): x is string => !!x);
-  if (new Set(codes).size !== codes.length) return fail("The same barcode is on two items in this bill");
+  const problem = problemOf(d);
+  if (problem) return fail(problem);
 
   const db = await getDb();
   const comps = await getSetting("compositions");
   const res = await db
     .transaction(async (tx: Tx) => {
-      // Supplier: chosen, or found by GSTIN / name, or new
-      let supplierId = d.supplierId ?? null;
-      if (!supplierId && d.supplierGstin) {
-        const [s] = await tx.select({ id: S.suppliers.id }).from(S.suppliers).where(sql`upper(replace(${S.suppliers.gstNo}, ' ', '')) = ${d.supplierGstin.toUpperCase().replace(/\s/g, "")}`);
-        supplierId = s?.id ?? null;
-      }
-      if (!supplierId && d.supplierName) {
-        const [s] = await tx.select({ id: S.suppliers.id }).from(S.suppliers).where(sql`lower(${S.suppliers.name}) = ${d.supplierName.toLowerCase()}`);
-        supplierId = s?.id ?? null;
-      }
-      if (!supplierId) {
-        if (!d.supplierName) throw new Error("Choose the supplier or type its name");
-        const [s] = await tx.insert(S.suppliers).values({ name: d.supplierName, type: "Fabric supplier", gstNo: d.supplierGstin ?? null, phone: d.supplierPhone ?? null }).returning({ id: S.suppliers.id });
-        supplierId = s.id;
-      }
-      const [sup] = await tx.select({ name: S.suppliers.name }).from(S.suppliers).where(eq(S.suppliers.id, supplierId as number));
-
+      const { supplierId, supplierName } = await resolveSupplier(tx, d);
       // Duplicate: never a second purchase; stock of the same bill never twice
       const dup = await duplicateOf(tx, { supplierId, billNo: d.billNo ?? null, date: d.date, total: d.total });
       let purchaseId: number;
       if (d.addToPurchaseId) {
-        if (!dup || dup.id !== d.addToPurchaseId) {
-          const [p] = await tx.select({ id: S.purchases.id }).from(S.purchases).where(eq(S.purchases.id, d.addToPurchaseId));
-          if (!p) throw new Error("That purchase is no longer there");
-        }
+        const [p] = await tx.select({ id: S.purchases.id, billFiles: S.purchases.billFiles }).from(S.purchases).where(eq(S.purchases.id, d.addToPurchaseId));
+        if (!p) throw new Error("That purchase is no longer there");
         const [{ n }] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, d.addToPurchaseId));
         if (n > 0) throw new Error("The stock of this bill was already added — it cannot be added twice");
         purchaseId = d.addToPurchaseId;
         // keep the purchase's figures; only attach the bill photo if it has none
-        const [p] = await tx.select({ billFiles: S.purchases.billFiles }).from(S.purchases).where(eq(S.purchases.id, purchaseId));
         if (!p.billFiles?.length && d.files.length) await tx.update(S.purchases).set({ billFiles: d.files }).where(eq(S.purchases.id, purchaseId));
       } else {
-        if (dup) throw Object.assign(new Error(`This bill is already in Purchases (${dup.reason}) — use “Add stock to the existing purchase”`), { duplicate: dup });
-        if (d.paid > d.total) throw new Error("Paid is more than the bill total");
-        const taxable = round2(d.total - d.gst);
-        const [row] = await tx
-          .insert(S.purchases)
-          .values({
-            date: d.date,
-            supplierId,
-            invoiceNo: d.billNo ?? null,
-            description: d.lines.map((l) => `${l.name} ${l.unit === "piece" ? `${l.qty} pcs` : `${l.qty} m`}`).join(", ").slice(0, 500),
-            qty: 1,
-            rate: taxable,
-            taxable,
-            gstPct: taxable > 0 ? Math.min(99, round2((d.gst / taxable) * 100)) : 0,
-            gstAmount: round2(d.gst),
-            total: round2(d.total),
-            paid: round2(d.paid),
-            discount: round2(d.discount),
-            otherCharges: round2(d.freight),
-            roundOff: round2(d.roundOff),
-            billFiles: d.files,
-            source: "scan",
-            remarks: d.differenceConfirmed && !diff.ok ? `Saved with a confirmed difference of ₹${diff.totalDiff}` : null,
-          })
-          .returning({ id: S.purchases.id });
+        if (dup) throw new Error(`This bill is already in Purchases (${dup.reason}) — use “Add stock to the existing purchase”`);
+        const [row] = await tx.insert(S.purchases).values(purchaseValues(d, supplierId)).returning({ id: S.purchases.id });
         purchaseId = row.id;
-        await postCash(tx, {
-          source: "purchase",
-          sourceId: purchaseId,
-          date: d.date,
-          particulars: `Purchase ${d.billNo ?? ""} · ${sup?.name ?? ""}`.replace("  ", " "),
-          category: "Fabric Purchase",
-          amountOut: round2(d.paid),
-          mode: d.paidMode,
-        });
+        await postCash(tx, { source: "purchase", sourceId: purchaseId, date: d.date, particulars: `Purchase ${d.billNo ?? ""} · ${supplierName}`.replace("  ", " "), category: "Fabric Purchase", amountOut: round2(d.paid), mode: d.paidMode });
       }
 
       // Stock: each line, split into its shades / designs
@@ -275,59 +331,162 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
       const newFabricIds: number[] = [];
       for (const t of d.targets) {
         const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
-        const barcode = t.barcode?.trim() || null;
-        if (barcode) {
-          const [owner] = await tx.select({ id: S.fabrics.id, code: S.fabrics.code }).from(S.fabrics).where(sql`lower(${S.fabrics.barcode}) = ${barcode.toLowerCase()} or lower(${S.fabrics.code}) = ${barcode.toLowerCase()}`);
-          if (owner && owner.id !== t.fabricId) throw new Error(`Barcode ${barcode} is already on ${owner.code}`);
-        }
+        await checkBarcode(tx, t.barcode?.trim() || null, t.fabricId);
         let fabricId: number;
         let moveId: number | null = null;
         if (t.fabricId) {
-          const [f] = await tx.select({ id: S.fabrics.id, unit: S.fabrics.unit, barcode: S.fabrics.barcode, code: S.fabrics.code }).from(S.fabrics).where(eq(S.fabrics.id, t.fabricId));
-          if (!f) throw new Error(`Line ${t.lineNo}: that item is no longer in stock`);
-          if (f.unit !== l.unit) throw new Error(`Line ${t.lineNo}: ${f.code} is counted in ${f.unit === "piece" ? "pieces" : "metres"}, the bill line in ${l.unit === "piece" ? "pieces" : "metres"}`);
-          if (barcode && !f.barcode) await tx.update(S.fabrics).set({ barcode }).where(eq(S.fabrics.id, f.id));
-          const m = await receiveStock(tx, user, { fabricId: f.id, metres: t.qty, rate: l.rate, date: d.date, supplierId, billNo: d.billNo ?? null, remarks: "Scan bill" }, true);
+          fabricId = await existingItem(tx, t, l);
+          const m = await receiveStock(tx, user, { fabricId, metres: t.qty, rate: l.rate, date: d.date, supplierId, billNo: d.billNo ?? null, remarks: "Scan bill" }, true);
           if (!m || "error" in m) throw new Error(m && "error" in m ? String(m.error) : "Item not found");
-          fabricId = f.id;
           moveId = m.id;
         } else {
-          const n = t.newItem!;
-          const prefix = comps.find((c) => c.name === n.composition)?.prefix ?? "OTH";
-          const code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
-          const [f] = await tx
-            .insert(S.fabrics)
-            .values({ code, barcode, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
-            .returning({ id: S.fabrics.id });
-          fabricId = f.id;
-          newFabricIds.push(f.id);
-          await audit(tx, user, "create", "fabric", f.id, `${code} ${n.brand} (scanned bill ${d.billNo ?? ""})`);
+          fabricId = await createItem(tx, user, comps, d, t, l, supplierId);
+          newFabricIds.push(fabricId);
         }
+        await addPhotos(tx, fabricId, t.photos);
         fabricIds.push(fabricId);
-        await tx.insert(S.purchaseLines).values({
-          purchaseId,
-          lineNo: t.lineNo,
-          description: l.name,
-          qty: round2(t.qty),
-          unit: l.unit,
-          rate: round2(l.rate),
-          amount: round2(t.qty * l.rate),
-          fabricId,
-          stockMoveId: moveId,
-          newItem: !t.fabricId,
-          createdBy: user.name,
-        });
+        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveId, newItem: !t.fabricId, createdBy: user.name });
       }
       if (d.scanId) await tx.update(S.billScans).set({ purchaseId }).where(eq(S.billScans.id, d.scanId));
-      await audit(tx, user, d.addToPurchaseId ? "update" : "create", "purchase", purchaseId, `${d.addToPurchaseId ? "stock added from scanned bill" : "scanned bill"} ${d.billNo ?? ""} · ${sup?.name ?? ""} ₹${d.total} · ${d.targets.length} item(s)`);
+      await audit(tx, user, d.addToPurchaseId ? "update" : "create", "purchase", purchaseId, `${d.addToPurchaseId ? "stock added from scanned bill" : "scanned bill"} ${d.billNo ?? ""} · ${supplierName} ₹${d.total} · ${d.targets.length} item(s)`);
       return { purchaseId, fabricIds, newFabricIds, added: !!d.addToPurchaseId };
     })
     .catch((e: Error) => e);
   if (res instanceof Error) return fail(res.message);
-  revalidatePath("/purchases");
-  revalidatePath("/suppliers");
-  revalidatePath("/fabrics", "layout");
-  revalidatePath("/");
+  refresh();
+  return ok(res);
+}
+
+/* ───── Edit a scanned bill ───── */
+
+export type ScannedBillEdit = {
+  purchaseId: number;
+  files: string[];
+  supplierId: number | null;
+  billNo: string | null;
+  date: string;
+  discount: number;
+  freight: number;
+  gst: number;
+  roundOff: number;
+  total: number;
+  paid: number;
+  paidMode: string;
+  lines: { lineNo: number; name: string; unit: "metre" | "piece"; rate: number; parts: { fabricId: number | null; qty: number }[] }[];
+};
+
+/** A scanned purchase as the review form needs it (only purchases saved with Scan bill). */
+export async function loadScannedBill(purchaseId: number): Promise<ScannedBillEdit | null> {
+  await requireUser({ can: "delete" });
+  const db = await getDb();
+  const [p] = await db.select().from(S.purchases).where(eq(S.purchases.id, purchaseId));
+  if (!p) return null;
+  const rows = await db.select().from(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, purchaseId)).orderBy(S.purchaseLines.lineNo, S.purchaseLines.id);
+  if (!rows.length) return null;
+  const [cb] = await db.select({ mode: S.cashBook.mode }).from(S.cashBook).where(sql`${S.cashBook.source} = 'purchase' and ${S.cashBook.sourceId} = ${purchaseId}`);
+  const lines = new Map<number, ScannedBillEdit["lines"][number]>();
+  for (const r of rows) {
+    const l = lines.get(r.lineNo) ?? { lineNo: r.lineNo, name: r.description, unit: r.unit === "piece" ? ("piece" as const) : ("metre" as const), rate: r.rate, parts: [] };
+    l.parts.push({ fabricId: r.fabricId, qty: r.qty });
+    lines.set(r.lineNo, l);
+  }
+  return {
+    purchaseId,
+    files: p.billFiles ?? [],
+    supplierId: p.supplierId,
+    billNo: p.invoiceNo,
+    date: p.date,
+    discount: p.discount,
+    freight: p.otherCharges,
+    gst: p.gstAmount,
+    roundOff: p.roundOff,
+    total: p.total,
+    paid: p.paid,
+    paidMode: cb?.mode ?? "Cash",
+    lines: [...lines.values()],
+  };
+}
+
+/**
+ * Corrects a scanned bill: its figures, lines and where each went. Stock follows the difference per item — more → a
+ * stock received entry, less → a correction (never below what is sold). Purchase, lines, stock and cash book in one
+ * transaction: a failure changes nothing.
+ */
+export async function updateScannedBill(purchaseId: number, input: SaveScannedBill): Promise<Result<{ purchaseId: number; fabricIds: number[]; newFabricIds: number[]; added: boolean }>> {
+  const user = await requireUser({ can: "delete" });
+  const parsed = SaveInput.safeParse({ ...input, addToPurchaseId: null, scanId: null });
+  if (!parsed.success) return fail(zodError(parsed.error));
+  const d = parsed.data;
+  const problem = problemOf(d);
+  if (problem) return fail(problem);
+  if (d.targets.some((t) => !t.fabricId && !t.newItem)) return fail("Choose an item for every line");
+
+  const db = await getDb();
+  const comps = await getSetting("compositions");
+  const res = await db
+    .transaction(async (tx: Tx) => {
+      const [p] = await tx.select().from(S.purchases).where(eq(S.purchases.id, purchaseId)).for("update");
+      if (!p) throw new Error("That purchase is no longer there");
+      const old = await tx.select().from(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, purchaseId));
+      if (!old.length) throw new Error("Only bills saved with Scan bill can be corrected here");
+      const { supplierId, supplierName } = await resolveSupplier(tx, d);
+      const dup = await duplicateOf(tx, { supplierId, billNo: d.billNo ?? null, date: d.date, total: d.total }, purchaseId);
+      if (dup) throw new Error(`Another purchase is already this bill (${dup.reason}, ${dup.date}, ₹${dup.total})`);
+      const reason = `Bill ${d.billNo ?? p.invoiceNo ?? ""} corrected`.replace("  ", " ");
+
+      // New items first (their first entry is their quantity), then the difference per existing item
+      const newFabricIds: number[] = [];
+      const idOf = new Map<BillTarget, number>();
+      for (const t of d.targets) {
+        await checkBarcode(tx, t.barcode?.trim() || null, t.fabricId);
+        const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
+        if (t.fabricId) idOf.set(t, await existingItem(tx, t, l));
+        else {
+          const id = await createItem(tx, user, comps, d, t, l, supplierId);
+          idOf.set(t, id);
+          newFabricIds.push(id);
+        }
+      }
+      const before = new Map<number, number>();
+      for (const o of old) if (o.fabricId) before.set(o.fabricId, round2((before.get(o.fabricId) ?? 0) + o.qty));
+      const after = new Map<number, { qty: number; rate: number }>();
+      for (const t of d.targets) {
+        if (!t.fabricId) continue;
+        const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
+        const a = after.get(t.fabricId) ?? { qty: 0, rate: l.rate };
+        after.set(t.fabricId, { qty: round2(a.qty + t.qty), rate: a.rate });
+      }
+      const moveOf = new Map<number, number>();
+      for (const fid of new Set([...before.keys(), ...after.keys()])) {
+        const delta = round2((after.get(fid)?.qty ?? 0) - (before.get(fid) ?? 0));
+        if (!delta) continue;
+        const m =
+          delta > 0
+            ? await receiveStock(tx, user, { fabricId: fid, metres: delta, rate: after.get(fid)!.rate, date: d.date, supplierId, billNo: d.billNo ?? null, remarks: reason }, true)
+            : await correctStock(tx, user, { fabricId: fid, metres: delta, date: d.date, reason });
+        if (!m || "error" in m) throw new Error(m && "error" in m ? String(m.error) : "Item not found");
+        moveOf.set(fid, m.id);
+      }
+
+      await tx.update(S.purchases).set({ ...purchaseValues(d, supplierId), updatedAt: new Date() }).where(eq(S.purchases.id, purchaseId));
+      await postCash(tx, { source: "purchase", sourceId: purchaseId, date: d.date, particulars: `Purchase ${d.billNo ?? ""} · ${supplierName}`.replace("  ", " "), category: "Fabric Purchase", amountOut: round2(d.paid), mode: d.paidMode });
+      await tx.delete(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, purchaseId));
+      const wasNew = new Set(old.filter((o: { newItem: boolean }) => o.newItem).map((o: { fabricId: number | null }) => o.fabricId));
+      const fabricIds: number[] = [];
+      for (const t of d.targets) {
+        const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
+        const fabricId = idOf.get(t)!;
+        await addPhotos(tx, fabricId, t.photos);
+        fabricIds.push(fabricId);
+        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveOf.get(fabricId) ?? null, newItem: !t.fabricId || wasNew.has(fabricId), createdBy: user.name });
+      }
+      const was = `${p.invoiceNo ?? ""} ₹${p.total} · ${old.length} line(s)`;
+      await audit(tx, user, "update", "purchase", purchaseId, `scanned bill corrected — was ${was} → now ${d.billNo ?? ""} ₹${d.total} · ${d.targets.length} line(s); stock changes: ${[...moveOf.keys()].length}`);
+      return { purchaseId, fabricIds, newFabricIds, added: false };
+    })
+    .catch((e: Error) => e);
+  if (res instanceof Error) return fail(res.message);
+  refresh();
   return ok(res);
 }
 

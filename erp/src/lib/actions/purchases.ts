@@ -38,6 +38,11 @@ export async function savePurchase(input: PurchaseInput): Promise<Result<{ id: n
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, supplierName, paidMode, ...d } = parsed.data;
   const db = await getDb();
+  // A scanned bill has its lines and stock — it is corrected on its own screen (Purchases → the bill)
+  if (id) {
+    const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.purchaseLines).where(eq(schema.purchaseLines.purchaseId, id));
+    if (n > 0) return fail("This bill was saved with Scan bill — open it from Purchases to correct it, so its lines and stock follow");
+  }
   const res = await db.transaction(async (tx) => {
     let supplierId = d.supplierId ?? null;
     if (!supplierId && supplierName) {

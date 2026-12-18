@@ -3,14 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, CheckCircle2, FileText, ImagePlus, Loader2, Plus, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, FileText, ImagePlus, Loader2, Plus, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/app/field";
 import { SearchSelect } from "@/components/app/search-select";
 import { BarcodeScanner } from "@/components/app/barcode-scanner";
-import { barcodeOwner, findDuplicateBill, saveScannedBill, scanBill, type DuplicateBill } from "@/lib/actions/bill-scan";
+import { barcodeOwner, findDuplicateBill, saveScannedBill, scanBill, updateScannedBill, type DuplicateBill, type ScannedBillEdit } from "@/lib/actions/bill-scan";
+import { PhotoPicker, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ScannedBill } from "@/lib/bill-scan";
 import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
@@ -81,6 +82,39 @@ function formFrom(b: ScannedBill | null, suppliers: Supplier[], modes: string[])
   };
 }
 
+/** A saved scanned bill → the form (Edit bill). Every part points at the item its stock went into. */
+function formFromEdit(e: ScannedBillEdit, modes: string[]): Form {
+  const s = (v: number) => (v ? String(v) : "");
+  return {
+    supplierId: e.supplierId,
+    supplierName: "",
+    supplierGstin: "",
+    supplierPhone: "",
+    billNo: e.billNo ?? "",
+    date: e.date,
+    lines: e.lines.map((l, i) => {
+      const qty = Math.round(l.parts.reduce((a, p) => a + p.qty, 0) * 100) / 100;
+      return {
+        key: uid(),
+        lineNo: i + 1,
+        name: l.name,
+        qty: String(qty),
+        unit: l.unit,
+        rate: String(l.rate),
+        amount: String(Math.round(qty * l.rate * 100) / 100),
+        parts: l.parts.map((p) => ({ ...newPart({ name: l.name, unit: l.unit }, String(p.qty)), fabricId: p.fabricId })),
+      };
+    }),
+    discount: s(e.discount),
+    freight: s(e.freight),
+    gst: s(e.gst),
+    roundOff: s(e.roundOff),
+    total: String(e.total),
+    paid: s(e.paid),
+    paidMode: modes.includes(e.paidMode) ? e.paidMode : (modes[0] ?? "Cash"),
+  };
+}
+
 /** Photo → JPEG at most 2000 px on the long side (bills stay readable, uploads stay small). */
 async function shrink(file: File): Promise<Blob> {
   const img = await createImageBitmap(file).catch(() => null);
@@ -102,15 +136,37 @@ async function upload(file: File): Promise<string> {
   return ((await r.json()) as { path: string }).path;
 }
 
-export function ScanBillView({ suppliers, fabrics, compositions, modes, month }: { suppliers: Supplier[]; fabrics: Fab[]; compositions: string[]; modes: string[]; month: { usd: number; scans: number } }) {
+export function ScanBillView({
+  suppliers,
+  fabrics,
+  compositions,
+  modes,
+  month,
+  edit,
+}: {
+  suppliers: Supplier[];
+  fabrics: Fab[];
+  compositions: string[];
+  modes: string[];
+  month: { usd: number; scans: number };
+  /** Edit bill: a saved scanned bill opened again */
+  edit?: ScannedBillEdit;
+}) {
   const router = useRouter();
-  const [files, setFiles] = React.useState<string[]>([]);
+  const [files, setFiles] = React.useState<string[]>(edit?.files ?? []);
   const [uploading, setUploading] = React.useState(false);
   const [reading, setReading] = React.useState(false);
   const [scanId, setScanId] = React.useState<number | null>(null);
   const [notes, setNotes] = React.useState<string | null>(null);
   const [cost, setCost] = React.useState<{ scan: number; month: number } | null>(null);
-  const [form, setForm] = React.useState<Form | null>(null);
+  const [form, setForm] = React.useState<Form | null>(() => (edit ? formFromEdit(edit, modes) : null));
+  /** photos of each item part, taken while checking the bill (key = part key) */
+  const [photos, setPhotos] = React.useState<Record<string, PhotoItem[]>>({});
+  const [photoOpen, setPhotoOpen] = React.useState<Record<string, boolean>>({});
+  const photosOf = (k: string) => photos[k] ?? [];
+  const setPhotosOf = (k: string): React.Dispatch<React.SetStateAction<PhotoItem[]>> => (a) => setPhotos((m) => ({ ...m, [k]: typeof a === "function" ? a(m[k] ?? []) : a }));
+  const photosBusy = Object.values(photos).some((l) => l.some((p) => p.status === "processing" || p.status === "uploading"));
+  const photosFailed = Object.values(photos).some((l) => l.some((p) => p.status === "error"));
   const [unclear, setUnclear] = React.useState<Set<string>>(new Set());
   const [confirmDiff, setConfirmDiff] = React.useState(false);
   const [dup, setDup] = React.useState<DuplicateBill | null>(null);
@@ -198,7 +254,7 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
   React.useEffect(() => {
     if (!form?.supplierId) return void (setDup(null), setAddToExisting(false));
     const t = setTimeout(async () => {
-      const r = await findDuplicateBill({ supplierId: form.supplierId, billNo: form.billNo || null, date: form.date || null, total: form.total ? n(form.total) : null });
+      const r = await findDuplicateBill({ supplierId: form.supplierId, billNo: form.billNo || null, date: form.date || null, total: form.total ? n(form.total) : null }, edit?.purchaseId);
       if (r.ok) {
         setDup(r.data);
         if (!r.data) setAddToExisting(false);
@@ -236,14 +292,17 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
       });
     });
     if (check && !check.ok && !confirmDiff) problems.push("Figures do not agree — fix them or confirm the difference");
-    if (dup && dup.stockAdded) problems.push("This bill's stock was already added");
-    if (dup && !dup.stockAdded && !addToExisting) problems.push("This bill is already in Purchases");
+    if (photosBusy) problems.push("Wait for the item photos to finish uploading");
+    if (photosFailed) problems.push("An item photo failed — retry or remove it");
+    if (edit && dup) problems.push("Another purchase is already this bill");
+    if (!edit && dup && dup.stockAdded) problems.push("This bill's stock was already added");
+    if (!edit && dup && !dup.stockAdded && !addToExisting) problems.push("This bill is already in Purchases");
   }
 
   const save = async () => {
     if (!form || problems.length) return;
     setSaving(true);
-    const r = await saveScannedBill({
+    const r = await (edit ? (x: Parameters<typeof saveScannedBill>[0]) => updateScannedBill(edit.purchaseId, x) : saveScannedBill)({
       scanId,
       files,
       supplierId: form.supplierId,
@@ -260,6 +319,9 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
           fabricId: p.mode === "existing" ? p.fabricId : null,
           newItem: p.mode === "new" ? { brand: p.brand.trim(), composition: p.composition, shade: p.shade.trim() || null, saleRate: n(p.saleRate) } : null,
           barcode: p.barcode.trim() || null,
+          photos: photosOf(p.key)
+            .filter((x) => x.status === "done" && x.url && x.thumb)
+            .map((x) => ({ url: x.url!, thumb: x.thumb!, original: x.original ?? null })),
         })),
       ),
       discount: n(form.discount),
@@ -277,7 +339,7 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
     const parts = form.lines.flatMap((l) => l.parts);
     const noBarcode = r.data.fabricIds.filter((_, i) => !parts[i]?.barcode.trim());
     setSaved({ ...r.data, noBarcode });
-    toast.success(r.data.added ? "Stock added to the existing purchase" : "Purchase and stock saved");
+    toast.success(edit ? "Bill corrected" : r.data.added ? "Stock added to the existing purchase" : "Purchase and stock saved");
     router.refresh();
   };
 
@@ -286,8 +348,8 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
     return (
       <div className="mx-auto grid max-w-xl gap-4 rounded-xl border bg-card p-6 text-center" data-testid="scan-saved">
         <CheckCircle2 className="mx-auto size-10 text-success" />
-        <p className="text-lg font-semibold">{saved.added ? "Stock added to the existing purchase" : "Purchase and stock saved"}</p>
-        <p className="ml text-sm text-muted-foreground">{saved.added ? "സ്റ്റോക്ക് ചേർത്തു" : "ബില്ലും സ്റ്റോക്കും സേവ് ചെയ്തു"}</p>
+        <p className="text-lg font-semibold">{edit ? "Bill corrected" : saved.added ? "Stock added to the existing purchase" : "Purchase and stock saved"}</p>
+        <p className="ml text-sm text-muted-foreground">{edit ? "ബിൽ തിരുത്തി — സ്റ്റോക്കും മാറി" : saved.added ? "സ്റ്റോക്ക് ചേർത്തു" : "ബില്ലും സ്റ്റോക്കും സേവ് ചെയ്തു"}</p>
         <p className="text-sm">
           {saved.fabricIds.length} item(s) into stock{saved.newFabricIds.length ? ` · ${saved.newFabricIds.length} new` : ""}
         </p>
@@ -302,9 +364,13 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
           <Button asChild variant="outline">
             <Link href="/purchases">Purchases</Link>
           </Button>
-          <Button onClick={() => window.location.reload()}>
-            <ScanText /> Scan another bill
-          </Button>
+          {edit ? (
+            <Button onClick={() => window.location.reload()}>Open the bill again</Button>
+          ) : (
+            <Button onClick={() => window.location.reload()}>
+              <ScanText /> Scan another bill
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -406,7 +472,12 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
           </div>
         )}
 
-        {dup && (
+        {dup && edit && (
+          <div className="rounded-lg border border-destructive bg-destructive/10 p-3 text-sm" data-testid="duplicate">
+            <AlertTriangle className="mr-1 inline size-4" /> Another purchase is already this bill — {dup.reason} ({fmtDate(dup.date)}, {rupees(dup.total, true)}).
+          </div>
+        )}
+        {dup && !edit && (
           <div className={cn("grid gap-2 rounded-lg border p-3 text-sm", dup.stockAdded ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10")} data-testid="duplicate">
             <p className="font-medium">
               <AlertTriangle className="mr-1 inline size-4" /> This bill is already in Purchases — {dup.reason} ({fmtDate(dup.date)}, {rupees(dup.total, true)}). ഈ ബിൽ മുമ്പ് ചേർത്തിട്ടുണ്ട്.
@@ -563,6 +634,14 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
                         <p className={cn("text-xs", p.barcodeBad ? "font-medium text-destructive" : "text-muted-foreground")}>
                           {p.barcodeNote ?? (p.barcode ? "" : "No barcode — the SUXUS code will be on its label (print after saving)")}
                         </p>
+                        {/* Photos of the item itself — go onto the item (up to 4 in all) */}
+                        {photoOpen[p.key] || photosOf(p.key).length ? (
+                          <PhotoPicker value={photosOf(p.key)} onChange={setPhotosOf(p.key)} disabled={saving} hint="Photo of this item · ഐറ്റത്തിന്റെ ഫോട്ടോ (added to the item, 4 at most)" />
+                        ) : (
+                          <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => setPhotoOpen((o) => ({ ...o, [p.key]: true }))} aria-label={`Line ${l.lineNo} part ${pi + 1} photo`}>
+                            <ImageIcon /> Add photo · ഫോട്ടോ
+                          </Button>
+                        )}
                       </div>
                     );
                   })}
@@ -659,7 +738,7 @@ export function ScanBillView({ suppliers, fabrics, compositions, modes, month }:
           <div className="flex items-center gap-2">
             {cost && <span className="text-xs text-muted-foreground">Read for about {rupees(Math.round(cost.scan * 88 * 100) / 100, true)}</span>}
             <Button className="ml-auto h-11" onClick={save} disabled={saving || problems.length > 0}>
-              {saving && <Loader2 className="animate-spin" />} {addToExisting ? "Save — add stock only" : "Save purchase and stock"} · സേവ്
+              {saving && <Loader2 className="animate-spin" />} {edit ? "Save changes" : addToExisting ? "Save — add stock only" : "Save purchase and stock"} · സേവ്
             </Button>
           </div>
         </div>

@@ -90,3 +90,27 @@ export async function receiveStock(
   await audit(tx, user, "update", "fabric", f.id, `${f.code}: +${metres} ${f.unit === "piece" ? "pcs" : "m"} stock received${d.billNo ? ` (bill ${d.billNo})` : ""}`);
   return { id: m.id as number, code: f.code as string, metres, boughtBefore: f.purchaseMtr as number, boughtAfter, sold: f.sold as number, balanceBefore, balanceAfter, rateBefore: oldRate as number, rateAfter: newRate as number };
 }
+
+/**
+ * A correction (+ / −) with a reason — the same as Adjust stock. Never takes off more than is in stock (what is sold
+ * stays sold). Used when a scanned bill is corrected after its stock went in.
+ */
+export async function correctStock(tx: Tx, user: Session, d: { fabricId: number; metres: number; date: string; reason: string }) {
+  const f = await lockFabric(tx, d.fabricId);
+  if (!f) return { error: "Item not found" };
+  if (f.unit === "piece" && !Number.isInteger(d.metres)) return { error: `${f.code}: pieces are whole numbers` };
+  const u = f.unit === "piece" ? "pcs" : "m";
+  const metres = round2(d.metres);
+  const balanceBefore = round2(f.purchaseMtr - f.sold);
+  const boughtAfter = round2(f.purchaseMtr + metres);
+  const balanceAfter = round2(boughtAfter - f.sold);
+  if (metres < 0 && balanceAfter < 0) return { error: `${f.code}: only ${balanceBefore} ${u} is in stock (the rest is sold) — cannot take off ${-metres} ${u}` };
+  await openingSnapshot(tx, f);
+  await tx.update(schema.fabrics).set({ purchaseMtr: boughtAfter, updatedAt: new Date() }).where(eq(schema.fabrics.id, f.id));
+  const [m] = await tx
+    .insert(schema.fabricStockMoves)
+    .values({ fabricId: f.id, kind: "adjust", date: d.date, metres, remarks: d.reason, boughtAfter, balanceAfter, rateBefore: f.costPerMtr, rateAfter: f.costPerMtr, createdBy: user.name })
+    .returning({ id: schema.fabricStockMoves.id });
+  await audit(tx, user, "update", "fabric", f.id, `${f.code}: stock adjusted ${metres > 0 ? "+" : ""}${metres} ${u} — ${d.reason}`);
+  return { id: m.id as number, code: f.code as string, balanceAfter };
+}

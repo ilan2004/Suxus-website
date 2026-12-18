@@ -444,6 +444,8 @@ export async function purchasesList() {
       remarks: purchases.remarks,
       /** scanned bill photos / PDF (private) */
       billFiles: purchases.billFiles,
+      /** "scan" = saved with Scan bill (edited on its own screen) */
+      source: purchases.source,
     })
     .from(purchases)
     .leftJoin(suppliers, eq(suppliers.id, purchases.supplierId))

@@ -92,8 +92,10 @@ export function PurchasesView({
         columns={columns}
         data={data}
         onRowClick={(r) =>
-          showCosts &&
-          setEdit({ id: r.id, date: r.date, supplierId: r.supplierId, invoiceNo: r.invoiceNo, description: r.description, qty: r.qty, rate: r.rate, gstPct: r.gstPct, paid: r.paid, remarks: r.remarks })
+          // a scanned bill opens beside its photo, with its lines and stock (Owner / Partner)
+          r.source === "scan" && canDelete
+            ? router.push(`/purchases/${r.id}/bill`)
+            : setEdit({ id: r.id, date: r.date, supplierId: r.supplierId, invoiceNo: r.invoiceNo, description: r.description, qty: r.qty, rate: r.rate, gstPct: r.gstPct, paid: r.paid, remarks: r.remarks })
         }
         searchPlaceholder="Search supplier, bill no., description…"
         toolbar={

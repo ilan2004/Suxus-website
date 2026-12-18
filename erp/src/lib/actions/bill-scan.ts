@@ -172,6 +172,8 @@ const SaveInput = z.object({
   total: z.coerce.number<number>().min(0),
   /** the owner saw the red difference and saves anyway */
   differenceConfirmed: z.boolean().default(false),
+  /** the bill's line amounts already include GST (checked as qty × rate + GST; GST not added again to the total) */
+  amountsIncludeGst: z.boolean().default(false),
   paid: z.coerce.number<number>().min(0).default(0),
   paidMode: z.string().default("Cash"),
   /** a duplicate bill: add only its stock to this existing purchase */

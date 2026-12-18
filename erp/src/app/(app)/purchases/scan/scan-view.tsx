@@ -13,7 +13,7 @@ import { BarcodeScanner } from "@/components/app/barcode-scanner";
 import { barcodeOwner, findDuplicateBill, saveScannedBill, scanBill, updateScannedBill, type DuplicateBill, type ScannedBillEdit } from "@/lib/actions/bill-scan";
 import { PhotoPicker, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ScannedBill } from "@/lib/bill-scan";
-import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
+import { BILL_TOLERANCE, billDifferences, detectAmountsIncludeGst } from "@/lib/bill-check";
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
 import { parseShades, shadeQuantities } from "@/lib/shade-list";
 import { aboveMrp } from "@/lib/mrp";
@@ -176,6 +176,10 @@ export function ScanBillView({
   const photosFailed = Object.values(photos).some((l) => l.some((p) => p.status === "error"));
   const [unclear, setUnclear] = React.useState<Set<string>>(new Set());
   const [confirmDiff, setConfirmDiff] = React.useState(false);
+  /** line amounts already include GST (found on the bill, or ticked) */
+  const [inclGst, setInclGst] = React.useState<{ on: boolean; auto: boolean }>({ on: false, auto: false });
+  /** composition for "make every line without an item a new item" */
+  const [allNewComp, setAllNewComp] = React.useState("");
   const [dup, setDup] = React.useState<DuplicateBill | null>(null);
   const [addToExisting, setAddToExisting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -208,6 +212,8 @@ export function ScanBillView({
     }
     const f = formFrom(r.data.bill, suppliers, modes);
     setForm(f.form);
+    const found = detectAmountsIncludeGst(f.form.lines.map((l) => ({ lineNo: l.lineNo, qty: n(l.qty), rate: n(l.rate), amount: n(l.amount) })));
+    setInclGst({ on: found, auto: found });
     setUnclear(f.unclear);
     setScanId(r.data.scanId);
     setNotes(r.data.bill.notes);
@@ -252,8 +258,9 @@ export function ScanBillView({
       gst: n(form.gst),
       roundOff: n(form.roundOff),
       total: n(form.total),
+      amountsIncludeGst: inclGst.on,
     });
-  }, [form]);
+  }, [form, inclGst.on]);
   React.useEffect(() => setConfirmDiff(false), [check?.totalDiff, check?.lineErrors.join(",")]);
 
   // Duplicate check while reviewing (the server checks again on Save)
@@ -337,6 +344,7 @@ export function ScanBillView({
       roundOff: n(form.roundOff),
       total: n(form.total),
       differenceConfirmed: confirmDiff,
+      amountsIncludeGst: inclGst.on,
       paid: addToExisting ? 0 : n(form.paid),
       paidMode: form.paidMode,
       addToPurchaseId: addToExisting && dup ? dup.id : null,
@@ -533,6 +541,43 @@ export function ScanBillView({
           <p className="font-medium">
             Items · സാധനങ്ങൾ <span className="text-sm font-normal text-muted-foreground">({form.lines.length})</span>
           </p>
+          {(() => {
+            // parts still waiting for an item: one tap makes them all new items (name = the bill line, sale rate = its MRP)
+            const open = form.lines.flatMap((l) => l.parts.filter((p) => p.mode === "existing" && !p.fabricId).map((p) => ({ l, p })));
+            if (open.length < 2) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-card p-3 text-sm" data-testid="all-new">
+                <span className="font-medium">
+                  {open.length} lines without an item · ഐറ്റം തിരഞ്ഞെടുക്കാത്തവ
+                </span>
+                <select value={allNewComp} onChange={(e) => setAllNewComp(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label="Composition for all new items">
+                  <option value="">Composition…</option>
+                  {compositions.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!allNewComp}
+                  onClick={() => {
+                    set({
+                      lines: form.lines.map((l) => ({
+                        ...l,
+                        parts: l.parts.map((p) =>
+                          p.mode === "existing" && !p.fabricId ? { ...p, mode: "new" as const, brand: p.brand || l.name, composition: allNewComp, saleRate: p.saleRate || (n(l.mrp) > 0 ? l.mrp : "") } : p,
+                        ),
+                      })),
+                    });
+                    toast.success(`${open.length} lines are new items — check the sale rates`);
+                  }}
+                >
+                  <Plus /> Make them all new items
+                </Button>
+                <span className="w-full text-xs text-muted-foreground">Name = the bill line, sale rate = its MRP (change any of them). Lines that are already in stock: choose those first.</span>
+              </div>
+            );
+          })()}
           {form.lines.map((l, li) => {
             const lineBad = check?.lineErrors.includes(l.lineNo);
             const split = l.parts.reduce((s, p) => s + partQty(l, p), 0);
@@ -571,7 +616,8 @@ export function ScanBillView({
                 </div>
                 {lineBad && (
                   <p className="text-xs font-medium text-destructive" data-testid={`line-${l.lineNo}-mismatch`}>
-                    {l.qty || 0} × {l.rate || 0} = {num(Math.round(n(l.qty) * n(l.rate) * 100) / 100)}, not {l.amount || 0} · തുക ഒത്തുവരുന്നില്ല
+                    {l.qty || 0} × {l.rate || 0} = {num(Math.round(n(l.qty) * n(l.rate) * 100) / 100)}
+                    {inclGst.on ? " (+ GST 5 / 12 / 18 %)" : ""}, not {l.amount || 0} · തുക ഒത്തുവരുന്നില്ല
                   </p>
                 )}
 
@@ -793,8 +839,13 @@ export function ScanBillView({
           </div>
           {check && (
             <div className={cn("grid gap-1 rounded-lg p-3 text-sm", check.ok ? "bg-success/10" : "bg-destructive/10")} data-testid="figures-check">
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={inclGst.on} onChange={(e) => setInclGst({ on: e.target.checked, auto: false })} data-testid="amounts-include-gst" />
+                Line amounts include GST · തുകയിൽ GST ചേർന്നിട്ടുണ്ട്
+                {inclGst.auto && inclGst.on ? <span className="text-muted-foreground">(found on this bill)</span> : null}
+              </label>
               <p>
-                Items {rupees(check.items, true)} − discount + freight + GST ± round off = <b>{rupees(check.sum, true)}</b>
+                Items {rupees(check.items, true)} − discount + freight {inclGst.on ? "(GST already in the items)" : "+ GST"} ± round off = <b>{rupees(check.sum, true)}</b>
               </p>
               {check.ok ? (
                 <p className="font-medium text-success">Matches the bill total ✓ · ഒത്തുവരുന്നു</p>

@@ -316,6 +316,13 @@
       "when": 1797162428278,
       "tag": "0044_accounting_banking",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797559868861,
+      "tag": "0045_fabric_unit",
+      "breakpoints": true
     }
   ]
 }

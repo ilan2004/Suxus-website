@@ -263,6 +263,8 @@ export async function fabricOptions() {
       active: schema.fabrics.active,
     })
     .from(schema.fabrics)
+    // cloth only — items counted in pieces are not cut into uniforms
+    .where(sql`${c(schema.fabrics.unit)} <> 'piece'`)
     .orderBy(asc(schema.fabrics.code));
   const ids = rows.map((r) => r.id);
   const bal = new Map<number, number>();

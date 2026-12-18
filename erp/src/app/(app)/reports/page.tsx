@@ -87,7 +87,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </Section>
 
         <Section title="Stock, setup & capital" ml="സ്റ്റോക്കും മുതൽമുടക്കും">
-          <Line label="Fabric balance metres" ml="ബാക്കി മീറ്റർ" raw={`${num(s.stock.metres)} m`} href="/fabrics" />
+          <Line label="Fabric balance metres" ml="ബാക്കി മീറ്റർ" raw={`${num(s.stock.metres)} m${s.stock.pieces ? ` + ${s.stock.pieces} pcs` : ""}`} href="/fabrics" />
           <Line label="Fabric stock value (cost)" ml="സ്റ്റോക്ക് മൂല്യം" value={s.stock.value} href="/fabrics" />
           <Line label="Opening stock & assets" ml="കൊണ്ടുവന്ന ആസ്തി" value={s.stock.opening} href="/opening-stock" />
           <Line label="Total setup spend (all time)" ml="ആകെ ഒരുക്കൽ ചെലവ്" value={s.setup.total} href="/setup-expenses" />

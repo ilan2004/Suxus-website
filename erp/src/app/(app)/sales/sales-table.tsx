@@ -42,7 +42,17 @@ export function SalesTable({ rows, initialRange = "month" }: { rows: SaleRow[]; 
       ),
     },
     { accessorKey: "items", header: "Fabric", cell: ({ row }) => <span className="block max-w-72 truncate text-xs">{row.original.items}</span> },
-    { accessorKey: "metres", header: "Metres", meta: { align: "right" }, cell: ({ row }) => num(row.original.metres) },
+    {
+      accessorKey: "metres",
+      header: "Metres",
+      meta: { align: "right" },
+      cell: ({ row }) => (
+        <>
+          {row.original.metres || !row.original.pieces ? num(row.original.metres) : ""}
+          {row.original.pieces > 0 && <span className="block text-xs text-muted-foreground">{row.original.pieces} pcs</span>}
+        </>
+      ),
+    },
     { accessorKey: "paymentMode", header: "Mode", cell: ({ row }) => <Badge variant="secondary">{row.original.paymentMode}</Badge> },
     {
       accessorKey: "orderNo",
@@ -83,7 +93,10 @@ export function SalesTable({ rows, initialRange = "month" }: { rows: SaleRow[]; 
         return (
           <TableRow>
             <TableCell colSpan={4}>{live.length} bills</TableCell>
-            <TableCell className="text-right tabular-nums">{num(live.reduce((s, r) => s + r.metres, 0))}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {num(live.reduce((s, r) => s + r.metres, 0))}
+              {live.some((r) => r.pieces > 0) && <span className="block text-xs font-normal text-muted-foreground">{live.reduce((s, r) => s + r.pieces, 0)} pcs</span>}
+            </TableCell>
             <TableCell colSpan={3} />
             <TableCell className="text-right tabular-nums">{rupees(live.reduce((s, r) => s + r.net, 0))}</TableCell>
           </TableRow>

@@ -1,0 +1,1 @@
+ALTER TABLE "fabrics" ADD COLUMN "unit" text DEFAULT 'metre' NOT NULL;

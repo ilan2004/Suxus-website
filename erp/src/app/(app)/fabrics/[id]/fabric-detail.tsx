@@ -14,6 +14,7 @@ import { fabricToInput, FabricSheet } from "../fabrics-view";
 import type { FabricInput } from "@/lib/actions/fabrics";
 import type { FabricRow } from "@/lib/queries";
 import { cn, fmtDate, num, round2, rupees } from "@/lib/utils";
+import { isPiece, perUnit, qty } from "@/lib/units";
 import { StockDialog, mtr } from "@/components/forms/stock-dialogs";
 import { stockMoveToOpening, undoStockMove } from "@/lib/actions/fabric-stock";
 import { ComboRow } from "@/components/combo-row";
@@ -79,7 +80,7 @@ export function FabricDetail({
 
   /** Shares the main photo + name, shade and rate. Uses the phone's share sheet (WhatsApp) when it can send files. */
   const share = async () => {
-    const text = [`*${f.brand}*${f.shade ? ` — ${f.shade}` : ""}`, `Code ${f.code} · ₹${num(f.saleRate)} per metre`, shopName].join("\n");
+    const text = [`*${f.brand}*${f.shade ? ` — ${f.shade}` : ""}`, `Code ${f.code} · ₹${num(f.saleRate)} ${isPiece(f.unit) ? "per piece" : "per metre"}`, shopName].join("\n");
     const main = f.photoUrls?.[0];
     setSharing(true);
     try {
@@ -136,10 +137,10 @@ export function FabricDetail({
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Bought" ml="വാങ്ങിയത്" value={`${num(f.purchaseMtr)} m`} sub={fmtDate(f.purchaseDate) || undefined} />
-        <StatCard label="Sold" ml="വിറ്റത്" value={`${num(f.soldMtr)} m`} sub={`${live.length} bill(s) · ${rupees(revenue)}`} tone="success" />
-        <StatCard label="Balance" ml="ബാക്കി" value={`${num(f.balanceMtr)} m`} sub={`${Math.round(pct)}% left`} tone={f.balanceMtr <= lowStock ? "warning" : "default"} />
-        <StatCard label="Sale rate" ml="റേറ്റ്" value={`${rupees(f.saleRate)}/m`} sub={showCost ? `Cost ${rupees(f.costPerMtr, true)}/m · stock value ${rupees(f.stockValue)}` : undefined} tone="gold" />
+        <StatCard label="Bought" ml="വാങ്ങിയത്" value={qty(f.purchaseMtr, f.unit)} sub={fmtDate(f.purchaseDate) || undefined} />
+        <StatCard label="Sold" ml="വിറ്റത്" value={qty(f.soldMtr, f.unit)} sub={`${live.length} bill(s) · ${rupees(revenue)}`} tone="success" />
+        <StatCard label="Balance" ml="ബാക്കി" value={qty(f.balanceMtr, f.unit)} sub={`${Math.round(pct)}% left`} tone={f.balanceMtr <= lowStock ? "warning" : "default"} />
+        <StatCard label="Sale rate" ml="റേറ്റ്" value={`${rupees(f.saleRate)}${perUnit(f.unit)}`} sub={showCost ? `Cost ${rupees(f.costPerMtr, true)}${perUnit(f.unit)} · stock value ${rupees(f.stockValue)}` : undefined} tone="gold" />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_1fr]">
@@ -179,7 +180,7 @@ export function FabricDetail({
               <TableHead>Bill</TableHead>
               <TableHead>Customer</TableHead>
               <TableHead>Sold by</TableHead>
-              <TableHead className="text-right">Metres</TableHead>
+              <TableHead className="text-right">{isPiece(f.unit) ? "Pieces" : "Metres"}</TableHead>
               <TableHead className="text-right">Rate</TableHead>
               <TableHead className="text-right">Amount</TableHead>
             </TableRow>
@@ -267,22 +268,22 @@ function StockHistory({
   const [busy, setBusy] = React.useState<number | null>(null);
 
   const undo = async (m: StockMove) => {
-    if (!window.confirm(`Take back this entry of ${mtr(Math.abs(m.metres))}?`)) return;
+    if (!window.confirm(`Take back this entry of ${mtr(Math.abs(m.metres), f.unit)}?`)) return;
     setBusy(m.id);
     const r = await undoStockMove(m.id);
     setBusy(null);
     if (!r.ok) return void toast.error(r.error);
-    toast.success(`Entry taken back. Balance is now ${mtr(r.data.balanceAfter)}.`);
+    toast.success(`Entry taken back. Balance is now ${mtr(r.data.balanceAfter, f.unit)}.`);
     onChanged();
   };
   // Partner's cloth entered as 0 m and then added with Add stock → fold the entry into the first (opening) entry
   const toOpening = async (m: StockMove) => {
-    if (!window.confirm(`Count these ${mtr(m.metres)} as opening stock brought in by ${f.broughtInBy}?\n\nThe entry moves into the first entry (his opening stock). Bought, sold and balance stay the same.`)) return;
+    if (!window.confirm(`Count these ${mtr(m.metres, f.unit)} as opening stock brought in by ${f.broughtInBy}?\n\nThe entry moves into the first entry (his opening stock). Bought, sold and balance stay the same.`)) return;
     setBusy(m.id);
     const r = await stockMoveToOpening(m.id);
     setBusy(null);
     if (!r.ok) return void toast.error(r.error);
-    toast.success(`Opening stock is now ${mtr(r.data.openingMtr)} (${f.broughtInBy}).`);
+    toast.success(`Opening stock is now ${mtr(r.data.openingMtr, f.unit)} (${f.broughtInBy}).`);
     onChanged();
   };
   const openingBtn = (m: StockMove) =>
@@ -315,7 +316,7 @@ function StockHistory({
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
-              <TableHead className="text-right">Metres</TableHead>
+              <TableHead className="text-right">{isPiece(f.unit) ? "Pieces" : "Metres"}</TableHead>
               {showCost && <TableHead className="text-right">Rate</TableHead>}
               <TableHead>Supplier</TableHead>
               <TableHead>Bill no.</TableHead>
@@ -355,7 +356,7 @@ function StockHistory({
                   {m.remarks}
                   {m.createdBy && <span className="block text-[11px] text-muted-foreground">by {m.createdBy}</span>}
                 </TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{mtr(m.balanceAfter)}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{mtr(m.balanceAfter, f.unit)}</TableCell>
                 <TableCell>
                   <div className="flex justify-end">
                     {openingBtn(m)}
@@ -370,8 +371,8 @@ function StockHistory({
               <TableCell>Bought</TableCell>
               <TableCell className="text-right tabular-nums">{num(round2(firstMtr + receipts.reduce((s, m) => s + m.metres, 0)))}</TableCell>
               <TableCell colSpan={showCost ? 6 : 5} className="text-xs font-normal text-muted-foreground">
-                {adjusts.length > 0 && `${adjusts.reduce((s, m) => s + m.metres, 0) < 0 ? "−" : "+"} corrections ${num(Math.abs(round2(adjusts.reduce((s, m) => s + m.metres, 0))))} m = ${num(f.purchaseMtr)} m · `}
-                Balance = Bought − Sold = {num(f.purchaseMtr)} − {num(f.soldMtr)} = <b className="text-foreground">{mtr(f.balanceMtr)}</b>
+                {adjusts.length > 0 && `${adjusts.reduce((s, m) => s + m.metres, 0) < 0 ? "−" : "+"} corrections ${qty(Math.abs(round2(adjusts.reduce((s, m) => s + m.metres, 0))), f.unit)} = ${qty(f.purchaseMtr, f.unit)} · `}
+                Balance = Bought − Sold = {num(f.purchaseMtr)} − {num(f.soldMtr)} = <b className="text-foreground">{mtr(f.balanceMtr, f.unit)}</b>
               </TableCell>
             </TableRow>
           </TableFooter>
@@ -387,7 +388,7 @@ function StockHistory({
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
-                <TableHead className="text-right">Metres</TableHead>
+                <TableHead className="text-right">{isPiece(f.unit) ? "Pieces" : "Metres"}</TableHead>
                 <TableHead>Reason</TableHead>
                 <TableHead>By</TableHead>
                 <TableHead className="text-right">Balance after</TableHead>
@@ -404,7 +405,7 @@ function StockHistory({
                   </TableCell>
                   <TableCell className="text-sm">{m.remarks}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{m.createdBy}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{mtr(m.balanceAfter)}</TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">{mtr(m.balanceAfter, f.unit)}</TableCell>
                   <TableCell>{undoBtn(m)}</TableCell>
                 </TableRow>
               ))}

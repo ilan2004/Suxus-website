@@ -1,5 +1,6 @@
 "use client";
 
+import { qty, unitOf } from "@/lib/units";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,7 +31,7 @@ export function SaleView({ sale, shop, autoPrint, canCancel }: { sale: Sale; sho
   const message = [
     `*${shop.name} — ${shop.tagline}*`,
     `Bill ${sale.billNo} · ${fmtDate(sale.date)}`,
-    ...sale.items.map((i) => `• ${i.description} — ${num(i.metres)} m × ₹${num(i.rate)} = ₹${num(i.amount)}`),
+    ...sale.items.map((i) => `• ${i.description} — ${qty(i.metres, i.unit)} × ₹${num(i.rate)} = ₹${num(i.amount)}`),
     sale.discount ? `Discount: ₹${num(sale.discount)}` : "",
     `*Total: ₹${num(sale.net)}* (${sale.paymentMode})`,
     sale.order ? `\nStitching order *${sale.order.orderNo}*` : "",
@@ -88,11 +89,11 @@ export function SaleView({ sale, shop, autoPrint, canCancel }: { sale: Sale; sho
                 {sale.items.map((i) =>
                   i.fabricId ? (
                     <Link key={i.id} href={`/fabrics/${i.fabricId}`} className="hover:underline">
-                      {i.description} · {num(i.metres)} m
+                      {i.description} · {qty(i.metres, i.unit)}
                     </Link>
                   ) : (
                     <span key={i.id}>
-                      {i.description} · {num(i.metres)} m
+                      {i.description} · {qty(i.metres, i.unit)}
                     </span>
                   ),
                 )}
@@ -167,7 +168,7 @@ export function SaleView({ sale, shop, autoPrint, canCancel }: { sale: Sale; sho
             date={sale.date}
             customer={sale.customerName}
             phone={sale.phone}
-            lines={sale.items.map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount }))}
+            lines={sale.items.map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount, unit: unitOf(i.unit) }))}
             discount={sale.discount}
             orderNo={sale.order?.orderNo}
             cancelled={sale.cancelled}

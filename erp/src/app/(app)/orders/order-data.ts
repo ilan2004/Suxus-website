@@ -66,7 +66,8 @@ export async function loadOrderFormData(saleId?: number | null) {
     fabricReq: {
       tables: settings.fabricRequirement,
       enabled: feat.itemFabric,
-      fabrics: stock.filter((f) => f.active).map((f) => ({ id: f.id, code: f.code, name: [f.brand, f.shade].filter(Boolean).join(" · "), balance: f.balanceMtr, width: widthOf(f.brand, f.type, f.shade, f.composition) })),
+      // cloth to cut garments from — not items counted in pieces
+      fabrics: stock.filter((f) => f.active && f.unit !== "piece").map((f) => ({ id: f.id, code: f.code, name: [f.brand, f.shade].filter(Boolean).join(" · "), balance: f.balanceMtr, width: widthOf(f.brand, f.type, f.shade, f.composition) })),
     },
   };
 }

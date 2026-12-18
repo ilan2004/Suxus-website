@@ -132,7 +132,8 @@ export async function summary(from: string, to: string) {
       .select({ v: num(sql`sum(${saleItems.metres})`) })
       .from(saleItems)
       .innerJoin(sales, eq(sales.id, saleItems.saleId))
-      .where(and(between(sales.date), eq(sales.cancelled, false))),
+      // metres only — pieces are never added to metres
+      .where(and(between(sales.date), eq(sales.cancelled, false), sql`not exists (select 1 from fabrics fu where fu.id = ${c(saleItems.fabricId)} and fu.unit = 'piece')`)),
   );
   const byWork = async (w: string) =>
     one(db.select({ v: num(sql`sum(${orders.total})`) }).from(orders).where(and(between(orders.date), eq(orders.workType, w), ne(orders.status, "Cancelled"))));
@@ -210,7 +211,8 @@ export async function summary(from: string, to: string) {
     setup: { total: setupTotal, byPartner: setupBy },
     pending: { stitching: custStitch, bulk: custBulk, suppliers: supplierBal, wages: wageBal, incentive: incentiveBal },
     stock: {
-      metres: r2(fabrics.reduce((s, f) => s + f.balanceMtr, 0)),
+      metres: r2(fabrics.filter((f) => f.unit !== "piece").reduce((s, f) => s + f.balanceMtr, 0)),
+      pieces: fabrics.filter((f) => f.unit === "piece").reduce((s, f) => s + f.balanceMtr, 0),
       value: r2(fabrics.reduce((s, f) => s + f.stockValue, 0)),
       opening: openingValue,
     },

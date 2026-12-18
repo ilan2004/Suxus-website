@@ -1,4 +1,5 @@
 import "server-only";
+import { parseUnit } from "./units";
 import ExcelJS from "exceljs";
 import { eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "./db";
@@ -116,6 +117,8 @@ function fabricColumns(sheet: ExcelJS.Worksheet | undefined) {
     remarks: pick(/^remarks/i, 15),
     composition: pick(/^composition/i, 17),
     colourFamily: pick(/colou?r\s*family/i, 18),
+    // Metre / Piece — only in this ERP's export; blank or missing = Metre
+    unit: h(/^unit$/i),
   };
 }
 
@@ -504,6 +507,7 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           remarks: [supplier && `Supplier: ${supplier}`, str(cell(r, at.remarks))].filter(Boolean).join(" · ") || null,
           composition,
           colourFamily: str(cell(r, at.colourFamily)),
+          unit: parseUnit(cell(r, at.unit)),
         },
       };
     });
@@ -570,7 +574,9 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           // Fabrics with Add stock / Adjust stock entries: the ERP owns Bought and the (weighted average) cost now —
           // a re-import of the old sheet must not put the first-entry figures back
           const moved = movedFabrics.has(id);
-          const { purchaseMtr, costPerMtr, ...other } = v as Record<string, unknown>;
+          // …and never the unit of an existing item — its bills and stock entries are in that unit
+          const { purchaseMtr, costPerMtr, unit: _unit, ...other } = v as Record<string, unknown>;
+          void _unit;
           await db
             .update(schema.fabrics)
             .set({ ...other, ...(moved ? {} : { purchaseMtr, costPerMtr }), updatedAt: new Date() } as never)

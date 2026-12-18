@@ -1,5 +1,6 @@
 "use client";
 
+import { isPiece, perUnit } from "@/lib/units";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, ScanBarcode } from "lucide-react";
@@ -23,10 +24,13 @@ export type StockFabric = {
   costPerMtr: number;
   supplierId: number | null;
   thumbnailUrl: string | null;
+  /** "metre" (default) or "piece" */
+  unit?: string | null;
 };
 
-/** "5.0 m", "6.6 m", "12.25 m" */
-export const mtr = (n: number) => `${n.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} m`;
+/** "5.0 m", "6.6 m", "12.25 m" — or "3 pcs" for an item counted in pieces */
+export const mtr = (n: number, unit?: string | null) =>
+  isPiece(unit) ? `${Math.round(n).toLocaleString("en-IN")} pcs` : `${n.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} m`;
 
 /** Same formula as the server: (old balance × old rate + new metres × new rate) / (old balance + new metres). */
 export function weightedRate(balance: number, oldRate: number, metres: number, lotRate: number) {
@@ -81,6 +85,7 @@ export function StockDialog({
 
   if (!f) return null;
   const add = mode === "add";
+  const piece = isPiece(f?.unit);
   const m = Number(metres);
   const valid = metres !== "" && Number.isFinite(m) && m > 0;
   const delta = valid ? round2(add ? m : sign * m) : 0;
@@ -92,19 +97,19 @@ export function StockDialog({
   const reasonOk = add || remarks.trim().length >= 3;
 
   const confirm = (r: StockMoveResult) => {
-    const rateLine = r.rateBefore != null && r.rateAfter != null && r.rateBefore !== r.rateAfter ? ` Cost/m ${rupees(r.rateBefore, true)} → ${rupees(r.rateAfter, true)} (weighted average).` : "";
+    const rateLine = r.rateBefore != null && r.rateAfter != null && r.rateBefore !== r.rateAfter ? ` Cost${perUnit(f.unit)} ${rupees(r.rateBefore, true)} → ${rupees(r.rateAfter, true)} (weighted average).` : "";
     const title = add
-      ? `${mtr(r.metres)} added. Balance is now ${mtr(r.balanceAfter)}.`
-      : `Stock ${r.metres > 0 ? "increased" : "reduced"} by ${mtr(Math.abs(r.metres))}. Balance is now ${mtr(r.balanceAfter)}.`;
+      ? `${mtr(r.metres, f.unit)} added. Balance is now ${mtr(r.balanceAfter, f.unit)}.`
+      : `Stock ${r.metres > 0 ? "increased" : "reduced"} by ${mtr(Math.abs(r.metres), f.unit)}. Balance is now ${mtr(r.balanceAfter, f.unit)}.`;
     toast.success(title, {
-      description: `${r.code} · Bought ${mtr(r.boughtBefore)} → ${mtr(r.boughtAfter)}.${rateLine}`,
+      description: `${r.code} · Bought ${mtr(r.boughtBefore, f.unit)} → ${mtr(r.boughtAfter, f.unit)}.${rateLine}`,
       duration: 12_000,
       action: {
         label: "Undo",
         onClick: async () => {
           const u = await undoStockMove(r.id);
           if (!u.ok) return void toast.error(u.error);
-          toast(`${u.data.code}: taken back`, { description: `Balance back to ${mtr(u.data.balanceAfter)}.` });
+          toast(`${u.data.code}: taken back`, { description: `Balance back to ${mtr(u.data.balanceAfter, f.unit)}.` });
           router.refresh();
         },
       },
@@ -112,9 +117,10 @@ export function StockDialog({
   };
 
   const save = (next: boolean) => {
-    if (!valid) return void (toast.error(add ? "Enter the metres that arrived" : "Enter the metres to correct"), metresRef.current?.focus());
+    if (!valid) return void (toast.error(add ? `Enter the ${piece ? "pieces" : "metres"} that arrived` : `Enter the ${piece ? "pieces" : "metres"} to correct`), metresRef.current?.focus());
+    if (piece && !Number.isInteger(m)) return void (toast.error("Pieces are whole numbers"), metresRef.current?.focus());
     if (!reasonOk) return void toast.error("A reason is required");
-    if (tooMuch) return void toast.error(`Only ${mtr(f.balanceMtr)} is in stock`);
+    if (tooMuch) return void toast.error(`Only ${mtr(f.balanceMtr, f.unit)} is in stock`);
     start(async () => {
       const r = add
         ? await addStock({ fabricId: f.id, metres: m, rate: showCost && rate !== "" ? Number(rate) : null, date, supplierId, billNo: billNo || null, remarks: remarks || null })
@@ -165,17 +171,17 @@ export function StockDialog({
             </div>
             <div className="text-right">
               <p className="text-xs text-muted-foreground">In stock</p>
-              <p className="font-semibold tabular-nums">{mtr(f.balanceMtr)}</p>
+              <p className="font-semibold tabular-nums">{mtr(f.balanceMtr, f.unit)}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <Field
-              label={add ? "Metres received" : "Correction (metres)"}
-              ml={add ? "വന്ന മീറ്റർ" : "തിരുത്ത് (മീറ്റർ)"}
+              label={add ? (piece ? "Pieces received" : "Metres received") : piece ? "Correction (pieces)" : "Correction (metres)"}
+              ml={add ? (piece ? "വന്ന എണ്ണം" : "വന്ന മീറ്റർ") : piece ? "തിരുത്ത് (എണ്ണം)" : "തിരുത്ത് (മീറ്റർ)"}
               required
               className="col-span-2"
-              hint={add ? "ഇപ്പോൾ വന്ന മീറ്റർ മാത്രം എഴുതുക. ആകെ എത്രയെന്ന് കണക്കാക്കേണ്ട." : undefined}
+              hint={add ? (piece ? "ഇപ്പോൾ വന്ന എണ്ണം മാത്രം എഴുതുക. ആകെ എത്രയെന്ന് കണക്കാക്കേണ്ട." : "ഇപ്പോൾ വന്ന മീറ്റർ മാത്രം എഴുതുക. ആകെ എത്രയെന്ന് കണക്കാക്കേണ്ട.") : undefined}
             >
               <div className="flex gap-2">
                 {!add && (
@@ -197,21 +203,21 @@ export function StockDialog({
                 <Input
                   ref={metresRef}
                   type="number"
-                  inputMode="decimal"
-                  min={0.01}
-                  step="0.01"
+                  inputMode={piece ? "numeric" : "decimal"}
+                  min={piece ? 1 : 0.01}
+                  step={piece ? "1" : "0.01"}
                   value={metres}
                   onChange={(e) => setMetres(e.target.value.replace("-", ""))}
-                  placeholder="0.0"
+                  placeholder={piece ? "0" : "0.0"}
                   className="h-11 text-right text-lg font-semibold"
-                  aria-label={add ? "Metres received" : "Correction metres"}
+                  aria-label={add ? (piece ? "Pieces received" : "Metres received") : piece ? "Correction pieces" : "Correction metres"}
                   required
                 />
               </div>
             </Field>
             {add && showCost && (
-              <Field label="Rate per metre" ml="മീറ്റർ റേറ്റ്" hint={f.costPerMtr ? `Current cost ${rupees(f.costPerMtr, true)}/m` : "No cost entered yet"}>
-                <Input type="number" inputMode="decimal" min={0} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="₹ / m" />
+              <Field label={piece ? "Rate per piece" : "Rate per metre"} ml={piece ? "ഒന്നിന് റേറ്റ്" : "മീറ്റർ റേറ്റ്"} hint={f.costPerMtr ? `Current cost ${rupees(f.costPerMtr, true)}${perUnit(f.unit)}` : "No cost entered yet"}>
+                <Input type="number" inputMode="decimal" min={0} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={piece ? "₹ / pc" : "₹ / m"} />
               </Field>
             )}
             <Field label="Date" ml="തീയതി" className={add && showCost ? "" : "col-span-2"}>
@@ -240,10 +246,10 @@ export function StockDialog({
 
           {valid && (
             <div className={cn("grid gap-1 rounded-lg border px-3 py-2 text-sm tabular-nums", tooMuch ? "border-destructive/50 bg-destructive/5" : "bg-muted/30")}>
-              <Line label="Bought" from={mtr(f.purchaseMtr)} to={mtr(boughtAfter)} />
-              <Line label="Balance" from={mtr(f.balanceMtr)} to={mtr(balanceAfter)} strong />
-              {add && showCost && newRate !== f.costPerMtr && <Line label="Cost / m" from={rupees(f.costPerMtr, true)} to={rupees(newRate, true)} note="weighted average" />}
-              {tooMuch && <p className="text-xs text-destructive">Only {mtr(f.balanceMtr)} is in stock.</p>}
+              <Line label="Bought" from={mtr(f.purchaseMtr, f.unit)} to={mtr(boughtAfter, f.unit)} />
+              <Line label="Balance" from={mtr(f.balanceMtr, f.unit)} to={mtr(balanceAfter, f.unit)} strong />
+              {add && showCost && newRate !== f.costPerMtr &&  <Line label={piece ? "Cost / pc" : "Cost / m"} from={rupees(f.costPerMtr, true)} to={rupees(newRate, true)} note="weighted average" />}
+              {tooMuch && <p className="text-xs text-destructive">Only {mtr(f.balanceMtr, f.unit)} is in stock.</p>}
             </div>
           )}
 

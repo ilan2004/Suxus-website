@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
@@ -35,6 +35,8 @@ const FabricInput = z.object({
   id: z.number().int().optional(),
   brand: z.string().trim().min(1, "Brand / quality is required"),
   barcode: optText,
+  /** metre (cloth) or piece (gift boxes …) */
+  unit: z.enum(["metre", "piece"]).default("metre"),
   type: optText,
   shade: optText,
   composition: z.string().trim().min(1, "Composition is required (it decides the code)"),
@@ -77,6 +79,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   const parsed = FabricInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, photos, ...all } = parsed.data;
+  if (all.unit === "piece" && !Number.isInteger(all.purchaseMtr)) return fail("Pieces are whole numbers — enter the count without decimals");
   // Without the cost-price / money permissions those fields were never shown — keep what is stored
   const { costPerMtr, broughtInBy, purchaseMtr, ...others } = all;
   // Bought is set once when the fabric is created — after that only Add stock / Adjust stock change it
@@ -96,6 +99,15 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   const db = await getDb();
   let row;
   if (id) {
+    // The unit cannot change once the item has bills or stock entries — their figures are in the old unit
+    const [cur] = await db.select({ unit: schema.fabrics.unit }).from(schema.fabrics).where(eq(schema.fabrics.id, id));
+    if (cur && cur.unit !== d.unit) {
+      const [{ n }] = await db
+        .select({ n: sql<number>`(select count(*) from sale_items where fabric_id = ${id}) + (select count(*) from fabric_stock_moves where fabric_id = ${id})`.mapWith(Number) })
+        .from(schema.fabrics)
+        .where(eq(schema.fabrics.id, id));
+      if (n > 0) return fail("This item already has bills or stock entries — its unit cannot be changed now");
+    }
     const [before] = await db
       .select({ photoUrls: schema.fabrics.photoUrls, thumbUrls: schema.fabrics.thumbUrls, originals: schema.fabrics.photoOriginalUrls })
       .from(schema.fabrics)

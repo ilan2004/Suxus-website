@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 import { fabricsWithStock, withoutFabricCosts } from "@/lib/queries";
 import { PageHeader } from "@/components/app/page-header";
+import { isPiece } from "@/lib/units";
 import { StatCard } from "@/components/app/stat-card";
 import { FabricsView } from "./fabrics-view";
 import { rupees, num } from "@/lib/utils";
@@ -23,17 +24,25 @@ export default async function FabricsPage() {
     db.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers).orderBy(asc(schema.suppliers.name)),
   ]);
   const active = fabrics.filter((f) => f.active);
+  // low stock: the same figure for both units (metres or pieces left)
   const low = active.filter((f) => f.balanceMtr <= settings.shop.lowStockMtr);
   return (
     <>
       <PageHeader title="Fabric Stock" ml="തുണി സ്റ്റോക്ക് (മീറ്റർ)" description="Sold and balance metres update automatically from every bill." />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Fabrics" ml="ഇനങ്ങൾ" value={active.length} icon={Layers} />
-        <StatCard label="Balance metres" ml="ബാക്കി മീറ്റർ" value={num(active.reduce((s, f) => s + f.balanceMtr, 0))} icon={Ruler} />
+        <StatCard
+          label="Balance metres"
+          ml="ബാക്കി മീറ്റർ"
+          value={num(active.filter((f) => !isPiece(f.unit)).reduce((s, f) => s + f.balanceMtr, 0))}
+          // pieces are counted on their own, never added to metres
+          sub={active.some((f) => isPiece(f.unit)) ? `+ ${num(active.filter((f) => isPiece(f.unit)).reduce((s, f) => s + f.balanceMtr, 0))} pcs` : undefined}
+          icon={Ruler}
+        />
         {can(session.role, "costs") && (
           <StatCard label="Stock value (cost)" ml="സ്റ്റോക്ക് മൂല്യം" value={rupees(active.reduce((s, f) => s + f.stockValue, 0))} icon={Wallet} tone="gold" />
         )}
-        <StatCard label="Low stock" ml="കുറവ്" value={low.length} sub={`≤ ${settings.shop.lowStockMtr} m left`} icon={AlertTriangle} tone={low.length ? "warning" : "success"} />
+        <StatCard label="Low stock" ml="കുറവ്" value={low.length} sub={`≤ ${settings.shop.lowStockMtr} m / pcs left`} icon={AlertTriangle} tone={low.length ? "warning" : "success"} />
       </div>
       <FabricsView
         rows={fabrics}

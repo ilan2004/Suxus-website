@@ -50,6 +50,8 @@ export async function fabricsWithStock() {
       id: fabrics.id,
       code: fabrics.code,
       barcode: fabrics.barcode,
+      /** "metre" or "piece" — Bought / Sold / Balance are in this unit */
+      unit: fabrics.unit,
       brand: fabrics.brand,
       type: fabrics.type,
       shade: fabrics.shade,
@@ -184,8 +186,11 @@ export async function orderPaid(orderId: number) {
 
 export async function salesList() {
   const db = await getDb();
-  const items = sql<string>`coalesce((select string_agg(${c(saleItems.description)} || ' ' || ${c(saleItems.metres)} || 'm', ', ') from ${saleItems} where ${c(saleItems.saleId)} = ${c(sales.id)}),'')`;
-  const metres = sql<number>`coalesce((select sum(${c(saleItems.metres)}) from ${saleItems} where ${c(saleItems.saleId)} = ${c(sales.id)}),0)`.mapWith(Number);
+  // pieces (gift boxes …) are shown and counted apart from metres
+  const isPc = sql`exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece')`;
+  const items = sql<string>`coalesce((select string_agg(si.description || ' ' || case when ${isPc} then round(si.metres)::int || ' pcs' else si.metres::float8 || 'm' end, ', ') from sale_items si where si.sale_id = ${c(sales.id)}),'')`;
+  const metres = sql<number>`coalesce((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and not ${isPc}),0)`.mapWith(Number);
+  const pieces = sql<number>`coalesce((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and ${isPc}),0)`.mapWith(Number);
   const soldBy = sql<string | null>`(select ${c(staff.name)} from ${staff} where ${c(staff.id)} = ${c(sales.soldById)})`;
   const orderNo = sql<string | null>`(select ${c(orders.orderNo)} from ${orders} where ${c(orders.id)} = ${c(sales.orderId)})`;
   return db
@@ -202,6 +207,7 @@ export async function salesList() {
       cancelled: sales.cancelled,
       items,
       metres,
+      pieces,
       soldBy,
       orderNo,
     })
@@ -215,12 +221,13 @@ export async function getSaleFull(id: number) {
   const [sale] = await db.select().from(sales).where(eq(sales.id, id));
   if (!sale) return null;
   const rows = await db
-    .select({ item: saleItems, photos: fabrics.photoUrls })
+    .select({ item: saleItems, photos: fabrics.photoUrls, unit: fabrics.unit })
     .from(saleItems)
     .leftJoin(fabrics, eq(fabrics.id, saleItems.fabricId))
     .where(eq(saleItems.saleId, id))
     .orderBy(asc(saleItems.id));
-  const items = rows.map((r) => ({ ...r.item, photos: r.photos ?? [] }));
+  // unit: "metre" or "piece" (lines without a stock item are metres)
+  const items = rows.map((r) => ({ ...r.item, photos: r.photos ?? [], unit: r.unit ?? "metre" }));
   const [seller] = sale.soldById ? await db.select({ name: staff.name }).from(staff).where(eq(staff.id, sale.soldById)) : [];
   const [order] = sale.orderId
     ? await db

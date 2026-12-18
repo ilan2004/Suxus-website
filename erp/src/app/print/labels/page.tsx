@@ -1,4 +1,5 @@
 import { inArray } from "drizzle-orm";
+import { perUnit } from "@/lib/units";
 import { requireUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
@@ -71,7 +72,7 @@ export default async function Labels({ searchParams }: { searchParams: Promise<{
               <Barcode value={f.barcode || f.code} />
               <div className="foot">
                 <span>{f.code}</span>
-                <span>₹{Number(f.saleRate).toLocaleString("en-IN")}/m</span>
+                <span>₹{Number(f.saleRate).toLocaleString("en-IN")}{perUnit(f.unit)}</span>
               </div>
             </div>
           ))}

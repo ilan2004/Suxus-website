@@ -17,7 +17,9 @@ import { BUCKET_LABEL, OCCASION_LABEL, autoBucket, bucketOf, recommend, setEstim
 
 /** Every fabric with its stock, colour and the owner's corrections (suitable for / colour bucket). */
 export async function comboFabrics() {
-  const [rows, feat] = await Promise.all([fabricsWithStock(), features()]);
+  const [all, feat] = await Promise.all([fabricsWithStock(), features()]);
+  // cloth only — no pieces (gift boxes …) in shirt + trouser combinations
+  const rows = all.filter((f) => f.unit !== "piece");
   const extra = new Map<number, { suitableFor: string | null; colourBucket: string | null }>();
   if (feat.combo) {
     const db = await getDb();

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { unitOf } from "@/lib/units";
 import { requireUser } from "@/lib/auth";
 import { getOrderFull } from "@/lib/queries";
 import { getSetting } from "@/lib/settings";
@@ -15,7 +16,7 @@ export default async function PrintOrder({ params, searchParams }: { params: Pro
   const shop = await getSetting("shop");
   const { auto } = await searchParams;
   const lines: BillLine[] = [
-    ...(order.sale?.items ?? []).map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount })),
+    ...(order.sale?.items ?? []).map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount, unit: unitOf(i.unit) })),
     ...(order.sale && order.sale.discount ? [{ description: "Fabric discount", qty: 1, rate: -order.sale.discount, amount: -order.sale.discount }] : []),
     // Whose garment, when it is not the customer themself — the parent sees what they are paying for
     ...order.items.map((i) => ({ description: `${i.item}${i.variant ? ` (${i.variant})` : ""} stitching${i.wearer && !i.wearer.isSelf ? ` — ${i.wearer.name}` : ""}`, qty: i.qty, rate: i.rate, amount: i.amount })),

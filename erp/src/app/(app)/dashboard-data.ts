@@ -28,7 +28,9 @@ export const loadToday = cache(async () => {
       .select({
         count: sql<number>`count(*)`.mapWith(Number),
         net: sql<number>`coalesce(sum(${c(sales.net)}),0)`.mapWith(Number),
-        metres: sql<number>`coalesce(sum((select sum(${c(saleItems.metres)}) from ${saleItems} where ${c(saleItems.saleId)} = ${c(sales.id)})),0)`.mapWith(Number),
+        // metres only — pieces (gift boxes …) are counted apart
+        metres: sql<number>`coalesce(sum((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and not exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece'))),0)`.mapWith(Number),
+        pieces: sql<number>`coalesce(sum((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece'))),0)`.mapWith(Number),
       })
       .from(sales)
       .where(and(eq(sales.date, t), eq(sales.cancelled, false))),
@@ -37,7 +39,7 @@ export const loadToday = cache(async () => {
       .from(payments)
       .where(eq(payments.date, t)),
   ]);
-  return { bills: salesToday[0]?.count ?? 0, salesNet: salesToday[0]?.net ?? 0, metres: salesToday[0]?.metres ?? 0, paysToday: paysToday[0]?.amount ?? 0 };
+  return { bills: salesToday[0]?.count ?? 0, salesNet: salesToday[0]?.net ?? 0, metres: salesToday[0]?.metres ?? 0, pieces: salesToday[0]?.pieces ?? 0, paysToday: paysToday[0]?.amount ?? 0 };
 });
 
 export const loadIncome = cache(async (t: string) => {

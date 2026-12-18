@@ -15,9 +15,10 @@ import { SearchSelect } from "@/components/app/search-select";
 import { CustomerPicker } from "@/components/forms/customer-picker";
 import type { CustomerLite } from "@/components/forms/customer-dialog";
 import { createSale, updateSale } from "@/lib/actions/sales";
+import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { cn, num, round2, rupees, today } from "@/lib/utils";
 
-type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number };
+type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null };
 export type SaleEdit = {
   id: number;
   billNo: string;
@@ -32,7 +33,7 @@ export type SaleEdit = {
   remarks: string | null;
   lines: { fabricId: number | null; code: string; description: string; metres: number; rate: number }[];
 };
-type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null };
+type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null; unit: string };
 
 const QUICK_METRES = [1, 1.25, 1.6, 2.25, 2.5, 3];
 
@@ -70,6 +71,7 @@ export function PosForm({
       metres: String(l.metres),
       rate: String(l.rate),
       balance: l.fabricId ? (fabrics.find((f) => f.id === l.fabricId)?.balanceMtr ?? null) : null,
+      unit: unitOf(l.fabricId ? fabrics.find((f) => f.id === l.fabricId)?.unit : null),
     })),
   );
   const [customer, setCustomer] = React.useState<CustomerLite | null>(customers.find((c) => c.id === (edit ? edit.customerId : initialCustomerId)) ?? null);
@@ -86,12 +88,16 @@ export function PosForm({
 
   const subtotal = round2(lines.reduce((s, l) => s + (Number(l.metres) || 0) * (Number(l.rate) || 0), 0));
   const net = round2(subtotal - (Number(discount) || 0));
-  const totalMetres = round2(lines.reduce((s, l) => s + (Number(l.metres) || 0), 0));
+  // metres and pieces are counted apart — never added together
+  const totalMetres = round2(lines.filter((l) => !isPiece(l.unit)).reduce((s, l) => s + (Number(l.metres) || 0), 0));
+  const totalPieces = lines.filter((l) => isPiece(l.unit)).reduce((s, l) => s + (Number(l.metres) || 0), 0);
 
   const addFabric = (f: Fabric) => {
     setLines((ls) => {
       const existing = ls.find((l) => l.fabricId === f.id);
       if (existing) {
+        // a piece item scanned again = one more piece
+        if (isPiece(existing.unit)) return ls.map((l) => (l.key === existing.key ? { ...l, metres: String((Number(l.metres) || 0) + 1) } : l));
         toast.info(`${f.code} is already on the bill — adjust metres`);
         return ls;
       }
@@ -102,9 +108,11 @@ export function PosForm({
           fabricId: f.id,
           code: f.code,
           description: [f.brand, f.shade].filter(Boolean).join(" "),
-          metres: "",
+          // pieces start at 1; metres are typed
+          metres: isPiece(f.unit) ? "1" : "",
           rate: String(f.saleRate),
           balance: f.balanceMtr,
+          unit: unitOf(f.unit),
         },
       ];
     });
@@ -132,7 +140,8 @@ export function PosForm({
   const save = React.useCallback(
     (force = false) => {
       if (!lines.length) return void toast.error("Add at least one fabric");
-      if (lines.some((l) => !(Number(l.metres) > 0))) return void toast.error("Enter metres for every fabric");
+      if (lines.some((l) => !(Number(l.metres) > 0))) return void toast.error("Enter metres / pieces for every item");
+      if (lines.some((l) => isPiece(l.unit) && !Number.isInteger(Number(l.metres)))) return void toast.error("Pieces are whole numbers");
       start(async () => {
         const input = {
           date,
@@ -206,7 +215,7 @@ export function PosForm({
               options={fabrics.map((f) => ({
                 value: String(f.id),
                 label: `${f.code} · ${f.brand}`,
-                sub: `${f.shade ?? ""} · ${num(f.balanceMtr)}m · ₹${f.saleRate}`,
+                sub: `${f.shade ?? ""} · ${qty(f.balanceMtr, f.unit)} · ₹${f.saleRate}${perUnit(f.unit)}`,
                 keywords: [f.barcode ?? "", f.type ?? ""],
               }))}
               value={null}
@@ -235,6 +244,8 @@ export function PosForm({
               {lines.map((l) => {
                 const m = Number(l.metres) || 0;
                 const short = l.balance != null && m > l.balance;
+                const piece = isPiece(l.unit);
+                const stepBy = piece ? 1 : 0.25;
                 return (
                   <li key={l.key} className="grid gap-3 p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -248,7 +259,8 @@ export function PosForm({
                         {l.balance != null && (
                           <p className={cn("mt-0.5 text-xs", short ? "font-medium text-destructive" : "text-muted-foreground")}>
                             {short && <AlertTriangle className="mr-1 inline size-3" />}
-                            Available {num(l.balance)} m{m > 0 && !short && ` · after sale ${num(round2(l.balance - m))} m`}
+                            Available {qty(l.balance, l.unit)}
+                            {m > 0 && !short && ` · after sale ${qty(round2(l.balance - m), l.unit)}`}
                           </p>
                         )}
                       </div>
@@ -258,27 +270,27 @@ export function PosForm({
                     </div>
                     <div className="flex flex-wrap items-end gap-3">
                       <div className="grid gap-1">
-                        <span className="text-xs text-muted-foreground">Metres · മീറ്റർ</span>
+                        <span className="text-xs text-muted-foreground">{piece ? "Pieces · എണ്ണം" : "Metres · മീറ്റർ"}</span>
                         <div className="flex items-center gap-1">
-                          <Button variant="outline" size="icon" onClick={() => update(l.key, { metres: String(Math.max(0, round2(m - 0.25))) })}>
+                          <Button variant="outline" size="icon" onClick={() => update(l.key, { metres: String(Math.max(0, round2(m - stepBy))) })} aria-label="Less">
                             <Minus />
                           </Button>
                           <Input
                             data-metres={l.fabricId ?? undefined}
                             type="number"
-                            inputMode="decimal"
-                            step="0.05"
+                            inputMode={piece ? "numeric" : "decimal"}
+                            step={piece ? "1" : "0.05"}
                             min={0}
                             value={l.metres}
                             onChange={(e) => update(l.key, { metres: e.target.value })}
                             className={cn("h-9 w-24 text-center text-base font-semibold", short && "border-destructive")}
                           />
-                          <Button variant="outline" size="icon" onClick={() => update(l.key, { metres: String(round2(m + 0.25)) })}>
+                          <Button variant="outline" size="icon" onClick={() => update(l.key, { metres: String(round2(m + stepBy)) })} aria-label="More">
                             <Plus />
                           </Button>
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-1">
+                      <div className={cn("flex flex-wrap gap-1", piece && "hidden")}>
                         {QUICK_METRES.map((q) => (
                           <button
                             key={q}
@@ -290,7 +302,7 @@ export function PosForm({
                         ))}
                       </div>
                       <div className="grid gap-1">
-                        <span className="text-xs text-muted-foreground">Rate/m</span>
+                        <span className="text-xs text-muted-foreground">Rate{perUnit(l.unit)}</span>
                         <Input type="number" step="1" min={0} value={l.rate} onChange={(e) => update(l.key, { rate: e.target.value })} className="h-9 w-24 text-right" />
                       </div>
                       <div className="ml-auto text-right">
@@ -317,7 +329,7 @@ export function PosForm({
             return false; // keep the camera open for the next try
           }
           addFabric(f);
-          toast.success(`${f.code} added — enter metres`);
+          toast.success(isPiece(f.unit) ? `${f.code} — 1 piece added` : `${f.code} added — enter metres`);
           setCamera(false);
         }}
       />
@@ -383,7 +395,8 @@ export function PosForm({
 
         <div className="grid gap-2 rounded-xl border bg-card p-4 shadow-xs">
           <Row label="Subtotal" value={rupees(subtotal, true)} />
-          <Row label={`Metres`} value={`${num(totalMetres)} m`} />
+          {(totalMetres > 0 || totalPieces === 0) && <Row label={`Metres`} value={`${num(totalMetres)} m`} />}
+          {totalPieces > 0 && <Row label={`Pieces`} value={`${totalPieces} pcs`} />}
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-muted-foreground">Discount · കിഴിവ്</span>
             <div className="relative w-28">

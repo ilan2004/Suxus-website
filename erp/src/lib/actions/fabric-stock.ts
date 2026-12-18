@@ -36,6 +36,7 @@ async function lockFabric(tx: Tx, fabricId: number) {
     .select({
       id: schema.fabrics.id,
       code: schema.fabrics.code,
+      unit: schema.fabrics.unit,
       purchaseMtr: schema.fabrics.purchaseMtr,
       costPerMtr: schema.fabrics.costPerMtr,
       openingMtr: col.fabricOpeningMtr,
@@ -95,6 +96,7 @@ export async function addStock(input: AddStockInput): Promise<Result<StockMoveRe
   const res = await db.transaction(async (tx: Tx) => {
     const f = await lockFabric(tx, d.fabricId);
     if (!f) return null;
+    if (f.unit === "piece" && !Number.isInteger(d.metres)) return { error: "Pieces are whole numbers" };
     const metres = round2(d.metres);
     const oldRate = f.costPerMtr;
     const lotRate = seesCost && d.rate != null ? round2(d.rate) : oldRate;
@@ -132,6 +134,7 @@ export async function addStock(input: AddStockInput): Promise<Result<StockMoveRe
     return { id: m.id, code: f.code, metres, boughtBefore: f.purchaseMtr, boughtAfter, sold: f.sold, balanceBefore, balanceAfter, rateBefore: oldRate, rateAfter: newRate };
   });
   if (!res) return fail("Fabric not found");
+  if ("error" in res) return fail(String(res.error));
   done();
   return ok(seesCost ? res : { ...res, rateBefore: null, rateAfter: null });
 }
@@ -160,6 +163,7 @@ export async function adjustStock(input: AdjustInput): Promise<Result<StockMoveR
   const res = await db.transaction(async (tx: Tx) => {
     const f = await lockFabric(tx, d.fabricId);
     if (!f) return { error: "Fabric not found" };
+    if (f.unit === "piece" && !Number.isInteger(d.metres)) return { error: "Pieces are whole numbers" };
     const metres = round2(d.metres);
     const balanceBefore = round2(f.purchaseMtr - f.sold);
     const boughtAfter = round2(f.purchaseMtr + metres);

@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Field } from "@/components/app/field";
 import { ListSelect, SearchSelect } from "@/components/app/search-select";
 import { deleteFabric, saveFabric, type FabricInput } from "@/lib/actions/fabrics";
+import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 import type { FabricRow } from "@/lib/queries";
 import { PhotoPicker, photosFrom, type PhotoItem } from "@/components/forms/photo-picker";
@@ -30,6 +31,7 @@ export function fabricToInput(f: FabricRow): FabricInput {
   return {
     ...f,
     composition: f.composition ?? "Other",
+    unit: unitOf(f.unit),
     pattern: (PATTERNS as readonly string[]).includes(f.pattern ?? "") ? (f.pattern as FabricInput["pattern"]) : null,
     patternMmSource: f.patternMmSource === "card" || f.patternMmSource === "hand" ? f.patternMmSource : null,
     colourSources: (f.colourSources ?? []).map((x) => (x === "hand" ? "hand" : "auto")),
@@ -167,9 +169,9 @@ export function FabricsView({
       ),
     },
     { accessorKey: "composition", header: "Composition", cell: ({ row }) => <span className="text-xs">{row.original.composition}</span> },
-    { accessorKey: "saleRate", header: "Rate/m", meta: { align: "right" }, cell: ({ row }) => rupees(row.original.saleRate) },
-    { accessorKey: "purchaseMtr", header: "Bought", meta: { align: "right" }, cell: ({ row }) => num(row.original.purchaseMtr) },
-    { accessorKey: "soldMtr", header: "Sold", meta: { align: "right" }, cell: ({ row }) => num(row.original.soldMtr) },
+    { accessorKey: "saleRate", header: "Rate", meta: { align: "right" }, cell: ({ row }) => `${rupees(row.original.saleRate)}${perUnit(row.original.unit)}` },
+    { accessorKey: "purchaseMtr", header: "Bought", meta: { align: "right" }, cell: ({ row }) => qty(row.original.purchaseMtr, row.original.unit) },
+    { accessorKey: "soldMtr", header: "Sold", meta: { align: "right" }, cell: ({ row }) => qty(row.original.soldMtr, row.original.unit) },
     {
       accessorKey: "balanceMtr",
       header: "Balance",
@@ -180,7 +182,7 @@ export function FabricsView({
         const low = r.balanceMtr <= lowStock;
         return (
           <div className="ml-auto w-24">
-            <div className={cn("font-semibold", low && "text-warning", r.balanceMtr < 0 && "text-destructive")}>{num(r.balanceMtr)} m</div>
+            <div className={cn("font-semibold", low && "text-warning", r.balanceMtr < 0 && "text-destructive")}>{qty(r.balanceMtr, r.unit)}</div>
             <div className="mt-1 h-1 rounded-full bg-muted">
               <div className={cn("h-1 rounded-full", low ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
             </div>
@@ -521,22 +523,31 @@ export function FabricSheet({
             <Field label="Purchase date" ml="വാങ്ങിയ തീയതി">
               <Input type="date" value={v.purchaseDate ?? ""} onChange={(e) => set("purchaseDate", e.target.value)} />
             </Field>
+            <Field label="Unit" ml="അളവ്" hint={isPiece(v.unit) ? "Sold whole — gift boxes and other items (whole numbers)" : "Cloth sold by the metre"}>
+              <div className="flex gap-2" role="radiogroup" aria-label="Unit">
+                {(["metre", "piece"] as const).map((u) => (
+                  <Button key={u} type="button" size="sm" role="radio" aria-checked={unitOf(v.unit) === u} variant={unitOf(v.unit) === u ? "default" : "outline"} onClick={() => set("unit", u)}>
+                    {u === "metre" ? "Metre · മീറ്റർ" : "Piece · എണ്ണം"}
+                  </Button>
+                ))}
+              </div>
+            </Field>
             {v.id && stockEnabled ? (
               // Bought is never typed again after the first entry — the app adds receipts and corrections to it
-              <Field label="Bought (total)" ml="വാങ്ങിയത്" hint="Use “+ Stock” for new cloth, “Adjust stock” for corrections">
-                <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm tabular-nums">{num(Number(v.purchaseMtr ?? 0))} m</div>
+              <Field label="Bought (total)" ml="വാങ്ങിയത്" hint="Use “+ Stock” for new stock, “Adjust stock” for corrections">
+                <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm tabular-nums">{qty(Number(v.purchaseMtr ?? 0), v.unit)}</div>
               </Field>
             ) : (
-              <Field label="Purchased metres" ml="വാങ്ങിയ മീറ്റർ">
-                <Input type="number" step="0.01" min={0} value={v.purchaseMtr ?? ""} onChange={(e) => set("purchaseMtr", e.target.value as unknown as number)} />
+              <Field label={isPiece(v.unit) ? "Purchased pieces" : "Purchased metres"} ml={isPiece(v.unit) ? "വാങ്ങിയ എണ്ണം" : "വാങ്ങിയ മീറ്റർ"}>
+                <Input type="number" step={isPiece(v.unit) ? "1" : "0.01"} min={0} inputMode={isPiece(v.unit) ? "numeric" : "decimal"} value={v.purchaseMtr ?? ""} onChange={(e) => set("purchaseMtr", e.target.value as unknown as number)} />
               </Field>
             )}
             {showCost && (
-              <Field label="Cost / metre" ml="മുടക്ക്" hint={`Total cost ${rupees(Number(v.purchaseMtr || 0) * Number(v.costPerMtr || 0))}`}>
+              <Field label={isPiece(v.unit) ? "Cost / piece" : "Cost / metre"} ml="മുടക്ക്" hint={`Total cost ${rupees(Number(v.purchaseMtr || 0) * Number(v.costPerMtr || 0))}`}>
                 <Input type="number" step="0.01" min={0} value={v.costPerMtr ?? ""} onChange={(e) => set("costPerMtr", e.target.value as unknown as number)} />
               </Field>
             )}
-            <Field label="Sale rate / metre" ml="വിൽപ്പന റേറ്റ്" required>
+            <Field label={isPiece(v.unit) ? "Sale rate / piece" : "Sale rate / metre"} ml="വിൽപ്പന റേറ്റ്" required>
               <Input type="number" step="0.01" min={0} value={v.saleRate ?? ""} onChange={(e) => set("saleRate", e.target.value as unknown as number)} />
             </Field>
             {showCost && (
@@ -574,11 +585,11 @@ export function FabricSheet({
               <div className="grid grid-cols-3 gap-2 rounded-xl border bg-muted/30 p-3 text-center text-sm sm:col-span-2">
                 <div>
                   <div className="text-xs text-muted-foreground">Sold</div>
-                  <div className="font-semibold">{num(row.soldMtr)} m</div>
+                  <div className="font-semibold">{qty(row.soldMtr, row.unit)}</div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Balance</div>
-                  <div className="font-semibold">{num(row.balanceMtr)} m</div>
+                  <div className="font-semibold">{qty(row.balanceMtr, row.unit)}</div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Since</div>

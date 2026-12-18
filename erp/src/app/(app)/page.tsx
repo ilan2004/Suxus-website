@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { qty } from "@/lib/units";
 import { Suspense } from "react";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, KanbanSquare, CircleDollarSign, Layers, PackageCheck, Plus, Scissors, ShoppingBag, Wallet } from "lucide-react";
@@ -177,7 +178,7 @@ async function StatCards({ t }: { t: string }) {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard label="Collected today" ml="ഇന്നത്തെ വരവ്" value={rupees(collectedToday)} sub="Fabric bills + order payments" icon={Wallet} tone="success" href={`/cash-book?from=${t}&to=${t}`} />
-      <StatCard label="Fabric sold today" ml="ഇന്ന് വിറ്റത്" value={`${num(todays.metres)} m`} sub={`${todays.bills} bills · ${rupees(todays.salesNet)}`} icon={ShoppingBag} href="/sales?range=today" />
+      <StatCard label="Fabric sold today" ml="ഇന്ന് വിറ്റത്" value={`${num(todays.metres)} m`} sub={`${todays.pieces ? `+ ${todays.pieces} pcs · ` : ""}${todays.bills} bills · ${rupees(todays.salesNet)}`} icon={ShoppingBag} href="/sales?range=today" />
       <StatCard label="Open orders" ml="നടക്കുന്ന ഓർഡർ" value={open.length} sub={`${dueToday.length} due today · ${overdue.length} overdue`} icon={Scissors} tone={overdue.length ? "destructive" : "gold"} href={overdue.length ? "/orders?filter=overdue" : "/orders"} />
       <StatCard label="Balance to collect" ml="കിട്ടാനുള്ളത്" value={rupees(pending)} sub={`Orders + bulk · ${ready.length} ready to deliver`} icon={CircleDollarSign} tone="warning" href="/orders?view=list&filter=balance" />
     </div>
@@ -279,7 +280,7 @@ async function LowStockCard() {
             <span className="min-w-0 flex-1 truncate text-sm">
               <span className="font-mono text-xs text-muted-foreground">{f.code}</span> {f.brand} {f.shade}
             </span>
-            <span className="text-sm font-semibold tabular-nums text-warning">{num(f.balanceMtr)} m</span>
+            <span className="text-sm font-semibold tabular-nums text-warning">{qty(f.balanceMtr, f.unit)}</span>
           </Link>
         ))}
         {!low.length && (

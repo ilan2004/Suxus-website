@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { unitOf } from "@/lib/units";
 import { requireUser } from "@/lib/auth";
 import { getSaleFull } from "@/lib/queries";
 import { getSetting } from "@/lib/settings";
@@ -24,7 +25,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
             date={sale.date}
             customer={sale.customerName}
             phone={sale.phone}
-            lines={sale.items.map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount }))}
+            lines={sale.items.map((i) => ({ description: i.description, qty: i.metres, rate: i.rate, amount: i.amount, unit: unitOf(i.unit) }))}
             discount={sale.discount}
             orderNo={sale.order?.orderNo}
             cancelled={sale.cancelled}

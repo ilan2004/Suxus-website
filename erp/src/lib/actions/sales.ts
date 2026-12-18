@@ -40,6 +40,16 @@ const SaleInput = z.object({
 });
 export type SaleInput = z.input<typeof SaleInput>;
 
+/** Items counted in pieces take whole numbers only. */
+async function piecesError(items: { fabricId?: number | null; metres: number }[]) {
+  const ids = [...new Set(items.filter((i) => i.fabricId && !Number.isInteger(i.metres)).map((i) => i.fabricId!))];
+  if (!ids.length) return null;
+  const db = await getDb();
+  const rows = await db.select({ code: schema.fabrics.code, unit: schema.fabrics.unit }).from(schema.fabrics).where(sql`${c(schema.fabrics.id)} in ${ids}`);
+  const bad = rows.filter((r) => r.unit === "piece").map((r) => r.code);
+  return bad.length ? `${bad.join(", ")}: pieces are whole numbers` : null;
+}
+
 async function stockShortfalls(tx: Tx, items: { fabricId: number | null; metres: number }[], excludeSaleId?: number) {
   const need = new Map<number, number>();
   for (const i of items) if (i.fabricId) need.set(i.fabricId, (need.get(i.fabricId) ?? 0) + i.metres);
@@ -62,6 +72,8 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
   const parsed = SaleInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const d = parsed.data;
+  const pcErr = await piecesError(d.items);
+  if (pcErr) return fail(pcErr);
   const db = await getDb();
 
   try {
@@ -145,6 +157,8 @@ export async function updateSale(id: number, input: SaleInput): Promise<Result<{
   const parsed = SaleInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const d = parsed.data;
+  const pcErr = await piecesError(d.items);
+  if (pcErr) return fail(pcErr);
   const db = await getDb();
   try {
     const result = await db.transaction(async (tx) => {

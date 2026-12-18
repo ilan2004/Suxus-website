@@ -177,7 +177,8 @@ export type TryonFabric = {
 
 /** Fabrics a customer can try: active, in stock (balance > 0) and with a photo. Public fields only — no cost, no supplier. */
 export async function tryonFabrics(): Promise<TryonFabric[]> {
-  const rows = await fabricsWithStock();
+  // cloth only — items counted in pieces (gift boxes …) cannot be tried on
+  const rows = (await fabricsWithStock()).filter((f) => f.unit !== "piece");
   // Settings > Combinations "suitable for" (shirting / suiting / both), when the database has it
   const suitable = new Map<number, string>();
   if ((await features()).combo) {

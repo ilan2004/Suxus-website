@@ -56,16 +56,20 @@ export function ThermalBill({
       {customer && <div>Customer: {customer}</div>}
       {phone && <div>Phone: {phone}</div>}
       {hr}
-      <div className="grid grid-cols-[1fr_9mm_11mm_15mm] gap-x-1 font-bold">
+      <div className="grid grid-cols-[1fr_11mm_11mm_15mm] gap-x-1 font-bold">
         <span>Item</span>
         <span className="text-right">Qty</span>
         <span className="text-right">Rate</span>
         <span className="text-right">Amt</span>
       </div>
       {lines.map((l, i) => (
-        <div key={i} className="grid grid-cols-[1fr_9mm_11mm_15mm] gap-x-1">
+        <div key={i} className="grid grid-cols-[1fr_11mm_11mm_15mm] gap-x-1">
           <span className="break-words">{l.description}</span>
-          <span className="text-right">{num(l.qty)}</span>
+          {/* 4.6m · 2pc — pieces and metres never look alike */}
+          <span className="text-right">
+            {num(l.qty)}
+            {l.unit === "piece" ? "pc" : l.unit === "metre" ? "m" : ""}
+          </span>
           <span className="text-right">{num(l.rate)}</span>
           <span className="text-right">{num(l.amount)}</span>
         </div>

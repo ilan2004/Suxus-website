@@ -138,6 +138,8 @@ export const fabricsColumns = () => ({
     id: serial("id").primaryKey(),
     code: text("code").notNull().unique(), // LIN-001
     barcode: text("barcode"),
+    /** "metre" (cloth, the default) or "piece" (gift boxes …). Bought / sold / balance figures are in this unit. */
+    unit: text("unit").notNull().default("metre"),
     brand: text("brand").notNull(), // Brand / Quality
     type: text("type"),
     shade: text("shade"),

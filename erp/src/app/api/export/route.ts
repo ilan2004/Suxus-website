@@ -110,7 +110,9 @@ export async function GET(req: NextRequest) {
     { header: "Cost / Mtr", key: "costPerMtr", money: true }, { header: "Total Cost", key: "totalCost", money: true }, { header: "Sale Rate / Mtr", key: "saleRate", money: true },
     { header: "Sold Mtr", key: "soldMtr", money: true }, { header: "Balance Mtr", key: "balanceMtr", money: true }, { header: "Stock Value", key: "stockValue", money: true },
     { header: "Composition", key: "composition" }, { header: "Colour Family", key: "colourFamily" }, { header: "Remarks", key: "remarks", width: 30 },
-  ], fabrics);
+    // Metre or Piece — the Mtr columns are in this unit (pieces for gift boxes …)
+    { header: "Unit", key: "unitLabel" },
+  ], fabrics.map((f) => ({ ...f, unitLabel: f.unit === "piece" ? "Piece" : "Metre" })));
 
   const saleLines = await db
     .select({ date: s.sales.date, billNo: s.sales.billNo, customer: s.sales.customerName, phone: s.sales.phone, fabricCode: s.fabrics.code, fabric: s.saleItems.description, metres: s.saleItems.metres, rate: s.saleItems.rate, amount: s.saleItems.amount, discount: s.sales.discount, net: s.sales.net, mode: s.sales.paymentMode, stitchingHere: s.sales.stitchingHere, cancelled: s.sales.cancelled, soldBy: s.staff.name })

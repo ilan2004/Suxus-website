@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { can } from "@/lib/permissions";
 import { round2 } from "@/lib/utils";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
+import { lockFabric, openingSnapshot, receiveStock } from "@/lib/stock-core";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Tx = any;
@@ -30,34 +31,6 @@ export type StockMoveResult = {
   rateAfter: number | null;
 };
 
-/** Locks the fabric row and reads Bought, Sold and cost — everything a stock movement needs. */
-async function lockFabric(tx: Tx, fabricId: number) {
-  const [f] = await tx
-    .select({
-      id: schema.fabrics.id,
-      code: schema.fabrics.code,
-      unit: schema.fabrics.unit,
-      purchaseMtr: schema.fabrics.purchaseMtr,
-      costPerMtr: schema.fabrics.costPerMtr,
-      openingMtr: col.fabricOpeningMtr,
-    })
-    .from(schema.fabrics)
-    .where(eq(schema.fabrics.id, fabricId))
-    .for("update");
-  if (!f) return null;
-  // Same rule as everywhere else: Sold = metres on bills that are not cancelled
-  const [s] = await tx
-    .select({ sold: sql<number>`coalesce(sum(${c(schema.saleItems.metres)}),0)`.mapWith(Number) })
-    .from(schema.saleItems)
-    .innerJoin(schema.sales, eq(schema.sales.id, schema.saleItems.saleId))
-    .where(and(eq(schema.saleItems.fabricId, fabricId), eq(schema.sales.cancelled, false)));
-  return { ...f, sold: round2(s.sold) };
-}
-
-/** First movement on this fabric: remember the first entry, so opening-stock capital stays as it was. */
-async function openingSnapshot(tx: Tx, f: { id: number; purchaseMtr: number; costPerMtr: number; openingMtr: number | null }) {
-  if (f.openingMtr == null) await tx.update(fabricsExt).set({ openingMtr: f.purchaseMtr, openingCostPerMtr: f.costPerMtr }).where(eq(fabricsExt.id, f.id));
-}
 const NOT_YET = "Add stock is not available yet — the database update for it has not run";
 
 function done() {
@@ -94,44 +67,7 @@ export async function addStock(input: AddStockInput): Promise<Result<StockMoveRe
   const seesCost = can(user.role, "costs");
   const db = await getDb();
   const res = await db.transaction(async (tx: Tx) => {
-    const f = await lockFabric(tx, d.fabricId);
-    if (!f) return null;
-    if (f.unit === "piece" && !Number.isInteger(d.metres)) return { error: "Pieces are whole numbers" };
-    const metres = round2(d.metres);
-    const oldRate = f.costPerMtr;
-    const lotRate = seesCost && d.rate != null ? round2(d.rate) : oldRate;
-    const balanceBefore = round2(f.purchaseMtr - f.sold);
-    // new rate = (old balance × old rate + new metres × new rate) / (old balance + new metres)
-    // Stock already at or below zero has no value left to average with; an unpriced fabric (cost 0) takes the lot's rate.
-    const onHand = Math.max(0, balanceBefore);
-    const newRate = lotRate === oldRate ? oldRate : oldRate === 0 ? lotRate : round2((onHand * oldRate + metres * lotRate) / (onHand + metres));
-    const boughtAfter = round2(f.purchaseMtr + metres);
-    const balanceAfter = round2(boughtAfter - f.sold);
-    await openingSnapshot(tx, f);
-    await tx
-      .update(schema.fabrics)
-      .set({ purchaseMtr: boughtAfter, costPerMtr: newRate, updatedAt: new Date() })
-      .where(eq(schema.fabrics.id, f.id));
-    const [m] = await tx
-      .insert(schema.fabricStockMoves)
-      .values({
-        fabricId: f.id,
-        kind: "receipt",
-        date: d.date,
-        metres,
-        rate: lotRate,
-        supplierId: d.supplierId ?? null,
-        billNo: d.billNo ?? null,
-        remarks: d.remarks ?? null,
-        boughtAfter,
-        balanceAfter,
-        rateBefore: oldRate,
-        rateAfter: newRate,
-        createdBy: user.name,
-      })
-      .returning({ id: schema.fabricStockMoves.id });
-    await audit(tx, user, "update", "fabric", f.id, `${f.code}: +${metres} m stock received${d.billNo ? ` (bill ${d.billNo})` : ""}`);
-    return { id: m.id, code: f.code, metres, boughtBefore: f.purchaseMtr, boughtAfter, sold: f.sold, balanceBefore, balanceAfter, rateBefore: oldRate, rateAfter: newRate };
+    return receiveStock(tx, user, d, seesCost);
   });
   if (!res) return fail("Fabric not found");
   if ("error" in res) return fail(String(res.error));

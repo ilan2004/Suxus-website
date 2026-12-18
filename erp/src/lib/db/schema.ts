@@ -500,8 +500,58 @@ export const purchases = pgTable("purchases", {
   remarks: text("remarks"),
   /** Import key (Entry ID or Date+Supplier+Total) for re-imports. */
   entryId: text("entry_id"),
+  /** Scanned bills: the bill's own discount, freight / other charges and round-off (total = items − discount + other + GST ± round-off) */
+  discount: money("discount").notNull().default(0),
+  otherCharges: money("other_charges").notNull().default(0),
+  roundOff: money("round_off").notNull().default(0),
+  /** Photos / PDF of the supplier bill (stored_files paths "bills/…", private to signed-in users) */
+  billFiles: jsonb("bill_files").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  /** "scan" when it came from Scan bill */
+  source: text("source"),
   createdAt: created(),
   updatedAt: updated(),
+});
+
+/** The item lines of a scanned supplier bill, and the stock each one went into (one row per shade / design). */
+export const purchaseLines = pgTable(
+  "purchase_lines",
+  {
+    id: serial("id").primaryKey(),
+    purchaseId: integer("purchase_id")
+      .notNull()
+      .references(() => purchases.id, { onDelete: "cascade" }),
+    /** bill line number (a line split into shades keeps its number) */
+    lineNo: integer("line_no").notNull(),
+    description: text("description").notNull(),
+    qty: money("qty").notNull(),
+    unit: text("unit").notNull().default("metre"),
+    rate: money("rate").notNull().default(0),
+    amount: money("amount").notNull().default(0),
+    fabricId: integer("fabric_id").references(() => fabrics.id, { onDelete: "set null" }),
+    /** the Add stock entry it made (null when the line created a new item — its first entry) */
+    stockMoveId: integer("stock_move_id"),
+    newItem: boolean("new_item").notNull().default(false),
+    createdBy: text("created_by"),
+    createdAt: created(),
+  },
+  (t) => [index("purchase_lines_purchase_idx").on(t.purchaseId)],
+);
+
+/** Every bill read by the AI (Scan bill): files, model, tokens and cost — kept apart from the try-on budget. */
+export const billScans = pgTable("bill_scans", {
+  id: serial("id").primaryKey(),
+  createdAt: created(),
+  createdBy: text("created_by"),
+  files: jsonb("files").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  costUsd: numeric("cost_usd", { precision: 10, scale: 4, mode: "number" }).notNull().default(0),
+  ok: boolean("ok").notNull(),
+  error: text("error"),
+  result: jsonb("result"),
+  /** the purchase saved from it */
+  purchaseId: integer("purchase_id"),
 });
 
 export const tailorWages = pgTable("tailor_wages", {

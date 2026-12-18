@@ -323,6 +323,13 @@
       "when": 1797559868861,
       "tag": "0045_fabric_unit",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797561890726,
+      "tag": "0046_scan_bill",
+      "breakpoints": true
     }
   ]
 }

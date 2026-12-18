@@ -19,6 +19,17 @@ export const LOCAL_DIR = path.join(process.cwd(), ".data", "uploads");
 
 /** fabrics/2026-12/<uuid>.webp, …-thumb.webp, …-orig.webp */
 export const PATH_RE = /^fabrics\/\d{4}-\d{2}\/[a-f0-9-]+(-thumb|-orig)?\.(webp|jpg)$/;
+/** Supplier bill photos / PDFs (Scan bill): bills/2026-12/<uuid>.jpg — served only to signed-in users by /api/bill-files. */
+export const BILL_PATH_RE = /^bills\/\d{4}-\d{2}\/[a-f0-9-]+\.(jpg|png|webp|pdf)$/;
+export const billMime = (p: string) => (p.endsWith(".pdf") ? "application/pdf" : p.endsWith(".png") ? "image/png" : p.endsWith(".webp") ? "image/webp" : "image/jpeg");
+/** The file really is what its name says (first bytes). */
+export function looksLike(p: string, b: Buffer) {
+  if (p.endsWith(".pdf")) return b.subarray(0, 5).toString("latin1") === "%PDF-";
+  if (p.endsWith(".png")) return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  if (p.endsWith(".webp")) return b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP";
+  return b[0] === 0xff && b[1] === 0xd8;
+}
+
 /** An old Supabase Storage link → its path in the bucket (null for anything else). */
 const SUPABASE_RE =
   /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/fabric-photos\/(fabrics\/\d{4}-\d{2}\/[a-f0-9-]+(?:-thumb|-orig)?\.(?:webp|jpg))$/;

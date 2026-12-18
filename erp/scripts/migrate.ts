@@ -70,6 +70,9 @@ const REQUIRED: [string, string][] = [
   ["corporate_orders", "discount_value"],
   ["thread_entries", "cones"],
   ["fabrics", "unit"],
+  ["purchases", "bill_files"],
+  ["purchase_lines", "stock_move_id"],
+  ["bill_scans", "cost_usd"],
   ["embroidered_pieces", "qty_used"],
   ["corporate_payments", "amount"],
 ];

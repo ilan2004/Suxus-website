@@ -442,6 +442,8 @@ export async function purchasesList() {
       total: purchases.total,
       paid: purchases.paid,
       remarks: purchases.remarks,
+      /** scanned bill photos / PDF (private) */
+      billFiles: purchases.billFiles,
     })
     .from(purchases)
     .leftJoin(suppliers, eq(suppliers.id, purchases.supplierId))

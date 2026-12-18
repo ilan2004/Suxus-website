@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can } from "@/lib/permissions";
 import { getDb, schema } from "@/lib/db";
@@ -75,6 +75,9 @@ export async function savePurchase(input: PurchaseInput): Promise<Result<{ id: n
 export async function deletePurchase(id: number): Promise<Result<null>> {
   const user = await requireUser({ can: "costs" });
   const db = await getDb();
+  // A scanned bill put stock in: deleting only the purchase would leave that stock without its bill
+  const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.purchaseLines).where(eq(schema.purchaseLines.purchaseId, id));
+  if (n > 0) return fail("This bill added stock (Scan bill). Take its stock back first with Adjust stock on each item, then ask to remove the purchase.");
   await rememberDeleted(db, "purchase", [id]);
   await db.delete(schema.purchases).where(eq(schema.purchases.id, id));
   await removeCash(db, "purchase", id);

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FileImage, Loader2, Plus, ScanText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type ColumnDef } from "@/components/app/data-table";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,20 @@ export function PurchasesView({
           "—"
         ),
     },
-    { accessorKey: "invoiceNo", header: "Bill no." },
+    {
+      accessorKey: "invoiceNo",
+      header: "Bill no.",
+      cell: ({ row }) => (
+        <span className="inline-flex items-center gap-1">
+          {row.original.invoiceNo}
+          {row.original.billFiles?.length ? (
+            <a href={`/api/bill-files?path=${row.original.billFiles[0]}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Bill photo" aria-label="Open the bill photo">
+              <FileImage className="size-3.5 text-muted-foreground" />
+            </a>
+          ) : null}
+        </span>
+      ),
+    },
     { accessorKey: "description", header: "Description", cell: ({ row }) => <span className="block max-w-64 truncate">{row.original.description}</span> },
     { accessorKey: "qty", header: "Qty / m", meta: { align: "right" }, cell: ({ row }) => num(row.original.qty) },
     { accessorKey: "taxable", header: "Taxable", meta: { align: "right" }, cell: ({ row }) => rupees(row.original.taxable) },
@@ -91,6 +104,13 @@ export function PurchasesView({
             <Button size="sm" variant={range === "all" ? "default" : "outline"} onClick={() => setRange("all")}>
               All
             </Button>
+            {canDelete && (
+              <Button asChild variant="gold">
+                <Link href="/purchases/scan">
+                  <ScanText /> Scan bill <span className="ml">ബിൽ സ്കാൻ</span>
+                </Link>
+              </Button>
+            )}
             {showCosts && (
               <Button onClick={() => setEdit({ date: today(), qty: 0, rate: 0, gstPct: 0, paid: 0 })}>
                 <Plus /> New purchase

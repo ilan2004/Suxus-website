@@ -42,6 +42,8 @@ type Form = {
 
 const uid = () => crypto.randomUUID();
 const n = (s: string) => (s.trim() === "" ? 0 : Number(s));
+/** A line going into one item: that item takes the line's quantity (its own box is hidden). Split lines: each part's. */
+const partQty = (l: { qty: string; parts: unknown[] }, p: { qty: string }) => (l.parts.length === 1 ? n(l.qty) : n(p.qty));
 const blank = (v: number | null | undefined) => (v == null ? "" : String(v));
 
 function newPart(line: { name: string; unit: StockUnit }, qty: string): Part {
@@ -288,7 +290,7 @@ export function ScanBillView({
     form.lines.forEach((l) => {
       if (!l.name.trim() || !(n(l.qty) > 0)) problems.push(`Line ${l.lineNo}: name and quantity`);
       if (l.unit === "piece" && !Number.isInteger(n(l.qty))) problems.push(`Line ${l.lineNo}: pieces are whole numbers`);
-      const split = l.parts.reduce((s, p) => s + n(p.qty), 0);
+      const split = l.parts.reduce((s, p) => s + partQty(l, p), 0);
       if (Math.abs(split - n(l.qty)) > 0.001) problems.push(`Line ${l.lineNo}: split adds up to ${num(split)}, bill says ${l.qty || 0}`);
       l.parts.forEach((p, i) => {
         if (p.mode === "existing" && !p.fabricId) problems.push(`Line ${l.lineNo}${l.parts.length > 1 ? `.${i + 1}` : ""}: choose the item, or New item`);
@@ -320,7 +322,7 @@ export function ScanBillView({
       targets: form.lines.flatMap((l) =>
         l.parts.map((p) => ({
           lineNo: l.lineNo,
-          qty: n(p.qty),
+          qty: partQty(l, p),
           fabricId: p.mode === "existing" ? p.fabricId : null,
           newItem: p.mode === "new" ? { brand: p.brand.trim(), composition: p.composition, shade: p.shade.trim() || null, saleRate: n(p.saleRate) } : null,
           barcode: p.barcode.trim() || null,
@@ -533,7 +535,7 @@ export function ScanBillView({
           </p>
           {form.lines.map((l, li) => {
             const lineBad = check?.lineErrors.includes(l.lineNo);
-            const split = l.parts.reduce((s, p) => s + n(p.qty), 0);
+            const split = l.parts.reduce((s, p) => s + partQty(l, p), 0);
             const splitBad = Math.abs(split - n(l.qty)) > 0.001;
             const k = (f: string) => `items[${li}].${f}`;
             return (
@@ -739,7 +741,7 @@ export function ScanBillView({
                     })()}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts, newPart(l, "")] })}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts.map((x) => (l.parts.length === 1 ? { ...x, qty: l.qty } : x)), newPart(l, "")] })}>
                         <Split /> Split into shades / designs
                       </Button>
                       {!bulk[l.key] && (

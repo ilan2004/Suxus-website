@@ -460,3 +460,48 @@ export async function cashBookRows() {
   return db.select().from(schema.cashBook).orderBy(asc(schema.cashBook.date), asc(schema.cashBook.id));
 }
 export type CashRow = Awaited<ReturnType<typeof cashBookRows>>[number];
+
+/**
+ * Supplier payments made later (Suppliers → Pay supplier) applied to that supplier's bills, OLDEST FIRST — for
+ * showing each purchase as Paid / Part paid / Due. A worked-out view only: the supplier balance is the same as before.
+ * Order per supplier: opening balance, then credit setup expenses and purchases by date (purchases by entry order on
+ * the same date). What a bill paid on its own day counts for that bill first.
+ */
+export async function purchasePaymentStatus(): Promise<Map<number, { paidLater: number; paid: number; due: number; status: "paid" | "part" | "due" }>> {
+  const db = await getDb();
+  const { suppliers, purchases, supplierPayments, setupExpenses } = schema;
+  const [sups, pays, bills, setups] = await Promise.all([
+    db.select({ id: suppliers.id, name: suppliers.name, opening: suppliers.openingBalance }).from(suppliers),
+    db.select({ supplierId: supplierPayments.supplierId, amount: supplierPayments.amount }).from(supplierPayments),
+    db.select({ id: purchases.id, supplierId: purchases.supplierId, date: purchases.date, total: purchases.total, paid: purchases.paid }).from(purchases),
+    db
+      .select({ id: setupExpenses.id, supplierId: setupExpenses.supplierId, paidTo: setupExpenses.paidTo, date: setupExpenses.date, amount: setupExpenses.amount })
+      .from(setupExpenses)
+      .where(eq(setupExpenses.mode, "Credit (Due)")),
+  ]);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const out = new Map<number, { paidLater: number; paid: number; due: number; status: "paid" | "part" | "due" }>();
+  for (const s of sups) {
+    let pool = r2(pays.filter((p) => p.supplierId === s.id).reduce((a, p) => a + Number(p.amount), 0));
+    const key = s.name.split("(")[0].trim().toLowerCase();
+    // same rule as the supplier balance: linked, or "Paid To" contains the supplier's name
+    const mySetups = setups.filter((x) => x.supplierId === s.id || (x.supplierId == null && key && (x.paidTo ?? "").toLowerCase().includes(key)));
+    const myBills = bills.filter((b) => b.supplierId === s.id);
+    if (!myBills.length) continue;
+    const items: { date: string; order: number; amount: number; billId?: number }[] = [
+      { date: "0000-00-00", order: 0, amount: Number(s.opening) || 0 },
+      ...mySetups.map((x) => ({ date: x.date, order: 1, amount: Number(x.amount) })),
+      ...myBills.map((b) => ({ date: b.date, order: 2 + b.id / 1e9, amount: r2(b.total - b.paid), billId: b.id })),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+    for (const it of items) {
+      const take = Math.max(0, Math.min(pool, it.amount));
+      pool = r2(pool - take);
+      if (it.billId == null) continue;
+      const b = myBills.find((x) => x.id === it.billId)!;
+      const due = r2(Math.max(0, it.amount - take));
+      const paid = r2(b.paid + take);
+      out.set(b.id, { paidLater: r2(take), paid, due, status: due <= 0.5 ? "paid" : paid > 0 ? "part" : "due" });
+    }
+  }
+  return out;
+}

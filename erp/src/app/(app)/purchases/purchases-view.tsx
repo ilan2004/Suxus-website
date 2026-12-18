@@ -14,7 +14,9 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Field } from "@/components/app/field";
 import { SearchSelect } from "@/components/app/search-select";
 import { deletePurchase, savePurchase, type PurchaseInput } from "@/lib/actions/purchases";
-import type { PurchaseRow } from "@/lib/queries";
+import type { PurchaseRow as BaseRow } from "@/lib/queries";
+/** + later supplier payments applied oldest first (worked out on the server) */
+type PurchaseRow = BaseRow & { paidLater?: number; paidTotal?: number; due?: number; payStatus?: "paid" | "part" | "due" };
 import { cn, fmtDate, monthStart, num, round2, rupees, today } from "@/lib/utils";
 
 export function PurchasesView({
@@ -71,9 +73,34 @@ export function PurchasesView({
     { accessorKey: "taxable", header: "Taxable", meta: { align: "right" }, cell: ({ row }) => rupees(row.original.taxable) },
     { accessorKey: "gstAmount", header: "GST", meta: { align: "right" }, cell: ({ row }) => (row.original.gstAmount ? `${rupees(row.original.gstAmount)} (${num(row.original.gstPct)}%)` : "—") },
     { accessorKey: "total", header: "Total", meta: { align: "right" }, cell: ({ row }) => <span className="font-medium">{rupees(row.original.total, true)}</span> },
-    { accessorKey: "paid", header: "Paid then", meta: { align: "right" }, cell: ({ row }) => rupees(row.original.paid) },
+    {
+      accessorKey: "paid",
+      header: "Paid",
+      meta: { align: "right" },
+      cell: ({ row }) => (
+        <span className="tabular-nums">
+          {rupees(row.original.paidTotal ?? row.original.paid)}
+          {row.original.paidLater ? <span className="block text-[11px] text-muted-foreground">{rupees(row.original.paidLater)} paid later</span> : null}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "due",
+      header: "Due · ബാക്കി",
+      meta: { align: "right" },
+      cell: ({ row }) => {
+        const r = row.original;
+        if (r.payStatus === "paid") return <span className="text-xs font-medium text-success">Paid ✓</span>;
+        return (
+          <span className={cn("tabular-nums font-medium", r.payStatus === "part" ? "text-warning" : "text-destructive")}>
+            {rupees(r.due ?? Math.max(0, r.total - r.paid))}
+            <span className="block text-[11px] font-normal text-muted-foreground">{r.payStatus === "part" ? "part paid" : "due"}</span>
+          </span>
+        );
+      },
+    },
   ];
-  const COST_COLS = ["taxable", "gstAmount", "total", "paid"];
+  const COST_COLS = ["taxable", "gstAmount", "total", "paid", "due"];
   const columns = showCosts ? allColumns : allColumns.filter((c) => !COST_COLS.includes((c as { accessorKey?: string }).accessorKey ?? ""));
 
   return (
@@ -127,7 +154,8 @@ export function PurchasesView({
             <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + r.taxable, 0))}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + r.gstAmount, 0))}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + r.total, 0))}</TableCell>
-            <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + r.paid, 0))}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + (r.paidTotal ?? r.paid), 0))}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(rs.reduce((s, r) => s + (r.due ?? Math.max(0, r.total - r.paid)), 0))}</TableCell>
           </TableRow>
           ) : (
             <TableRow>

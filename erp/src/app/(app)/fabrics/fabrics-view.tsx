@@ -17,6 +17,7 @@ import { Field } from "@/components/app/field";
 import { ListSelect, SearchSelect } from "@/components/app/search-select";
 import { deleteFabric, saveFabric, type FabricInput } from "@/lib/actions/fabrics";
 import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
+import { aboveMrp, autoMrp } from "@/lib/mrp";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 import type { FabricRow } from "@/lib/queries";
 import { PhotoPicker, photosFrom, type PhotoItem } from "@/components/forms/photo-picker";
@@ -32,6 +33,8 @@ export function fabricToInput(f: FabricRow): FabricInput {
     ...f,
     composition: f.composition ?? "Other",
     unit: unitOf(f.unit),
+    // an automatic MRP is not typed: left empty it follows the selling price
+    mrp: f.mrpSource === "auto" ? null : f.mrp,
     pattern: (PATTERNS as readonly string[]).includes(f.pattern ?? "") ? (f.pattern as FabricInput["pattern"]) : null,
     patternMmSource: f.patternMmSource === "card" || f.patternMmSource === "hand" ? f.patternMmSource : null,
     colourSources: (f.colourSources ?? []).map((x) => (x === "hand" ? "hand" : "auto")),
@@ -72,7 +75,7 @@ export function FabricsView({
   stockEnabled?: boolean;
   rows: FabricRow[];
   suppliers: { id: number; name: string }[];
-  lists: { fabricType: string[]; colourFamily: string[]; partner: string[] };
+  lists: { fabricType: string[]; colourFamily: string[]; partner: string[]; mrpPct?: number };
   compositions: { name: string; prefix: string }[];
   lowStock: number;
   showCost: boolean;
@@ -318,7 +321,7 @@ export function FabricSheet({
   value: FabricInput | null;
   onClose: () => void;
   suppliers: { id: number; name: string }[];
-  lists: { fabricType: string[]; colourFamily: string[]; partner: string[] };
+  lists: { fabricType: string[]; colourFamily: string[]; partner: string[]; mrpPct?: number };
   compositions: { name: string; prefix: string }[];
   showCost: boolean;
   onSaved: () => void;
@@ -550,6 +553,23 @@ export function FabricSheet({
             <Field label={isPiece(v.unit) ? "Sale rate / piece" : "Sale rate / metre"} ml="വിൽപ്പന റേറ്റ്" required>
               <Input type="number" step="0.01" min={0} value={v.saleRate ?? ""} onChange={(e) => set("saleRate", e.target.value as unknown as number)} />
             </Field>
+            {(() => {
+              // MRP: the supplier's / typed one, or automatic (selling price + Settings %)
+              const typed = v.mrp != null && String(v.mrp) !== "" && Number(v.mrp) > 0 ? Number(v.mrp) : null;
+              const auto = autoMrp(Number(v.saleRate || 0), lists.mrpPct ?? 20);
+              const shown = typed ?? auto;
+              const over = aboveMrp(Number(v.saleRate || 0), shown);
+              return (
+                <Field
+                  label={isPiece(v.unit) ? "MRP / piece" : "MRP / metre"}
+                  ml="എം.ആർ.പി"
+                  error={over ? `Selling price ₹${v.saleRate} is above the MRP ₹${shown} · വില MRP-യേക്കാൾ കൂടുതൽ` : undefined}
+                  hint={typed == null ? (auto ? `Empty = automatic ₹${auto} (selling price + ${lists.mrpPct ?? 20}%)` : "Empty = automatic from the selling price") : row?.mrpSource === "supplier" && row.mrp === typed ? "From the supplier's bill" : "Printed on the label"}
+                >
+                  <Input type="number" step="0.01" min={0} value={v.mrp ?? ""} placeholder={auto ? String(auto) : ""} onChange={(e) => set("mrp", (e.target.value === "" ? null : e.target.value) as unknown as number)} aria-label="MRP" />
+                </Field>
+              );
+            })()}
             {showCost && (
               <Field
                 label="Opening stock — brought in by"

@@ -13,6 +13,7 @@ import { round2 } from "@/lib/utils";
 import { BILL_MODEL, BillScanError, readBill, type ScannedBill } from "@/lib/bill-scan";
 import { BILL_PATH_RE, billMime, isOurPhotoUrl, readFile } from "@/lib/storage";
 import { correctStock, receiveStock } from "@/lib/stock-core";
+import { autoMrp } from "@/lib/mrp";
 import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 
@@ -150,6 +151,8 @@ const Line = z.object({
   unit: z.enum(["metre", "piece"]),
   rate: z.coerce.number<number>().min(0),
   amount: z.coerce.number<number>().min(0),
+  /** the supplier's MRP per unit, when the bill gives one */
+  mrp: z.coerce.number<number>().positive().nullable().optional(),
 });
 const SaveInput = z.object({
   scanId: z.number().int().optional().nullable(),
@@ -259,17 +262,22 @@ async function existingItem(tx: Tx, t: BillTarget, l: BillLine) {
   if (f.unit !== l.unit) throw new Error(`Line ${t.lineNo}: ${f.code} is counted in ${f.unit === "piece" ? "pieces" : "metres"}, the bill line in ${l.unit === "piece" ? "pieces" : "metres"}`);
   const barcode = t.barcode?.trim() || null;
   if (barcode && !f.barcode) await tx.update(S.fabrics).set({ barcode }).where(eq(S.fabrics.id, f.id));
+  // the supplier's MRP replaces an automatic one (an MRP typed by hand stays)
+  if (l.mrp) await tx.update(S.fabrics).set({ mrp: round2(l.mrp), mrpSource: "supplier" }).where(sql`${S.fabrics.id} = ${f.id} and coalesce(${S.fabrics.mrpSource}, '') <> 'hand'`);
   return f.id as number;
 }
 
 /** A new item from a bill line: its first entry is the line's quantity at the bill rate. */
-async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: string }[], d: Bill, t: BillTarget, l: BillLine, supplierId: number) {
+async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: string }[], d: Bill, t: BillTarget, l: BillLine, supplierId: number, mrpPct: number) {
   const n = t.newItem!;
+  // MRP: the supplier's from the bill, else automatic from the selling price
+  const mrp = l.mrp ? round2(l.mrp) : autoMrp(n.saleRate, mrpPct);
+  const mrpSource = l.mrp ? "supplier" : mrp != null ? "auto" : null;
   const prefix = comps.find((c) => c.name === n.composition)?.prefix ?? "OTH";
   const code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
   const [f] = await tx
     .insert(S.fabrics)
-    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
+    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), mrp, mrpSource, active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
     .returning({ id: S.fabrics.id });
   await audit(tx, user, "create", "fabric", f.id, `${code} ${n.brand} (scanned bill ${d.billNo ?? ""})`);
   return f.id as number;
@@ -305,6 +313,7 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
 
   const db = await getDb();
   const comps = await getSetting("compositions");
+  const mrpPct = (await getSetting("shop")).mrpMarkupPct ?? 20;
   const res = await db
     .transaction(async (tx: Tx) => {
       const { supplierId, supplierName } = await resolveSupplier(tx, d);
@@ -340,7 +349,7 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
           if (!m || "error" in m) throw new Error(m && "error" in m ? String(m.error) : "Item not found");
           moveId = m.id;
         } else {
-          fabricId = await createItem(tx, user, comps, d, t, l, supplierId);
+          fabricId = await createItem(tx, user, comps, d, t, l, supplierId, mrpPct);
           newFabricIds.push(fabricId);
         }
         await addPhotos(tx, fabricId, t.photos);
@@ -423,6 +432,7 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
 
   const db = await getDb();
   const comps = await getSetting("compositions");
+  const mrpPct = (await getSetting("shop")).mrpMarkupPct ?? 20;
   const res = await db
     .transaction(async (tx: Tx) => {
       const [p] = await tx.select().from(S.purchases).where(eq(S.purchases.id, purchaseId)).for("update");
@@ -442,7 +452,7 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
         const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
         if (t.fabricId) idOf.set(t, await existingItem(tx, t, l));
         else {
-          const id = await createItem(tx, user, comps, d, t, l, supplierId);
+          const id = await createItem(tx, user, comps, d, t, l, supplierId, mrpPct);
           idOf.set(t, id);
           newFabricIds.push(id);
         }

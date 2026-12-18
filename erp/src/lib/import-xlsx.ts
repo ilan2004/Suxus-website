@@ -1,5 +1,6 @@
 import "server-only";
 import { parseUnit } from "./units";
+import { autoMrp } from "./mrp";
 import ExcelJS from "exceljs";
 import { eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "./db";
@@ -119,6 +120,8 @@ function fabricColumns(sheet: ExcelJS.Worksheet | undefined) {
     colourFamily: pick(/colou?r\s*family/i, 18),
     // Metre / Piece — only in this ERP's export; blank or missing = Metre
     unit: h(/^unit$/i),
+    // MRP — blank = automatic from the selling price
+    mrp: h(/^mrp\b/i),
   };
 }
 
@@ -481,6 +484,7 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
   /* ── Fabric stock ── */
   {
     const comps = (await getSettings()).compositions;
+    const mrpPct = (await getSettings()).shop.mrpMarkupPct ?? 20;
     const supplierOf = (remarks: unknown) => String(remarks ?? "").match(/Supplier:\s*([^·]+)/)?.[1]?.trim() ?? "";
     // Columns are found by their heading (row 2), so both layouts read right: the Daily Operations Book and this
     // ERP's own "Fabric Stock" export (no Supplier column, Total Cost after Cost / Mtr, Sold / Balance after Sale Rate).
@@ -508,6 +512,12 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           composition,
           colourFamily: str(cell(r, at.colourFamily)),
           unit: parseUnit(cell(r, at.unit)),
+          ...(() => {
+            const typed = n(cell(r, at.mrp));
+            const sale = n(cell(r, at.saleRate)) ?? 0;
+            const mrp = typed && typed > 0 ? typed : autoMrp(sale, mrpPct);
+            return { mrp, mrpSource: typed && typed > 0 ? "hand" : mrp != null ? "auto" : null };
+          })(),
         },
       };
     });
@@ -575,8 +585,9 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           // a re-import of the old sheet must not put the first-entry figures back
           const moved = movedFabrics.has(id);
           // …and never the unit of an existing item — its bills and stock entries are in that unit
-          const { purchaseMtr, costPerMtr, unit: _unit, ...other } = v as Record<string, unknown>;
-          void _unit;
+          // …and its MRP stays as the ERP has it
+          const { purchaseMtr, costPerMtr, unit: _unit, mrp: _mrp, mrpSource: _src, ...other } = v as Record<string, unknown>;
+          void _unit, void _mrp, void _src;
           await db
             .update(schema.fabrics)
             .set({ ...other, ...(moved ? {} : { purchaseMtr, costPerMtr }), updatedAt: new Date() } as never)

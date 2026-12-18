@@ -12,6 +12,8 @@ import { rememberDeleted } from "@/lib/import-tombstone";
 import { can } from "@/lib/permissions";
 import { PATTERNS } from "@/lib/fabric-patterns";
 import { getSetting } from "@/lib/settings";
+import { autoMrp } from "@/lib/mrp";
+import { round2 } from "@/lib/utils";
 import { fail, money, ok, optDate, optId, optText, zodError, type Result } from "./util";
 import { createUploadTargets, deletePhotos, isOurPhotoUrl, storageMode, type UploadTarget } from "@/lib/storage";
 
@@ -46,6 +48,8 @@ const FabricInput = z.object({
   purchaseMtr: money,
   costPerMtr: money,
   saleRate: money,
+  /** MRP per metre / piece; empty = automatic (selling price + Settings %) */
+  mrp: z.coerce.number<number>().min(0).nullable().optional(),
   remarks: optText,
   active: z.boolean().default(true),
   /** Opening stock: partner who brought this fabric in (null = business purchase). */
@@ -80,6 +84,18 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, photos, ...all } = parsed.data;
   if (all.unit === "piece" && !Number.isInteger(all.purchaseMtr)) return fail("Pieces are whole numbers — enter the count without decimals");
+  // MRP: typed (kept as it is; a supplier's MRP stays "supplier" while unchanged), or automatic from the selling price
+  const shop = await getSetting("shop");
+  const typedMrp = all.mrp != null && all.mrp > 0 ? round2(all.mrp) : null;
+  let mrpSource: string | null = typedMrp != null ? "hand" : null;
+  if (typedMrp != null && id) {
+    const [was] = await (await getDb()).select({ mrp: schema.fabrics.mrp, src: schema.fabrics.mrpSource }).from(schema.fabrics).where(eq(schema.fabrics.id, id));
+    if (was?.mrp === typedMrp && was.src) mrpSource = was.src;
+  }
+  const mrp = typedMrp ?? autoMrp(all.saleRate, shop.mrpMarkupPct ?? 20);
+  if (typedMrp == null) mrpSource = mrp != null ? "auto" : null;
+  all.mrp = mrp;
+  (all as { mrpSource?: string | null }).mrpSource = mrpSource;
   // Without the cost-price / money permissions those fields were never shown — keep what is stored
   const { costPerMtr, broughtInBy, purchaseMtr, ...others } = all;
   // Bought is set once when the fabric is created — after that only Add stock / Adjust stock change it

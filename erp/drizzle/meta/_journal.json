@@ -330,6 +330,13 @@
       "when": 1797561890726,
       "tag": "0046_scan_bill",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797567132102,
+      "tag": "0047_fabric_mrp",
+      "breakpoints": true
     }
   ]
 }

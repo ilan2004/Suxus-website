@@ -16,12 +16,13 @@ import type { ScannedBill } from "@/lib/bill-scan";
 import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
 import { parseShades, shadeQuantities } from "@/lib/shade-list";
+import { aboveMrp } from "@/lib/mrp";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 
 type Supplier = { id: number; name: string; gstNo: string | null; place: string | null };
 type Fab = { id: number; code: string; brand: string; shade: string | null; unit: string; barcode: string | null; balance: number; saleRate: number };
 type Part = { key: string; qty: string; mode: "existing" | "new"; fabricId: number | null; brand: string; composition: string; shade: string; saleRate: string; barcode: string; barcodeNote: string | null; barcodeBad: boolean };
-type Line = { key: string; lineNo: number; name: string; qty: string; unit: StockUnit; rate: string; amount: string; parts: Part[] };
+type Line = { key: string; lineNo: number; name: string; qty: string; unit: StockUnit; rate: string; amount: string; mrp: string; parts: Part[] };
 type Form = {
   supplierId: number | null;
   supplierName: string;
@@ -54,11 +55,11 @@ function formFrom(b: ScannedBill | null, suppliers: Supplier[], modes: string[])
     (b?.supplierGstin && suppliers.find((s) => (s.gstNo ?? "").toUpperCase().replace(/\s/g, "") === b.supplierGstin)) ||
     (b?.supplierName && suppliers.find((s) => s.name.trim().toLowerCase() === b.supplierName!.trim().toLowerCase())) ||
     null;
-  const lines: Line[] = (b?.items.length ? b.items : [{ name: null, qty: null, unit: null, rate: null, amount: null }]).map((it, i) => {
+  const lines: Line[] = (b?.items.length ? b.items : [{ name: null, qty: null, unit: null, rate: null, amount: null, mrp: null }]).map((it, i) => {
     const known = it.unit === "metre" || it.unit === "piece";
     const unit: StockUnit = known ? (it.unit as StockUnit) : parseUnit(it.unit);
     if (b && it.unit && !known && unit === "metre" && !/^(m|mtr|mtrs|meter|meters|metre|metres)$/i.test(it.unit.trim())) unclear.add(`items[${i}].unit`);
-    const line = { key: uid(), lineNo: i + 1, name: it.name ?? "", qty: blank(it.qty), unit, rate: blank(it.rate), amount: blank(it.amount), parts: [] as Part[] };
+    const line = { key: uid(), lineNo: i + 1, name: it.name ?? "", qty: blank(it.qty), unit, rate: blank(it.rate), amount: blank(it.amount), mrp: blank(it.mrp), parts: [] as Part[] };
     line.parts = [newPart({ name: line.name, unit }, line.qty)];
     return line;
   });
@@ -103,6 +104,7 @@ function formFromEdit(e: ScannedBillEdit, modes: string[]): Form {
         unit: l.unit,
         rate: String(l.rate),
         amount: String(Math.round(qty * l.rate * 100) / 100),
+        mrp: "",
         parts: l.parts.map((p) => ({ ...newPart({ name: l.name, unit: l.unit }, String(p.qty)), fabricId: p.fabricId })),
       };
     }),
@@ -314,7 +316,7 @@ export function ScanBillView({
       supplierPhone: form.supplierPhone || null,
       billNo: form.billNo.trim() || null,
       date: form.date,
-      lines: form.lines.map((l) => ({ lineNo: l.lineNo, name: l.name.trim(), qty: n(l.qty), unit: l.unit, rate: n(l.rate), amount: n(l.amount) })),
+      lines: form.lines.map((l) => ({ lineNo: l.lineNo, name: l.name.trim(), qty: n(l.qty), unit: l.unit, rate: n(l.rate), amount: n(l.amount), mrp: n(l.mrp) > 0 ? n(l.mrp) : null })),
       targets: form.lines.flatMap((l) =>
         l.parts.map((p) => ({
           lineNo: l.lineNo,
@@ -545,7 +547,7 @@ export function ScanBillView({
                     </Button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   <Field label={l.unit === "piece" ? "Qty (pcs)" : "Qty (m)"}>
                     <Input type="number" inputMode="decimal" min={0} step="any" value={l.qty} onChange={(e) => (setLine(l.key, { qty: e.target.value }), clearUnclear(k("qty")))} className={cn(flag(k("qty"), l.qty), lineBad && "border-destructive")} aria-label={`Line ${l.lineNo} qty`} />
                   </Field>
@@ -560,6 +562,9 @@ export function ScanBillView({
                   </Field>
                   <Field label="Amount">
                     <Input type="number" inputMode="decimal" min={0} step="any" value={l.amount} onChange={(e) => (setLine(l.key, { amount: e.target.value }), clearUnclear(k("amount")))} className={cn(flag(k("amount"), l.amount), lineBad && "border-destructive")} aria-label={`Line ${l.lineNo} amount`} />
+                  </Field>
+                  <Field label="MRP" hint={l.mrp ? "Supplier's MRP" : "Empty = automatic"}>
+                    <Input type="number" inputMode="decimal" min={0} step="any" value={l.mrp} onChange={(e) => setLine(l.key, { mrp: e.target.value })} aria-label={`Line ${l.lineNo} MRP`} />
                   </Field>
                 </div>
                 {lineBad && (
@@ -611,7 +616,12 @@ export function ScanBillView({
                               ))}
                             </select>
                             <Input value={p.shade} onChange={(e) => setPart(l.key, p.key, { shade: e.target.value })} placeholder="Shade / design · കളർ" aria-label={`Line ${l.lineNo} part ${pi + 1} shade`} />
-                            <Input type="number" inputMode="decimal" min={0} value={p.saleRate} onChange={(e) => setPart(l.key, p.key, { saleRate: e.target.value })} placeholder={`Sale rate ₹ ${l.unit === "piece" ? "/ pc" : "/ m"}`} aria-label={`Line ${l.lineNo} part ${pi + 1} sale rate`} />
+                            <Input type="number" inputMode="decimal" min={0} value={p.saleRate} onChange={(e) => setPart(l.key, p.key, { saleRate: e.target.value })} placeholder={`Sale rate ₹ ${l.unit === "piece" ? "/ pc" : "/ m"}`} aria-label={`Line ${l.lineNo} part ${pi + 1} sale rate`} className={cn(aboveMrp(n(p.saleRate), n(l.mrp) || null) && "border-warning")} />
+                            {aboveMrp(n(p.saleRate), n(l.mrp) || null) && (
+                              <p className="text-xs font-medium text-warning sm:col-span-2" data-testid={`line-${l.lineNo}-part-${pi + 1}-above-mrp`}>
+                                Sale rate ₹{p.saleRate} is above the MRP ₹{l.mrp} · വില MRP-യേക്കാൾ കൂടുതൽ
+                              </p>
+                            )}
                           </div>
                         )}
                         {/* Barcode: USB scanner types here and presses Enter; or the phone camera */}
@@ -752,7 +762,7 @@ export function ScanBillView({
             type="button"
             variant="outline"
             onClick={() => {
-              const line = { key: uid(), lineNo: form.lines.length + 1, name: "", qty: "", unit: "metre" as StockUnit, rate: "", amount: "", parts: [] as Part[] };
+              const line = { key: uid(), lineNo: form.lines.length + 1, name: "", qty: "", unit: "metre" as StockUnit, rate: "", amount: "", mrp: "", parts: [] as Part[] };
               line.parts = [newPart(line, "")];
               set({ lines: [...form.lines, line] });
             }}

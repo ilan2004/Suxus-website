@@ -64,6 +64,8 @@ export async function fabricsWithStock() {
       // First-entry snapshot (Add stock) — null until the database has it
       ...(stock ? { openingMtr: col.fabricOpeningMtr, openingCostPerMtr: col.fabricOpeningCost } : { openingMtr: sql<number | null>`null`, openingCostPerMtr: sql<number | null>`null` }),
       saleRate: fabrics.saleRate,
+      mrp: fabrics.mrp,
+      mrpSource: fabrics.mrpSource,
       remarks: fabrics.remarks,
       active: fabrics.active,
       broughtInBy: fabrics.broughtInBy,

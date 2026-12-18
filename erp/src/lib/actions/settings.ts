@@ -33,6 +33,7 @@ const schemas = {
     normalDays: z.coerce.number<number>().int().min(0),
     expressDays: z.coerce.number<number>().int().min(0),
     lowStockMtr: z.coerce.number<number>().min(0),
+    mrpMarkupPct: z.coerce.number<number>().min(0).max(500).default(20),
   }),
   compositions: z.array(z.object({ name: z.string().trim().min(1), prefix: z.string().trim().min(1).max(6).toUpperCase() })),
   pieceRates: z.record(z.string(), z.coerce.number<number>().min(0)),

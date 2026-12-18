@@ -27,7 +27,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       <PosForm
         fabrics={fabrics
           .filter((f) => f.active || onBill.has(f.id))
-          .map((f) => ({ id: f.id, code: f.code, barcode: f.barcode, brand: f.brand, shade: f.shade, type: f.type, saleRate: f.saleRate, balanceMtr: Math.round((f.balanceMtr + (mine.get(f.id) ?? 0)) * 100) / 100, unit: f.unit }))}
+          .map((f) => ({ id: f.id, code: f.code, barcode: f.barcode, brand: f.brand, shade: f.shade, type: f.type, saleRate: f.saleRate, balanceMtr: Math.round((f.balanceMtr + (mine.get(f.id) ?? 0)) * 100) / 100, unit: f.unit, mrp: f.mrp }))}
         customers={customers}
         staff={staff.map((s) => ({ id: s.id, name: s.name }))}
         paymentModes={settings.lists.paymentMode}

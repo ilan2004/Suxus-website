@@ -168,6 +168,7 @@ function ShopForm({ shop }: { shop: AppSettings["shop"] }) {
         {f("gstin", "GSTIN", "ജി.എസ്.ടി", "Only if registered — empty hides it on bills")}
         {f("footer", "Footer line")}
         {f("lowStockMtr", "Low-stock warning (metres)")}
+        {f("mrpMarkupPct", "Automatic MRP: % above the selling price", "MRP %", "When the supplier gave no MRP — rounded up to the next ₹10")}
         {f("normalDays", "Normal delivery (days)", "സാധാരണ")}
         {f("expressDays", "Express delivery (days)", "എക്സ്പ്രസ്സ്")}
       </div>

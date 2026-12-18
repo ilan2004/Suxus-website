@@ -26,6 +26,8 @@ export type ScannedItem = {
   unit: string | null;
   rate: number | null;
   amount: number | null;
+  /** MRP per unit when the bill prints one for this item */
+  mrp: number | null;
 };
 export type ScannedBill = {
   supplierName: string | null;
@@ -64,6 +66,7 @@ const SCHEMA = {
           unit: { ...str, description: "metre for m / mtr / mtrs / meter; piece for pcs / nos / no / box; otherwise the unit as printed" },
           rate: { ...num, description: "Rate per unit as printed" },
           amount: { ...num, description: "Line amount as printed" },
+          mrp: { ...num, description: "MRP per unit for this item if the bill prints an MRP column or value; null if not printed" },
         },
         required: ["name", "qty", "unit", "rate", "amount"],
       },
@@ -149,7 +152,7 @@ export function toBill(raw: unknown): ScannedBill {
   if (r.bill_date && !date && !unclear.includes("bill_date")) unclear.push("bill_date");
   const items = (Array.isArray(r.items) ? r.items : []).map((x) => {
     const i = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-    return { name: toStr(i.name), qty: toNum(i.qty), unit: toStr(i.unit), rate: toNum(i.rate), amount: toNum(i.amount) };
+    return { name: toStr(i.name), qty: toNum(i.qty), unit: toStr(i.unit), rate: toNum(i.rate), amount: toNum(i.amount), mrp: toNum(i.mrp) };
   });
   return {
     supplierName: toStr(r.supplier_name),

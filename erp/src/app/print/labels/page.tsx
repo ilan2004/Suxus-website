@@ -30,6 +30,7 @@ const CSS = `
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .label .shade { white-space: nowrap; margin-top: .3mm; max-width: 100%; }
 .label svg { display: block; height: 11mm; width: auto; max-width: 100%; margin: 1.2mm auto .8mm; }
+.label .mrp { font-size: 6.5pt; font-weight: 600; margin-top: .6mm; line-height: 1; }
 .label .foot { display: flex; justify-content: space-between; align-items: baseline; width: 100%; font-size: 9pt; font-weight: 800; line-height: 1; }
 @media print {
   @page { size: 60mm 40mm; margin: 0; }
@@ -74,6 +75,12 @@ export default async function Labels({ searchParams }: { searchParams: Promise<{
                 <span>{f.code}</span>
                 <span>₹{Number(f.saleRate).toLocaleString("en-IN")}{perUnit(f.unit)}</span>
               </div>
+              {f.mrp ? (
+                <div className="mrp">
+                  MRP ₹{Number(f.mrp).toLocaleString("en-IN")}
+                  {perUnit(f.unit)} (incl. of all taxes)
+                </div>
+              ) : null}
             </div>
           ))}
         </div>

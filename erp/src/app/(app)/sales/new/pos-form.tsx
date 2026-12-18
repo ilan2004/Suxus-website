@@ -16,9 +16,10 @@ import { CustomerPicker } from "@/components/forms/customer-picker";
 import type { CustomerLite } from "@/components/forms/customer-dialog";
 import { createSale, updateSale } from "@/lib/actions/sales";
 import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
+import { aboveMrp } from "@/lib/mrp";
 import { cn, num, round2, rupees, today } from "@/lib/utils";
 
-type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null };
+type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null; mrp?: number | null };
 export type SaleEdit = {
   id: number;
   billNo: string;
@@ -33,7 +34,7 @@ export type SaleEdit = {
   remarks: string | null;
   lines: { fabricId: number | null; code: string; description: string; metres: number; rate: number }[];
 };
-type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null; unit: string };
+type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null; unit: string; mrp: number | null };
 
 const QUICK_METRES = [1, 1.25, 1.6, 2.25, 2.5, 3];
 
@@ -72,6 +73,7 @@ export function PosForm({
       rate: String(l.rate),
       balance: l.fabricId ? (fabrics.find((f) => f.id === l.fabricId)?.balanceMtr ?? null) : null,
       unit: unitOf(l.fabricId ? fabrics.find((f) => f.id === l.fabricId)?.unit : null),
+      mrp: l.fabricId ? (fabrics.find((f) => f.id === l.fabricId)?.mrp ?? null) : null,
     })),
   );
   const [customer, setCustomer] = React.useState<CustomerLite | null>(customers.find((c) => c.id === (edit ? edit.customerId : initialCustomerId)) ?? null);
@@ -113,6 +115,7 @@ export function PosForm({
           rate: String(f.saleRate),
           balance: f.balanceMtr,
           unit: unitOf(f.unit),
+          mrp: f.mrp ?? null,
         },
       ];
     });
@@ -142,6 +145,8 @@ export function PosForm({
       if (!lines.length) return void toast.error("Add at least one fabric");
       if (lines.some((l) => !(Number(l.metres) > 0))) return void toast.error("Enter metres / pieces for every item");
       if (lines.some((l) => isPiece(l.unit) && !Number.isInteger(Number(l.metres)))) return void toast.error("Pieces are whole numbers");
+      const over = lines.filter((l) => aboveMrp(Number(l.rate), l.mrp));
+      if (over.length && !window.confirm(`${over.map((l) => `${l.code}: ₹${l.rate} is above the MRP ₹${l.mrp}`).join("\n")}\n\nSave the bill anyway? · MRP-യേക്കാൾ കൂടിയ വില`)) return;
       start(async () => {
         const input = {
           date,
@@ -303,7 +308,13 @@ export function PosForm({
                       </div>
                       <div className="grid gap-1">
                         <span className="text-xs text-muted-foreground">Rate{perUnit(l.unit)}</span>
-                        <Input type="number" step="1" min={0} value={l.rate} onChange={(e) => update(l.key, { rate: e.target.value })} className="h-9 w-24 text-right" />
+                        <Input type="number" step="1" min={0} value={l.rate} onChange={(e) => update(l.key, { rate: e.target.value })} className={cn("h-9 w-24 text-right", aboveMrp(Number(l.rate), l.mrp) && "border-destructive")} aria-label="Rate" />
+                        {l.mrp ? (
+                          <span className={cn("text-[11px]", aboveMrp(Number(l.rate), l.mrp) ? "font-medium text-destructive" : "text-muted-foreground")} data-testid="line-mrp">
+                            MRP ₹{num(l.mrp)}
+                            {aboveMrp(Number(l.rate), l.mrp) ? " · above MRP" : ""}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="ml-auto text-right">
                         <span className="text-xs text-muted-foreground">Amount</span>

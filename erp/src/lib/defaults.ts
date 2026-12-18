@@ -87,6 +87,8 @@ export const DEFAULT_SHOP = {
   normalDays: 2,
   expressDays: 1,
   lowStockMtr: 5,
+  /** MRP when the supplier gave none: the selling price + this %, rounded up to the next ₹10 */
+  mrpMarkupPct: 20,
 };
 export type ShopInfo = typeof DEFAULT_SHOP;
 

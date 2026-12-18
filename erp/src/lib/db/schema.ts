@@ -150,6 +150,10 @@ export const fabricsColumns = () => ({
     purchaseMtr: money("purchase_mtr").notNull().default(0),
     costPerMtr: money("cost_per_mtr").notNull().default(0),
     saleRate: money("sale_rate").notNull().default(0),
+    /** MRP per metre / piece (printed on the label). null = none (no selling price yet) */
+    mrp: money("mrp"),
+    /** supplier = from the supplier's bill · hand = typed · auto = selling price + Settings % (follows the price) */
+    mrpSource: text("mrp_source"),
     remarks: text("remarks"),
     active: boolean("active").notNull().default(true),
     /** Opening stock: the partner who brought this fabric into the business. Empty = bought by the business. */

@@ -77,7 +77,7 @@ export default async function FabricPage({ params }: { params: Promise<{ id: str
       stockEnabled={stock}
       supplier={supplier}
       suppliers={suppliers}
-      lists={{ fabricType: settings.lists.fabricType, colourFamily: settings.lists.colourFamily, partner: settings.lists.partner }}
+      lists={{ fabricType: settings.lists.fabricType, colourFamily: settings.lists.colourFamily, partner: settings.lists.partner, mrpPct: settings.shop.mrpMarkupPct ?? 20 }}
       compositions={settings.compositions}
       lowStock={settings.shop.lowStockMtr}
       showCost={can(session.role, "costs")}

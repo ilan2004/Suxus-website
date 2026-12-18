@@ -61,7 +61,7 @@ const SCHEMA = {
       items: {
         type: "object",
         properties: {
-          name: { ...str, description: "Item description as printed (quality, design, shade)" },
+          name: { ...str, description: "Item description as printed (quality, design, shade) — as text, even when it is only a number like 1116" },
           qty: { ...num, description: "Quantity as printed" },
           unit: { ...str, description: "metre for m / mtr / mtrs / meter; piece for pcs / nos / no / box; otherwise the unit as printed" },
           rate: { ...num, description: "Rate per unit as printed" },
@@ -134,7 +134,8 @@ function tokens(res: unknown) {
 }
 
 const toNum = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v.replace(/[,₹\s]/g, ""))) ? Number(v.replace(/[,₹\s]/g, "")) : null);
-const toStr = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** Text as printed; a value given as a number (item "1116", bill no. 1024) is kept as its text, never dropped. */
+const toStr = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" && v.trim() ? v.trim() : null);
 const toDate = (v: unknown) => {
   const s = toStr(v);
   if (!s) return null;

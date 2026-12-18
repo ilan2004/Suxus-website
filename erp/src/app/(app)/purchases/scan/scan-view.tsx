@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, CheckCircle2, ImageIcon, FileText, ImagePlus, Loader2, Plus, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, ListPlus, FileText, ImagePlus, Loader2, Plus, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { PhotoPicker, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ScannedBill } from "@/lib/bill-scan";
 import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
+import { parseShades, shadeQuantities } from "@/lib/shade-list";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 
 type Supplier = { id: number; name: string; gstNo: string | null; place: string | null };
@@ -163,6 +164,8 @@ export function ScanBillView({
   /** photos of each item part, taken while checking the bill (key = part key) */
   const [photos, setPhotos] = React.useState<Record<string, PhotoItem[]>>({});
   const [photoOpen, setPhotoOpen] = React.useState<Record<string, boolean>>({});
+  /** "All shades at once" panel per bill line: the typed list, and composition / sale rate for all of them */
+  const [bulk, setBulk] = React.useState<Record<string, { text: string; composition: string; saleRate: string }>>({});
   const photosOf = (k: string) => photos[k] ?? [];
   const setPhotosOf = (k: string): React.Dispatch<React.SetStateAction<PhotoItem[]>> => (a) => setPhotos((m) => ({ ...m, [k]: typeof a === "function" ? a(m[k] ?? []) : a }));
   const photosBusy = Object.values(photos).some((l) => l.some((p) => p.status === "processing" || p.status === "uploading"));
@@ -645,10 +648,96 @@ export function ScanBillView({
                       </div>
                     );
                   })}
+                  {bulk[l.key] &&
+                    (() => {
+                      const b = bulk[l.key];
+                      const list = parseShades(b.text);
+                      const qtys = shadeQuantities(list, n(l.qty), l.unit === "piece");
+                      const sum = Math.round(qtys.reduce((a, x) => a + x, 0) * 100) / 100;
+                      const off = list.length > 0 && Math.abs(sum - n(l.qty)) > 0.001;
+                      const u = l.unit === "piece" ? "pcs" : "m";
+                      const apply = () => {
+                        if (!list.length) return void toast.error("Type the shades, e.g. Sky blue 20, Grey 25");
+                        if (!b.composition) return void toast.error("Choose the composition for these shades");
+                        if (l.parts.some((x) => x.fabricId || (x.mode === "new" && x.shade.trim())) && !window.confirm("Replace the items already chosen for this line with these shades?")) return;
+                        setLine(l.key, {
+                          parts: list.map((x, i) => ({ ...newPart(l, String(qtys[i] ?? "")), mode: "new" as const, brand: l.name, shade: x.shade, composition: b.composition, saleRate: b.saleRate })),
+                        });
+                        setBulk((m) => {
+                          const next = { ...m };
+                          delete next[l.key];
+                          return next;
+                        });
+                        toast.success(`${list.length} shades added — check each one`);
+                      };
+                      return (
+                        <div className="grid gap-2 rounded-md border border-primary/40 bg-card p-3" data-testid={`line-${l.lineNo}-bulk`}>
+                          <p className="text-sm font-medium">
+                            All shades at once · നിറങ്ങൾ ഒന്നിച്ച് <span className="text-xs font-normal text-muted-foreground">— each becomes a new item at the bill rate</span>
+                          </p>
+                          <textarea
+                            value={b.text}
+                            onChange={(e) => setBulk((m) => ({ ...m, [l.key]: { ...b, text: e.target.value } }))}
+                            rows={3}
+                            placeholder={`Sky blue 20, Grey 25, White 15\n(colour and ${u}; leave out the numbers to share ${l.qty || "the line"} ${u} equally)`}
+                            className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                            aria-label={`Line ${l.lineNo} shades`}
+                          />
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <select value={b.composition} onChange={(e) => setBulk((m) => ({ ...m, [l.key]: { ...b, composition: e.target.value } }))} className={cn("h-9 rounded-md border bg-background px-2 text-sm", !b.composition && "border-warning")} aria-label={`Line ${l.lineNo} shades composition`}>
+                              <option value="">Composition…</option>
+                              {compositions.map((c) => (
+                                <option key={c}>{c}</option>
+                              ))}
+                            </select>
+                            <Input type="number" inputMode="decimal" min={0} value={b.saleRate} onChange={(e) => setBulk((m) => ({ ...m, [l.key]: { ...b, saleRate: e.target.value } }))} placeholder={`Sale rate ₹ ${l.unit === "piece" ? "/ pc" : "/ m"} (all shades)`} aria-label={`Line ${l.lineNo} shades sale rate`} />
+                          </div>
+                          {list.length > 0 && (
+                            <ul className="grid gap-0.5 text-xs" data-testid={`line-${l.lineNo}-bulk-preview`}>
+                              {list.map((x, i) => (
+                                <li key={i} className={cn(!(qtys[i] > 0) && "text-destructive")}>
+                                  {x.shade} — {qtys[i] > 0 ? `${num(qtys[i])} ${u}` : "no quantity"}
+                                </li>
+                              ))}
+                              <li className={cn("font-medium", off ? "text-destructive" : "text-success")}>
+                                {list.length} shades · {num(sum)} of {l.qty || 0} {u}
+                                {off ? " — does not match the bill line" : " ✓"}
+                              </li>
+                            </ul>
+                          )}
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setBulk((m) => {
+                                  const next = { ...m };
+                                  delete next[l.key];
+                                  return next;
+                                })
+                              }
+                            >
+                              Cancel
+                            </Button>
+                            <Button type="button" size="sm" onClick={apply} disabled={!list.length}>
+                              Add {list.length || ""} shades
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts, newPart(l, "")] })}>
-                      <Split /> Split into shades / designs
-                    </Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts, newPart(l, "")] })}>
+                        <Split /> Split into shades / designs
+                      </Button>
+                      {!bulk[l.key] && (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setBulk((m) => ({ ...m, [l.key]: { text: "", composition: "", saleRate: "" } }))} data-testid={`line-${l.lineNo}-bulk-open`}>
+                          <ListPlus /> All shades at once · നിറങ്ങൾ ഒന്നിച്ച്
+                        </Button>
+                      )}
+                    </div>
                     {l.parts.length > 1 && (
                       <span className={cn("text-xs", splitBad ? "font-medium text-destructive" : "text-muted-foreground")}>
                         Split {num(split)} of {l.qty || 0} {l.unit === "piece" ? "pcs" : "m"}

@@ -19,7 +19,8 @@ export function parseList(text: string): ListLine[] {
     if (!t || /grand\s*total|^total\b|^no\.?\s+item/i.test(t)) return;
     const body = t.replace(/^\d{1,3}[.)]?\s+(?=\D)/, ""); // serial number
     // numbers at the end of the line (after the name)
-    const tail = body.match(/((?:\s*\d[\d,]*(?:\.\d+)?)+)\s*$/);
+    // (a number glued to "-", "/" or "." is part of a design no. like D.NO-584 or 3085-3090, never a price)
+    const tail = body.match(/(?:^|\s)((?:\d[\d,]*(?:\.\d+)?\s*)+)$/);
     if (!tail) return;
     const nums = (tail[1].match(NUM_RE) ?? []).map(toNum);
     let name = body.slice(0, body.length - tail[0].length).trim();

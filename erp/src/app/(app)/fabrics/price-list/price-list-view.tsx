@@ -41,14 +41,21 @@ export function PriceListView({ items, categories, suppliers }: { items: Item[];
 
   const read = () => {
     const lines = parseList(text);
-    if (!lines.length) return void toast.error("No lines with a price found — one item per line, the price at the end");
+    if (!lines.length)
+      return void toast.error("No price found in these lines. Paste the lines of the price list (the PDF): name, qty, price — e.g. “Mens Pant 584 – L 6 90 540”. · വിലയുള്ള വരികൾ (PDF-ൽ നിന്ന്) paste ചെയ്യുക", { duration: 10000 });
     const has = new Set(categories);
+    const used = new Set<number>();
+    // items with the very same name (two "mens pant D.NO-584 - L") are the same thing: such a tie is not unclear
+    const same = (a: Item, b: Item) => `${a.brand} ${a.type ?? ""} ${a.shade ?? ""}`.toLowerCase().replace(/\s+/g, " ").trim() === `${b.brand} ${b.type ?? ""} ${b.shade ?? ""}`.toLowerCase().replace(/\s+/g, " ").trim();
     setRows(
       lines.map((l) => {
-        const ranked = pool.map((i) => ({ i, s: matchScore(l.name, `${i.brand} ${i.type ?? ""} ${i.shade ?? ""} ${i.code}`) })).sort((a, b) => b.s - a.s);
-        const best = ranked[0] && ranked[0].s > 0 ? ranked[0] : null;
-        // a clear winner only: a tie with the next one is left for you to choose
-        const sure = best && (!ranked[1] || ranked[1].s < best.s);
+        const ranked = pool.map((i) => ({ i, s: matchScore(l.name, `${i.brand} ${i.type ?? ""} ${i.shade ?? ""} ${i.code}`) })).sort((a, b) => b.s - a.s || a.i.code.localeCompare(b.i.code));
+        const top = ranked.filter((x) => ranked[0] && ranked[0].s > 0 && x.s === ranked[0].s);
+        // a clear winner only; a tie is left for you to choose — unless the tied items all have the same name
+        const sure = top.length > 0 && top.every((x) => same(x.i, top[0].i));
+        const pick = sure ? (top.find((x) => !used.has(x.i.id)) ?? top[0]) : null;
+        if (pick) used.add(pick.i.id);
+        const best = pick;
         const cat = guessCategory(l.name);
         return {
           key: `${l.line}`,

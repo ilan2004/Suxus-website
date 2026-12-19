@@ -35,7 +35,10 @@ export type AppSettings = {
   combo: ComboControls;
   /** Thread stock: cones of thread one piece of each garment takes (other = any garment not listed), and when to warn */
   thread: ThreadSettings;
+  /** Settings → Opening date (Owner): the day SUXUS opened. Summary, Dashboard and Reports start here by default. */
+  opening: OpeningSettings;
 };
+export type OpeningSettings = { date: string | null; setAt?: string | null; setBy?: string | null };
 export type ThreadSettings = { perPiece: Record<string, number>; other: number; lowCones: number };
 export const DEFAULT_THREAD: ThreadSettings = { perPiece: {}, other: 0, lowCones: 5 };
 export type ComboControls = {
@@ -78,6 +81,7 @@ const DEFAULTS: AppSettings = {
   tryon: DEFAULT_TRYON,
   combo: DEFAULT_COMBO,
   thread: DEFAULT_THREAD,
+  opening: { date: null },
 };
 
 export async function getSettings(): Promise<AppSettings> {
@@ -89,7 +93,7 @@ export async function getSettings(): Promise<AppSettings> {
   const out = structuredClone(DEFAULTS) as AppSettings;
   for (const r of rows) {
     const k = r.key as keyof AppSettings;
-    if (k === "lists" || k === "shop" || k === "tryon" || k === "combo" || k === "thread") {
+    if (k === "lists" || k === "shop" || k === "tryon" || k === "combo" || k === "thread" || k === "opening") {
       // merge so that newly added default keys appear for old databases
       (out[k] as object) = { ...DEFAULTS[k], ...(r.value as object) };
     } else if (k === "fabricRequirement") {
@@ -117,6 +121,7 @@ export async function getSetting<K extends keyof AppSettings>(key: K): Promise<A
   if (key === "combo") return { ...DEFAULT_COMBO, ...(row.value as object) } as AppSettings[K];
   if (key === "thread") return { ...DEFAULT_THREAD, ...(row.value as object) } as AppSettings[K];
   if (key === "fabricRequirement") return withDefaultWidths(row.value as FabricRequirementTables) as AppSettings[K];
+  if (key === "opening") return { date: null, ...(row.value as object) } as AppSettings[K];
   if (key === "lists" || key === "shop") return { ...DEFAULTS[key], ...(row.value as object) } as AppSettings[K];
   return row.value as AppSettings[K];
 }

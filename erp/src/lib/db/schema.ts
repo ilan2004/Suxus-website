@@ -205,6 +205,8 @@ export const sales = pgTable(
     cancelled: boolean("cancelled").notNull().default(false),
     /** Who entered it (display name). */
     createdBy: text("created_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
     updatedAt: updated(),
   },
@@ -255,6 +257,8 @@ export const ordersColumns = () => ({
     /** Who booked it / last changed it (display names). */
     createdBy: text("created_by"),
     updatedBy: text("updated_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
     updatedAt: updated(),
 });
@@ -353,6 +357,8 @@ export const bulkOrders = pgTable("bulk_orders", {
   remarks: text("remarks"),
   /** Who entered it (display name). */
   createdBy: text("created_by"),
+  /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+  account: text("account").notNull().default("suxus"),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -410,6 +416,8 @@ export const payments = pgTable(
     receivedById: integer("received_by_id").references(() => staff.id),
     /** Who entered it (display name). */
     createdBy: text("created_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
   },
   (t) => [index("payments_order_idx").on(t.orderId), index("payments_bulk_idx").on(t.bulkOrderId)],
@@ -571,6 +579,8 @@ export const tailorWages = pgTable("tailor_wages", {
   amount: money("amount").notNull().default(0),
   paid: money("paid").notNull().default(0),
   remarks: text("remarks"),
+  /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+  account: text("account").notNull().default("suxus"),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -642,6 +652,8 @@ export const cashBook = pgTable(
     sourceId: integer("source_id"),
     /** Import key for manual entries brought in from Excel. */
     entryId: text("entry_id"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
     updatedAt: updated(),
   },
@@ -687,6 +699,8 @@ export const wagePayments = pgTable(
     note: text("note"),
     /** Who entered it (display name). */
     createdBy: text("created_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
   },
   (t) => [index("wage_payments_tailor_idx").on(t.tailorId)],
@@ -1196,6 +1210,8 @@ export const corporateOrders = pgTable(
     status: text("status").notNull().default("Measuring"),
     remarks: text("remarks"),
     createdBy: text("created_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
     updatedAt: updated(),
   },
@@ -1277,6 +1293,8 @@ export const corporatePayments = pgTable(
     mode: text("mode").notNull().default("Bank"),
     note: text("note"),
     createdBy: text("created_by"),
+    /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
+    account: text("account").notNull().default("suxus"),
     createdAt: created(),
   },
   (t) => [index("corporate_payments_order_idx").on(t.corporateOrderId)],

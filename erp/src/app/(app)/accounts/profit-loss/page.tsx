@@ -3,7 +3,8 @@ import { profitAndLoss, type PLLine } from "@/lib/accounting/ledger";
 import { capitalAccount } from "@/lib/reports";
 import { PageHeader } from "@/components/app/page-header";
 import { PeriodPicker } from "@/components/app/period-picker";
-import { fmtDate, resolvePeriod, rupees, today } from "@/lib/utils";
+import { periodWithOpening } from "@/lib/opening";
+import { fmtDate, rupees, today } from "@/lib/utils";
 import { PrintButton } from "../../reports/print-button";
 import { BooksNav, Line, Section, fyStart, ledgerHref } from "../books-nav";
 
@@ -12,9 +13,9 @@ export const metadata = { title: "Profit & Loss" };
 export default async function ProfitLossPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   await requireUser({ can: "money" });
   const sp = await searchParams;
-  const period = resolvePeriod(sp);
+  const period = await periodWithOpening(sp);
   // Default: this financial year to date
-  const from = sp.from ? period.from : fyStart(sp.to ? period.to : today());
+  const from = sp.from ? period.from : (period.opening ?? fyStart(sp.to ? period.to : today()));
   const to = sp.to ? period.to : today();
   const pl = await profitAndLoss(from, to);
   const shares = (await capitalAccount()).filter((c) => c.share > 0);
@@ -33,7 +34,7 @@ export default async function ProfitLossPage({ searchParams }: { searchParams: P
       />
       <BooksNav active="/accounts/profit-loss" />
       <div className="no-print mb-4">
-        <PeriodPicker from={from} to={to} />
+        <PeriodPicker from={from} to={to} opening={period.opening} />
       </div>
 
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">

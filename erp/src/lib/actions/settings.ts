@@ -68,6 +68,8 @@ const schemas = {
     other: z.coerce.number<number>().min(0).max(5),
     lowCones: z.coerce.number<number>().min(0).max(10000),
   }),
+  // set only through Settings → Opening date (saveOpeningDate, with its preview)
+  opening: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), setAt: z.string().nullable().optional(), setBy: z.string().nullable().optional() }),
 } satisfies Record<keyof AppSettings, z.ZodType>;
 
 export async function updateSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): Promise<Result<null>> {

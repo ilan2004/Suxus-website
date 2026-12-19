@@ -1,4 +1,5 @@
 import "server-only";
+import { SUXUS } from "./business-account";
 import { c } from "@/lib/db/sql";
 import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
@@ -137,6 +138,7 @@ export async function ordersWithBalance(where?: ReturnType<typeof eq>) {
     .select({
       id: orders.id,
       orderNo: orders.orderNo,
+      account: orders.account,
       date: orders.date,
       customerId: orders.customerId,
       customerName: orders.customerName,
@@ -318,6 +320,7 @@ export async function bulkList() {
     .select({
       id: bulkOrders.id,
       orderNo: bulkOrders.orderNo,
+      account: bulkOrders.account,
       date: bulkOrders.date,
       institution: bulkOrders.institution,
       contactPerson: bulkOrders.contactPerson,
@@ -457,7 +460,7 @@ export type PurchaseRow = Awaited<ReturnType<typeof purchasesList>>[number];
 
 export async function cashBookRows() {
   const db = await getDb();
-  return db.select().from(schema.cashBook).orderBy(asc(schema.cashBook.date), asc(schema.cashBook.id));
+  return db.select().from(schema.cashBook).where(eq(schema.cashBook.account, SUXUS)).orderBy(asc(schema.cashBook.date), asc(schema.cashBook.id));
 }
 export type CashRow = Awaited<ReturnType<typeof cashBookRows>>[number];
 

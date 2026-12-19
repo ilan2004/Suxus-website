@@ -5,6 +5,7 @@ import { COMPUTED } from "@/lib/accounting/chart";
 import { chartOfAccounts, journal } from "@/lib/accounting/ledger";
 import { PageHeader } from "@/components/app/page-header";
 import { PeriodPicker } from "@/components/app/period-picker";
+import { periodWithOpening } from "@/lib/opening";
 import { fmtDate, resolvePeriod } from "@/lib/utils";
 import { PrintButton } from "../../reports/print-button";
 import { BooksNav } from "../books-nav";
@@ -14,7 +15,7 @@ export const metadata = { title: "Journal" };
 
 export default async function JournalPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const user = await requireUser({ can: "money" });
-  const { from, to } = resolvePeriod(await searchParams);
+  const { from, to, opening } = await periodWithOpening(await searchParams);
   const [{ entries, names }, chart, ready] = await Promise.all([journal(from, to), chartOfAccounts(), features().then((f) => f.accounting)]);
   const accounts = chart.filter((a) => a.active !== false && !COMPUTED.has(a.code)).map(({ code, name, kind, group }) => ({ code, name, kind, group }));
   return (
@@ -27,7 +28,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
       />
       <BooksNav active="/accounts/journal" />
       <div className="no-print mb-4">
-        <PeriodPicker from={from} to={to} />
+        <PeriodPicker from={from} to={to} opening={opening} />
       </div>
       <JournalList entries={entries} names={names} accounts={accounts} canEdit={can(user.role, "money")} ready={ready} />
     </>

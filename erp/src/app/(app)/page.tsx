@@ -172,8 +172,8 @@ async function StatCards({ t }: { t: string }) {
   const [orders, bulk, todays] = data;
   const { open, dueToday, overdue, ready } = splitOrders(orders, t);
   const pending =
-    orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + Math.max(0, o.balance), 0) +
-    bulk.filter((b) => b.status !== "Cancelled").reduce((s, b) => s + Math.max(0, b.balance), 0);
+    orders.filter((o) => o.status !== "Cancelled" && o.account === "suxus").reduce((s, o) => s + Math.max(0, o.balance), 0) +
+    bulk.filter((b) => b.status !== "Cancelled" && b.account === "suxus").reduce((s, b) => s + Math.max(0, b.balance), 0);
   const collectedToday = todays.salesNet + todays.paysToday;
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -189,8 +189,11 @@ async function IncomeCard({ t }: { t: string }) {
   const income = await attempt("Daily income", () => loadIncome(t));
   if (!income) return <CardFailed name="Daily income" className="h-full" />;
   const from30 = addDays(t, -29);
-  const series = Array.from({ length: 30 }, (_, i) => {
-    const d = addDays(from30, i);
+  // starts on the opening date when that is within the last 30 days
+  const start = income.opening && income.opening > from30 && income.opening <= t ? income.opening : from30;
+  const days = Math.round((Date.parse(t) - Date.parse(start)) / 86400000) + 1;
+  const series = Array.from({ length: days }, (_, i) => {
+    const d = addDays(start, i);
     const amount = (income.sales.find((r) => r.date === d)?.amount ?? 0) + (income.pays.find((r) => r.date === d)?.amount ?? 0);
     return { date: d, label: fmtDate(d).slice(0, 5), amount };
   });
@@ -198,7 +201,7 @@ async function IncomeCard({ t }: { t: string }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          Daily income · last 30 days <span className="ml">വരവ്</span>
+          Daily income · {start === from30 ? "last 30 days" : `since opening ${fmtDate(start)}`} <span className="ml">വരവ്</span>
         </CardTitle>
         <p className="text-sm text-muted-foreground">Fabric bills (not for stitching) + payments received on stitching & bulk orders</p>
       </CardHeader>

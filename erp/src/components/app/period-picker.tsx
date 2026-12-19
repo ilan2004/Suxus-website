@@ -7,7 +7,18 @@ import { addDays, monthEnd, monthStart, today } from "@/lib/utils";
 
 
 /** Date range in the URL (?from=&to=) so the server computes the numbers. */
-export function PeriodPicker({ from, to, presets = ["month", "last", "year", "all"] }: { from: string; to: string; presets?: ("month" | "last" | "year" | "all")[] }) {
+export function PeriodPicker({
+  from,
+  to,
+  presets = ["month", "last", "year", "all"],
+  opening,
+}: {
+  from: string;
+  to: string;
+  presets?: ("month" | "last" | "year" | "all")[];
+  /** Opening date (Settings): adds "Since opening" and "Before opening" */
+  opening?: string | null;
+}) {
   const router = useRouter();
   const path = usePathname();
   const go = (f: string, t: string) => router.push(`${path}?from=${f}&to=${t}`);
@@ -20,8 +31,19 @@ export function PeriodPicker({ from, to, presets = ["month", "last", "year", "al
     year: ["This FY", fy, t],
     all: ["All time", "2020-01-01", t],
   } as const;
+  const beforeEnd = opening ? addDays(opening, -1) : null;
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {opening && (
+        <>
+          <Button size="sm" variant={from === opening && to === (t > opening ? t : opening) ? "default" : "outline"} onClick={() => go(opening, t > opening ? t : opening)}>
+            Since opening
+          </Button>
+          <Button size="sm" variant={from === "2020-01-01" && to === beforeEnd ? "default" : "outline"} onClick={() => go("2020-01-01", beforeEnd!)}>
+            Before opening
+          </Button>
+        </>
+      )}
       {presets.map((p) => {
         const [label, f, tt] = opts[p];
         return (

@@ -1,3 +1,4 @@
+import { SUXUS } from "@/lib/business-account";
 import { and, asc, desc, eq, gte, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { can } from "@/lib/permissions";
 import { getDb, schema } from "@/lib/db";
@@ -27,11 +28,13 @@ export default async function WagesPage() {
       .select({ w: tailorWages, tailorName: staff.name })
       .from(tailorWages)
       .innerJoin(staff, eq(staff.id, tailorWages.tailorId))
+      .where(eq(tailorWages.account, SUXUS))
       .orderBy(desc(tailorWages.date), desc(tailorWages.id)),
     db
       .select({ p: wagePayments, tailorName: staff.name })
       .from(wagePayments)
       .innerJoin(staff, eq(staff.id, wagePayments.tailorId))
+      .where(eq(wagePayments.account, SUXUS))
       .orderBy(desc(wagePayments.date), desc(wagePayments.id)),
     db
       .select({ id: staff.id, name: staff.name, role: staff.role, pieceRate: staff.pieceRate, status: staff.status })

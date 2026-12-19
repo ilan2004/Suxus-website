@@ -18,6 +18,7 @@ export async function corporateList() {
   const rows = await db
     .select({
       id: CO.id,
+      account: CO.account,
       orderNo: CO.orderNo,
       date: CO.date,
       companyName: CO.companyName,

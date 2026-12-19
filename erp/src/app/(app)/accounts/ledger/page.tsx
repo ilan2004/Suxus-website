@@ -5,8 +5,9 @@ import { A, KIND_LABEL, SOURCE_LABEL, debitNormal } from "@/lib/accounting/chart
 import { chartOfAccounts, ledger } from "@/lib/accounting/ledger";
 import { PageHeader } from "@/components/app/page-header";
 import { PeriodPicker } from "@/components/app/period-picker";
+import { periodWithOpening } from "@/lib/opening";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fmtDate, resolvePeriod, rupees, today } from "@/lib/utils";
+import { fmtDate, rupees, today } from "@/lib/utils";
 import { PrintButton } from "../../reports/print-button";
 import { BooksNav, fyStart } from "../books-nav";
 import { AccountPicker } from "../books-client";
@@ -16,9 +17,9 @@ export const metadata = { title: "Ledger" };
 export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string; from?: string; to?: string }> }) {
   await requireUser({ can: "money" });
   const sp = await searchParams;
-  const period = resolvePeriod(sp);
+  const period = await periodWithOpening(sp);
   // A ledger reads best for the whole financial year
-  const from = sp.from ? period.from : fyStart(sp.to ? period.to : today());
+  const from = sp.from ? period.from : (period.opening ?? fyStart(sp.to ? period.to : today()));
   const to = sp.to ? period.to : today();
   const chart = await chartOfAccounts();
   const code = sp.account ?? A.cash;
@@ -39,7 +40,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       <BooksNav active="/accounts/ledger" />
       <div className="no-print mb-4 grid gap-2">
         <AccountPicker accounts={options} value={code} />
-        <PeriodPicker from={from} to={to} />
+        <PeriodPicker from={from} to={to} opening={period.opening} />
       </div>
 
       {computed ? (

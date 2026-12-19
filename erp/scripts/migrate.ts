@@ -74,6 +74,11 @@ const REQUIRED: [string, string][] = [
   ["purchase_lines", "stock_move_id"],
   ["bill_scans", "cost_usd"],
   ["fabrics", "mrp"],
+  ["sales", "account"],
+  ["orders", "account"],
+  ["cash_book", "account"],
+  ["payments", "account"],
+  ["tailor_wages", "account"],
   ["embroidered_pieces", "qty_used"],
   ["corporate_payments", "amount"],
 ];

@@ -1,4 +1,5 @@
 import "server-only";
+import { SUXUS } from "@/lib/business-account";
 import { cache } from "react";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -151,7 +152,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
   const sales = await db
     .select({ id: S.sales.id, billNo: S.sales.billNo, date: S.sales.date, customerName: S.sales.customerName, discount: S.sales.discount, net: S.sales.net, paymentMode: S.sales.paymentMode })
     .from(S.sales)
-    .where(and(eq(S.sales.cancelled, false), eq(S.sales.stitchingHere, false)));
+    .where(and(eq(S.sales.cancelled, false), eq(S.sales.stitchingHere, false), eq(S.sales.account, SUXUS)));
   for (const s of sales) {
     push({
       key: `sale:${s.id}`,
@@ -177,7 +178,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       total: S.orders.total,
     })
     .from(S.orders)
-    .where(ne(S.orders.status, "Cancelled"));
+    .where(and(ne(S.orders.status, "Cancelled"), eq(S.orders.account, SUXUS)));
   // A staff member's own order billed to his company (Corporate Orders): what he has not paid is owed by the company
   const billedTo = new Map<number, { company: string; paid: number }>();
   if (f.coOrder) {
@@ -213,7 +214,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
   const bulk = await db
     .select({ id: S.bulkOrders.id, orderNo: S.bulkOrders.orderNo, date: S.bulkOrders.date, institution: S.bulkOrders.institution, discount: S.bulkOrders.discount, gstAmount: S.bulkOrders.gstAmount, total: S.bulkOrders.total })
     .from(S.bulkOrders)
-    .where(ne(S.bulkOrders.status, "Cancelled"));
+    .where(and(ne(S.bulkOrders.status, "Cancelled"), eq(S.bulkOrders.account, SUXUS)));
   for (const b of bulk) {
     push({
       key: `bulk:${b.id}`,
@@ -233,7 +234,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
 
   // Corporate orders: pieces × rate, billed to the company
   if (f.corporate) {
-    for (const co of (await corporateList()) ?? []) {
+    for (const co of ((await corporateList()) ?? []).filter((co) => co.account === SUXUS)) {
       push({
         key: `corporate:${co.id}`,
         date: co.date,
@@ -291,7 +292,8 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
   const staffNames = new Map((await db.select({ id: S.staff.id, name: S.staff.name }).from(S.staff)).map((s) => [s.id, s.name]));
   const wages = await db
     .select({ id: S.tailorWages.id, date: S.tailorWages.date, tailorId: S.tailorWages.tailorId, orderNo: S.tailorWages.orderNo, item: S.tailorWages.item, qty: S.tailorWages.qty, amount: S.tailorWages.amount })
-    .from(S.tailorWages);
+    .from(S.tailorWages)
+    .where(eq(S.tailorWages.account, SUXUS));
   for (const w of wages) {
     const who = staffNames.get(w.tailorId) ?? "tailor";
     push({
@@ -442,7 +444,8 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       source: S.cashBook.source,
       sourceId: S.cashBook.sourceId,
     })
-    .from(S.cashBook);
+    .from(S.cashBook)
+    .where(eq(S.cashBook.account, SUXUS));
   for (const row of cash) {
     const amtIn = r(row.amountIn);
     const amtOut = r(row.amountOut);

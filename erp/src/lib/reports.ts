@@ -1,4 +1,5 @@
 import "server-only";
+import { SUXUS } from "./business-account";
 import { openingClothValue } from "./db/ext";
 import { features } from "./db/features";
 import { and, eq, gte, isNull, lte, ne, notInArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
@@ -32,28 +33,28 @@ export async function incentiveFor(from: string, to: string) {
     const [st] = await db
       .select({ v: num(sql`sum(${orders.total})`) })
       .from(orders)
-      .where(and(eq(orders.broughtById, p.id), inRange(orders.date), ne(orders.status, "Cancelled")));
+      .where(and(eq(orders.broughtById, p.id), inRange(orders.date), ne(orders.status, "Cancelled"), eq(orders.account, SUXUS)));
     const [bk] = await db
       .select({ v: num(sql`sum(${bulkOrders.total})`) })
       .from(bulkOrders)
-      .where(and(eq(bulkOrders.broughtById, p.id), inRange(bulkOrders.date), ne(bulkOrders.status, "Cancelled")));
+      .where(and(eq(bulkOrders.broughtById, p.id), inRange(bulkOrders.date), ne(bulkOrders.status, "Cancelled"), eq(bulkOrders.account, SUXUS)));
     const [fs] = await db
       .select({ v: num(sql`sum(${sales.net})`) })
       .from(sales)
-      .where(and(eq(sales.soldById, p.id), inRange(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false)));
+      .where(and(eq(sales.soldById, p.id), inRange(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false), eq(sales.account, SUXUS)));
     // Collection (money actually received in the period) — the base for incentive
     const [colOrders] = await db
       .select({ v: num(sql`sum(${payments.amount})`) })
       .from(payments)
-      .where(and(gte(payments.date, from), lte(payments.date, to), sql`${c(payments.orderId)} in (select ${c(orders.id)} from ${orders} where ${c(orders.broughtById)} = ${p.id})`));
+      .where(and(gte(payments.date, from), lte(payments.date, to), eq(payments.account, SUXUS), sql`${c(payments.orderId)} in (select ${c(orders.id)} from ${orders} where ${c(orders.broughtById)} = ${p.id})`));
     const [colBulk] = await db
       .select({ v: num(sql`sum(${payments.amount})`) })
       .from(payments)
-      .where(and(gte(payments.date, from), lte(payments.date, to), sql`${c(payments.bulkOrderId)} in (select ${c(bulkOrders.id)} from ${bulkOrders} where ${c(bulkOrders.broughtById)} = ${p.id})`));
+      .where(and(gte(payments.date, from), lte(payments.date, to), eq(payments.account, SUXUS), sql`${c(payments.bulkOrderId)} in (select ${c(bulkOrders.id)} from ${bulkOrders} where ${c(bulkOrders.broughtById)} = ${p.id})`));
     const [colFabric] = await db
       .select({ v: num(sql`sum(${sales.net})`) })
       .from(sales)
-      .where(and(eq(sales.soldById, p.id), inRange(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false), ne(sales.paymentMode, "Credit (Due)")));
+      .where(and(eq(sales.soldById, p.id), inRange(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false), ne(sales.paymentMode, "Credit (Due)"), eq(sales.account, SUXUS)));
     const [rec] = await db
       .select()
       .from(incentivePayouts)
@@ -85,13 +86,14 @@ export type IncentiveRow = Awaited<ReturnType<typeof incentiveFor>>[number];
 
 /* ───────────── Capital account (same as the "Capital Account" sheet) ───────────── */
 
-export async function capitalAccount() {
+/** upTo: only money put in / taken out up to that day (Opening date preview); omitted = all time. */
+export async function capitalAccount(upTo?: string) {
   const db = await getDb();
   const { partner: partners } = (await getSettings()).lists;
   const names = partners.filter((p) => p !== "Business Account");
   const rows = [];
   for (const name of names) {
-    const [setup] = await db.select({ v: num(sql`sum(${setupExpenses.amount})`) }).from(setupExpenses).where(eq(setupExpenses.paidBy, name));
+    const [setup] = await db.select({ v: num(sql`sum(${setupExpenses.amount})`) }).from(setupExpenses).where(and(eq(setupExpenses.paidBy, name), upTo ? lte(setupExpenses.date, upTo) : undefined));
     const [assets] = await db
       .select({ v: num(sql`sum(${openingStock.qty} * ${openingStock.unitValue})`) })
       .from(openingStock)
@@ -105,16 +107,16 @@ export async function capitalAccount() {
     const [capital] = await db
       .select({ v: num(sql`sum(${cashBook.amountIn})`) })
       .from(cashBook)
-      .where(and(eq(cashBook.category, "Capital Introduced"), eq(cashBook.partner, name)));
+      .where(and(eq(cashBook.category, "Capital Introduced"), eq(cashBook.partner, name), eq(cashBook.account, SUXUS), upTo ? lte(cashBook.date, upTo) : undefined));
     const [drawn] = await db
       .select({ v: num(sql`sum(${cashBook.amountOut})`) })
       .from(cashBook)
-      .where(and(eq(cashBook.category, "Owner Withdrawal"), eq(cashBook.partner, name)));
+      .where(and(eq(cashBook.category, "Owner Withdrawal"), eq(cashBook.partner, name), eq(cashBook.account, SUXUS), upTo ? lte(cashBook.date, upTo) : undefined));
     // suppliers paid from this partner's own money (Suppliers → Pay supplier, "Paid by" = the partner)
     const [suppliersPaid] = await db
       .select({ v: num(sql`sum(${schema.supplierPayments.amount})`) })
       .from(schema.supplierPayments)
-      .where(eq(schema.supplierPayments.paidBy, name));
+      .where(and(eq(schema.supplierPayments.paidBy, name), upTo ? lte(schema.supplierPayments.date, upTo) : undefined));
     rows.push({ name, setup: setup.v, stock: stock.v, capital: capital.v, suppliers: suppliersPaid.v, total: r2(setup.v + stock.v + capital.v + suppliersPaid.v), withdrawn: drawn.v });
   }
   const grand = rows.reduce((s, r) => s + r.total, 0);
@@ -130,7 +132,7 @@ export async function summary(from: string, to: string) {
   const one = async (q: Promise<{ v: number }[]>) => (await q)[0]?.v ?? 0;
 
   const fabricSales = await one(
-    db.select({ v: num(sql`sum(${sales.net})`) }).from(sales).where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false))),
+    db.select({ v: num(sql`sum(${sales.net})`) }).from(sales).where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false), eq(sales.account, SUXUS))),
   );
   const metres = await one(
     db
@@ -138,35 +140,35 @@ export async function summary(from: string, to: string) {
       .from(saleItems)
       .innerJoin(sales, eq(sales.id, saleItems.saleId))
       // metres only — pieces are never added to metres
-      .where(and(between(sales.date), eq(sales.cancelled, false), sql`not exists (select 1 from fabrics fu where fu.id = ${c(saleItems.fabricId)} and fu.unit = 'piece')`)),
+      .where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.account, SUXUS), sql`not exists (select 1 from fabrics fu where fu.id = ${c(saleItems.fabricId)} and fu.unit = 'piece')`)),
   );
   const byWork = async (w: string) =>
-    one(db.select({ v: num(sql`sum(${orders.total})`) }).from(orders).where(and(between(orders.date), eq(orders.workType, w), ne(orders.status, "Cancelled"))));
+    one(db.select({ v: num(sql`sum(${orders.total})`) }).from(orders).where(and(between(orders.date), eq(orders.workType, w), ne(orders.status, "Cancelled"), eq(orders.account, SUXUS))));
   const shopStitch = await byWork("Shop Fabric Stitching");
   const outsideStitch = await byWork("Outside Fabric Stitching");
   const alteration = await byWork("Alteration");
-  const bulk = await one(db.select({ v: num(sql`sum(${bulkOrders.total})`) }).from(bulkOrders).where(and(between(bulkOrders.date), ne(bulkOrders.status, "Cancelled"))));
+  const bulk = await one(db.select({ v: num(sql`sum(${bulkOrders.total})`) }).from(bulkOrders).where(and(between(bulkOrders.date), ne(bulkOrders.status, "Cancelled"), eq(bulkOrders.account, SUXUS))));
   const income = r2(fabricSales + shopStitch + outsideStitch + alteration + bulk);
 
   const purchaseTotal = await one(db.select({ v: num(sql`sum(${purchases.total})`) }).from(purchases).where(between(purchases.date)));
-  const wages = await one(db.select({ v: num(sql`sum(${tailorWages.amount})`) }).from(tailorWages).where(between(tailorWages.date)));
+  const wages = await one(db.select({ v: num(sql`sum(${tailorWages.amount})`) }).from(tailorWages).where(and(between(tailorWages.date), eq(tailorWages.account, SUXUS))));
   const incentive = await one(db.select({ v: num(sql`sum(${incentivePayouts.incentive})`) }).from(incentivePayouts).where(between(incentivePayouts.fromDate)));
   // Manual cash-book expenses only (automatic entries are already counted above); capital movements excluded
   const otherExpenses = await one(
     db
       .select({ v: num(sql`sum(${cashBook.amountOut})`) })
       .from(cashBook)
-      .where(and(between(cashBook.date), isNull(cashBook.source), notInArray(cashBook.category, ["Owner Withdrawal", "Capital Introduced"]))),
+      .where(and(between(cashBook.date), isNull(cashBook.source), eq(cashBook.account, SUXUS), notInArray(cashBook.category, ["Owner Withdrawal", "Capital Introduced"]))),
   );
   const expenseByCat = await db
     .select({ category: cashBook.category, v: num(sql`sum(${cashBook.amountOut})`) })
     .from(cashBook)
-    .where(and(between(cashBook.date), isNull(cashBook.source), notInArray(cashBook.category, ["Owner Withdrawal", "Capital Introduced"])))
+    .where(and(between(cashBook.date), isNull(cashBook.source), eq(cashBook.account, SUXUS), notInArray(cashBook.category, ["Owner Withdrawal", "Capital Introduced"])))
     .groupBy(cashBook.category);
   const expenses = r2(purchaseTotal + wages + incentive + otherExpenses);
 
-  const cashIn = await one(db.select({ v: num(sql`sum(${cashBook.amountIn})`) }).from(cashBook).where(between(cashBook.date)));
-  const cashOut = await one(db.select({ v: num(sql`sum(${cashBook.amountOut})`) }).from(cashBook).where(between(cashBook.date)));
+  const cashIn = await one(db.select({ v: num(sql`sum(${cashBook.amountIn})`) }).from(cashBook).where(and(between(cashBook.date), eq(cashBook.account, SUXUS))));
+  const cashOut = await one(db.select({ v: num(sql`sum(${cashBook.amountOut})`) }).from(cashBook).where(and(between(cashBook.date), eq(cashBook.account, SUXUS))));
 
   // Setup (all time, like the Excel)
   const setupTotal = await one(db.select({ v: num(sql`sum(${setupExpenses.amount})`) }).from(setupExpenses));
@@ -181,21 +183,21 @@ export async function summary(from: string, to: string) {
       .select({ v: num(sql`sum(${orders.total} - coalesce((select sum(${c(payments.amount)}) from ${payments} where ${c(payments.orderId)} = ${c(orders.id)}),0))`) })
       .from(orders)
       // orders billed to a company are on the company order, not the customer
-      .where(and(ne(orders.status, "Cancelled"), (await features()).coOrder ? sql`not exists (select 1 from corporate_staff cs where cs.order_id = ${c(orders.id)})` : undefined)),
+      .where(and(ne(orders.status, "Cancelled"), eq(orders.account, SUXUS), (await features()).coOrder ? sql`not exists (select 1 from corporate_staff cs where cs.order_id = ${c(orders.id)})` : undefined)),
   );
   const custBulk = await one(
     db
       .select({ v: num(sql`sum(${bulkOrders.total} - coalesce((select sum(${c(payments.amount)}) from ${payments} where ${c(payments.bulkOrderId)} = ${c(bulkOrders.id)}),0))`) })
       .from(bulkOrders)
-      .where(ne(bulkOrders.status, "Cancelled")),
+      .where(and(ne(bulkOrders.status, "Cancelled"), eq(bulkOrders.account, SUXUS))),
   );
   const supplierBal = r2(
     (await one(db.select({ v: num(sql`sum(${purchases.total} - ${purchases.paid})`) }).from(purchases))) -
       (await one(db.select({ v: num(sql`sum(${supplierPayments.amount})`) }).from(supplierPayments))),
   );
   const wageBal = r2(
-    (await one(db.select({ v: num(sql`sum(${tailorWages.amount} - ${tailorWages.paid})`) }).from(tailorWages))) -
-      (await one(db.select({ v: num(sql`sum(${wagePayments.amount})`) }).from(wagePayments))),
+    (await one(db.select({ v: num(sql`sum(${tailorWages.amount} - ${tailorWages.paid})`) }).from(tailorWages).where(eq(tailorWages.account, SUXUS)))) -
+      (await one(db.select({ v: num(sql`sum(${wagePayments.amount})`) }).from(wagePayments).where(eq(wagePayments.account, SUXUS)))),
   );
   const incentiveBal = await one(db.select({ v: num(sql`sum(${incentivePayouts.incentive} - ${incentivePayouts.paid})`) }).from(incentivePayouts));
 

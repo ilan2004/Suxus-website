@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, ListChecks } from "lucide-react";
+import { Check, FileUp, ListChecks, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { applyPriceList } from "@/lib/actions/fabrics";
+import { applyPriceList, readPriceListPdf } from "@/lib/actions/fabrics";
 import { guessCategory, matchScore, parseList } from "@/lib/price-list";
 import { cn, rupees } from "@/lib/utils";
 
@@ -39,8 +39,22 @@ export function PriceListView({ items, categories, suppliers }: { items: Item[];
   const pool = useMemo(() => (supplierId ? items.filter((i) => String(i.supplierId) === supplierId) : items), [items, supplierId]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
-  const read = () => {
-    const lines = parseList(text);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    setReading(true);
+    const fd = new FormData();
+    fd.set("file", f);
+    const r = await readPriceListPdf(fd);
+    setReading(false);
+    if (!r.ok) return void toast.error(r.error);
+    setText(r.data);
+    read(r.data);
+  };
+
+  const read = (from = text) => {
+    const lines = parseList(from);
     if (!lines.length)
       return void toast.error("No price found in these lines. Paste the lines of the price list (the PDF): name, qty, price — e.g. “Mens Pant 584 – L 6 90 540”. · വിലയുള്ള വരികൾ (PDF-ൽ നിന്ന്) paste ചെയ്യുക", { duration: 10000 });
     const has = new Set(categories);
@@ -105,14 +119,19 @@ export function PriceListView({ items, categories, suppliers }: { items: Item[];
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={8}
-          placeholder={"Paste the list — one item per line, e.g.\n1 Men Kurta Panipuri 12 190 2,280\nMens Pant 584 – L 90"}
+          placeholder={"Upload the PDF below, or paste the list — one item per line, e.g.\n1 Men Kurta Panipuri 12 190 2,280\nMens Pant 584 – L 90"}
           aria-label="Price list"
           className="font-mono text-xs"
         />
-        <div>
-          <Button onClick={read} disabled={!text.trim()}>
-            <ListChecks /> Read the list · ലിസ്റ്റ് വായിക്കുക
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="gold" onClick={() => fileRef.current?.click()} disabled={reading}>
+            {reading ? <Loader2 className="animate-spin" /> : <FileUp />} Upload PDF · PDF അപ്‌ലോഡ്
           </Button>
+          <Button variant="outline" onClick={() => read()} disabled={!text.trim()}>
+            <ListChecks /> Read pasted list · വായിക്കുക
+          </Button>
+          <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="Price list PDF" onChange={(e) => (upload(e.target.files?.[0]), (e.target.value = ""))} />
+          <span className="text-xs text-muted-foreground">Upload the price list PDF — or paste its lines above.</span>
         </div>
       </div>
 

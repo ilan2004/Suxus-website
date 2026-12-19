@@ -212,3 +212,20 @@ export async function applyPriceList(rows: { fabricId: number; familyPrice: numb
   revalidatePath("/sales/new");
   return ok({ changed: list.length });
 }
+
+/** Price list → items: the lines of an uploaded PDF price list (the page reads them like pasted text). */
+export async function readPriceListPdf(form: FormData): Promise<Result<string>> {
+  await requireUser({ can: "money" });
+  const file = form.get("file");
+  if (!(file instanceof File)) return fail("Choose the PDF");
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return fail("Only a PDF file — for a photo, type or paste the list");
+  if (file.size > 5 * 1024 * 1024) return fail("PDF is too large (max 5 MB)");
+  try {
+    const { pdfLines } = await import("@/lib/pdf-lines");
+    const lines = await pdfLines(new Uint8Array(await file.arrayBuffer()));
+    if (!lines.length) return fail("No text in this PDF (it may be a scanned photo) — type or paste the list instead");
+    return ok(lines.join("\n"));
+  } catch {
+    return fail("This PDF could not be read — type or paste the list instead");
+  }
+}

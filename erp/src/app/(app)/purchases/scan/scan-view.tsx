@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, CheckCircle2, ImageIcon, ListPlus, FileText, ImagePlus, Loader2, Plus, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, ListPlus, FileText, ImagePlus, Loader2, Plus, RefreshCw, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -188,13 +188,18 @@ export function ScanBillView({
   const cameraInput = React.useRef<HTMLInputElement>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
 
-  const addFiles = async (list: FileList | null) => {
+  const replaceInput = React.useRef<HTMLInputElement>(null);
+  const addPageInput = React.useRef<HTMLInputElement>(null);
+
+  /** replace: the new file(s) take the place of the old ones (e.g. the original invoice instead of a quotation) */
+  const addFiles = async (list: FileList | null, replace = false) => {
     if (!list?.length) return;
     setUploading(true);
     try {
       const paths: string[] = [];
       for (const f of Array.from(list)) paths.push(await upload(f));
-      setFiles((x) => [...x, ...paths].slice(0, 8));
+      setFiles((x) => (replace ? paths : [...x, ...paths]).slice(0, 8));
+      if (form) toast.success(replace ? "Bill replaced — press Save to keep it" : "Page added — press Save to keep it");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -461,18 +466,50 @@ export function ScanBillView({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           The bill · ബിൽ ({files.length || "no"} file{files.length === 1 ? "" : "s"})
         </summary>
+        <div className="flex flex-wrap items-center gap-2 border-t px-3 py-2" data-testid="bill-file-tools">
+          <Button type="button" size="sm" variant="outline" onClick={() => replaceInput.current?.click()} disabled={uploading}>
+            <RefreshCw /> {files.length ? "Replace bill" : "Add bill"} · {files.length ? "ബിൽ മാറ്റുക" : "ബിൽ ചേർക്കുക"}
+          </Button>
+          {files.length > 0 && files.length < 8 && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => addPageInput.current?.click()} disabled={uploading}>
+              <ImagePlus /> Add page
+            </Button>
+          )}
+          {uploading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+          <input
+            ref={replaceInput}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
+            multiple
+            className="sr-only"
+            aria-label="Replace the bill"
+            onChange={(e) => {
+              const list = e.target.files;
+              if (list?.length && (!files.length || window.confirm("Put this file in place of the bill shown now? (e.g. the original invoice instead of the quotation)"))) void addFiles(list, true);
+              e.target.value = "";
+            }}
+          />
+          <input ref={addPageInput} type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" multiple className="sr-only" aria-label="Add a bill page" onChange={(e) => (addFiles(e.target.files), (e.target.value = ""))} />
+        </div>
         <div className="grid max-h-[75vh] gap-2 overflow-auto p-2">
           {files.length === 0 && <p className="p-4 text-sm text-muted-foreground">No photo — entered by hand.</p>}
-          {files.map((p) =>
-            p.endsWith(".pdf") ? (
-              <iframe key={p} src={`/api/bill-files?path=${p}`} title="Bill PDF" className="h-[70vh] w-full rounded border" />
-            ) : (
-              <a key={p} href={`/api/bill-files?path=${p}`} target="_blank" rel="noreferrer" title="Open full size">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/bill-files?path=${p}`} alt="Bill" className="w-full rounded border" />
-              </a>
-            ),
-          )}
+          {files.map((p) => (
+            <div key={p} className="relative">
+              {p.endsWith(".pdf") ? (
+                <iframe src={`/api/bill-files?path=${p}`} title="Bill PDF" className="h-[70vh] w-full rounded border" />
+              ) : (
+                <a href={`/api/bill-files?path=${p}`} target="_blank" rel="noreferrer" title="Open full size">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/api/bill-files?path=${p}`} alt="Bill" className="w-full rounded border" />
+                </a>
+              )}
+              {files.length > 1 && (
+                <button type="button" aria-label="Remove this page" title="Remove this page" className="absolute top-1 left-1 rounded-full bg-black/60 p-1 text-white" onClick={() => setFiles((x) => x.filter((y) => y !== p))}>
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       </details>
 

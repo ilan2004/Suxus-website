@@ -351,6 +351,13 @@
       "when": 1797674370570,
       "tag": "0049_family_price",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797676962652,
+      "tag": "0050_sale_partner",
+      "breakpoints": true
     }
   ]
 }

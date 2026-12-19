@@ -32,6 +32,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
         staff={staff.map((s) => ({ id: s.id, name: s.name }))}
         paymentModes={settings.lists.paymentMode}
         customerTypes={settings.lists.customerType}
+        partners={can(session.role, "delete") ? settings.lists.partner.filter((p) => p !== "Business Account") : []}
         currentUserId={session.id}
         initialCustomerId={sale.customerId}
         orderId={sale.orderId}
@@ -47,6 +48,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
           soldById: sale.soldById,
           stitchingHere: sale.stitchingHere,
           remarks: sale.remarks,
+          partner: sale.partner,
           lines: sale.items.map((i) => ({ fabricId: i.fabricId, code: fabrics.find((f) => f.id === i.fabricId)?.code ?? "", description: i.description, metres: i.metres, rate: i.rate })),
         }}
       />

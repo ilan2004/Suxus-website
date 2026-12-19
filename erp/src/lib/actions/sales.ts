@@ -13,6 +13,7 @@ import { round2 } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
 import { fail, money, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 import { recalcOrder } from "@/lib/order-calc";
+import { getSettings } from "@/lib/settings";
 
 const SaleInput = z.object({
   date: reqDate,
@@ -35,10 +36,19 @@ const SaleInput = z.object({
   stitchingHere: z.boolean().default(false),
   orderId: optId,
   remarks: optText,
+  /** Paid from this partner's capital (family bills) — no cash in the shop; comes off the partner's capital */
+  partner: optText,
   /** Allow selling more metres than the stock shows. */
   force: z.boolean().default(false),
 });
 export type SaleInput = z.input<typeof SaleInput>;
+
+/** A partner from Settings → Partners (not the Business Account), or null; false = not a partner. */
+async function partnerOf(name: string | null | undefined): Promise<string | null | false> {
+  if (!name) return null;
+  const { partner } = (await getSettings()).lists;
+  return partner.includes(name) && name !== "Business Account" ? name : false;
+}
 
 /** Items counted in pieces take whole numbers only. */
 async function piecesError(items: { fabricId?: number | null; metres: number }[]) {
@@ -72,6 +82,8 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
   const parsed = SaleInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const d = parsed.data;
+  const partner = await partnerOf(d.partner);
+  if (partner === false) return fail("Choose a partner from the list");
   const pcErr = await piecesError(d.items);
   if (pcErr) return fail(pcErr);
   const db = await getDb();
@@ -115,6 +127,7 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
           stitchingHere,
           orderId: d.orderId ?? null,
           remarks: d.remarks,
+          partner: stitchingHere ? null : partner,
         })
         .returning();
       await tx.insert(schema.saleItems).values(lines.map((l) => ({ ...l, saleId: sale.id })));
@@ -123,8 +136,8 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
         await tx.update(schema.orders).set({ saleId: sale.id }).where(eq(schema.orders.id, d.orderId));
         await recalcOrder(tx, d.orderId);
       }
-      // Fabric bought for stitching here is paid through the order, so no cash entry for it.
-      if (!stitchingHere) {
+      // Fabric bought for stitching here is paid through the order, so no cash entry for it; nor when a partner pays
+      if (!stitchingHere && !partner) {
         await postCash(tx, {
           source: "sale",
           sourceId: sale.id,
@@ -157,6 +170,8 @@ export async function updateSale(id: number, input: SaleInput): Promise<Result<{
   const parsed = SaleInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const d = parsed.data;
+  const partner = await partnerOf(d.partner);
+  if (partner === false) return fail("Choose a partner from the list");
   const pcErr = await piecesError(d.items);
   if (pcErr) return fail(pcErr);
   const db = await getDb();
@@ -197,12 +212,13 @@ export async function updateSale(id: number, input: SaleInput): Promise<Result<{
           soldById: d.soldById ?? null,
           stitchingHere,
           remarks: d.remarks,
+          partner: stitchingHere ? null : partner,
         })
         .where(eq(schema.sales.id, id));
       await tx.delete(schema.saleItems).where(eq(schema.saleItems.saleId, id));
       await tx.insert(schema.saleItems).values(lines.map((l) => ({ ...l, saleId: id })));
       if (old.orderId) await recalcOrder(tx, old.orderId);
-      if (!stitchingHere) {
+      if (!stitchingHere && !partner) {
         await postCash(tx, {
           source: "sale",
           sourceId: id,

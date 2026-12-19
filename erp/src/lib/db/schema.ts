@@ -207,6 +207,8 @@ export const sales = pgTable(
     cancelled: boolean("cancelled").notNull().default(false),
     /** Who entered it (display name). */
     createdBy: text("created_by"),
+    /** Paid from a partner's capital (family-price bills: the partner took it, or kept the money) — no cash in the shop; comes off that partner's capital (migration 0050) */
+    partner: text("partner"),
     /** Whose entry: suxus | krishnankutty (old business) | sample — only suxus counts in SUXUS money (migration 0048) */
     account: text("account").notNull().default("suxus"),
     createdAt: created(),

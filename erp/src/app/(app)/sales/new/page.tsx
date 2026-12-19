@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
+import { can } from "@/lib/permissions";
 import { customerOptions, fabricsWithStock, staffOptions } from "@/lib/queries";
 import { PageHeader } from "@/components/app/page-header";
 import { PosForm } from "./pos-form";
@@ -21,6 +22,7 @@ export default async function NewSalePage({ searchParams }: { searchParams: Prom
         staff={staff.map((s) => ({ id: s.id, name: s.name }))}
         paymentModes={settings.lists.paymentMode}
         customerTypes={settings.lists.customerType}
+        partners={can(session.role, "delete") ? settings.lists.partner.filter((p) => p !== "Business Account") : []}
         currentUserId={session.id}
         initialCustomerId={sp.customer ? Number(sp.customer) : null}
         orderId={sp.order ? Number(sp.order) : null}

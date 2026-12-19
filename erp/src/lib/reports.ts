@@ -117,10 +117,15 @@ export async function capitalAccount(upTo?: string) {
       .select({ v: num(sql`sum(${schema.supplierPayments.amount})`) })
       .from(schema.supplierPayments)
       .where(and(eq(schema.supplierPayments.paidBy, name), upTo ? lte(schema.supplierPayments.date, upTo) : undefined));
-    rows.push({ name, setup: setup.v, stock: stock.v, capital: capital.v, suppliers: suppliersPaid.v, total: r2(setup.v + stock.v + capital.v + suppliersPaid.v), withdrawn: drawn.v });
+    // family-price bills paid from this partner's capital (goods taken, or the money kept by the partner)
+    const [goods] = await db
+      .select({ v: num(sql`sum(${sales.net})`) })
+      .from(sales)
+      .where(and(eq(sales.partner, name), eq(sales.cancelled, false), eq(sales.account, SUXUS), upTo ? lte(sales.date, upTo) : undefined));
+    rows.push({ name, setup: setup.v, stock: stock.v, capital: capital.v, suppliers: suppliersPaid.v, total: r2(setup.v + stock.v + capital.v + suppliersPaid.v), withdrawn: drawn.v, goods: goods.v });
   }
   const grand = rows.reduce((s, r) => s + r.total, 0);
-  return rows.map((r) => ({ ...r, share: grand > 0 ? r.total / grand : 0, net: r2(r.total - r.withdrawn) }));
+  return rows.map((r) => ({ ...r, share: grand > 0 ? r.total / grand : 0, net: r2(r.total - r.withdrawn - r.goods) }));
 }
 export type CapitalRow = Awaited<ReturnType<typeof capitalAccount>>[number];
 

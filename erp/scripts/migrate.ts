@@ -76,6 +76,7 @@ const REQUIRED: [string, string][] = [
   ["fabrics", "mrp"],
   ["sales", "account"],
   ["fabrics", "family_price"],
+  ["sales", "partner"],
   ["orders", "account"],
   ["cash_book", "account"],
   ["payments", "account"],

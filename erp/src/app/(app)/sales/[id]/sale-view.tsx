@@ -54,6 +54,7 @@ export function SaleView({ sale, shop, autoPrint, canCancel }: { sale: Sale; sho
           </Button>
           <h1 className="font-display text-2xl font-semibold">Bill {sale.billNo}</h1>
           {sale.cancelled ? <Badge variant="destructive">Cancelled</Badge> : <Badge variant="success">{sale.paymentMode}</Badge>}
+          {!sale.cancelled && sale.partner && <Badge variant="outline">From {sale.partner}&apos;s capital</Badge>}
           {sale.order && (
             <Link href={`/orders/${sale.order.id}`}>
               <Badge variant="gold">

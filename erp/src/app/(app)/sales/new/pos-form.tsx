@@ -32,6 +32,7 @@ export type SaleEdit = {
   soldById: number | null;
   stitchingHere: boolean;
   remarks: string | null;
+  partner?: string | null;
   lines: { fabricId: number | null; code: string; description: string; metres: number; rate: number }[];
 };
 type Line = { key: string; fabricId: number | null; code: string; description: string; metres: string; rate: string; balance: number | null; unit: string; mrp: number | null };
@@ -48,6 +49,7 @@ export function PosForm({
   initialCustomerId,
   orderId,
   edit,
+  partners = [],
 }: {
   fabrics: Fabric[];
   customers: CustomerLite[];
@@ -59,6 +61,8 @@ export function PosForm({
   orderId: number | null;
   /** Editing a saved bill: its figures fill the form; fabric balances already include this bill's own metres. */
   edit?: SaleEdit;
+  /** Partners whose capital can pay a family bill (owner / partner only) */
+  partners?: string[];
 }) {
   const router = useRouter();
   const scanRef = React.useRef<HTMLInputElement>(null);
@@ -87,6 +91,8 @@ export function PosForm({
   // Family price (no margin, for the owner and relatives): marked at the start of the remarks so the bill shows it
   const FAMILY = "Family price";
   const [family, setFamily] = React.useState(!!edit?.remarks?.startsWith(FAMILY));
+  /** paid from this partner's capital: the partner took it, or kept the money (no cash in the shop) */
+  const [partner, setPartner] = React.useState(edit?.partner ?? "");
   const [remarks, setRemarks] = React.useState((edit?.remarks ?? "").replace(/^Family price( · )?/, ""));
   const rateFor = (f: Fabric, fam: boolean) => (fam && f.familyPrice && f.familyPrice > 0 ? f.familyPrice : f.saleRate);
   const switchFamily = (on: boolean) => {
@@ -173,6 +179,7 @@ export function PosForm({
           stitchingHere,
           orderId,
           remarks: family ? [FAMILY, remarks.trim()].filter(Boolean).join(" · ") : remarks || null,
+          partner: partner || null,
           force,
         };
         const r = edit ? await updateSale(edit.id, input) : await createSale(input);
@@ -188,7 +195,7 @@ export function PosForm({
         else router.push(`/sales/${r.data.id}?print=1`);
       });
     },
-    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, family, router, edit],
+    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, family, partner, router, edit],
   );
 
   React.useEffect(() => {
@@ -425,6 +432,24 @@ export function PosForm({
             </div>
             <Switch id="fam" checked={family} onCheckedChange={switchFamily} />
           </div>
+          {partners.length > 0 && (family || partner) && (
+            <div className="grid gap-1.5 rounded-lg border p-3" data-testid="bill-partner">
+              <label htmlFor="bill-partner" className="text-sm font-medium">
+                Paid from whose capital? <span className="ml">ആരുടെ കണക്കിൽ</span>
+              </label>
+              <select id="bill-partner" value={partner} onChange={(e) => setPartner(e.target.value)} disabled={stitchingHere} className="h-9 rounded-md border bg-background px-2 text-sm">
+                <option value="">— The shop got the money (cash book)</option>
+                {partners.map((p) => (
+                  <option key={p} value={p}>
+                    {p} — taken by them, or they kept the money
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                {partner ? `No cash in the shop — ${rupees(net)} comes off ${partner}'s capital (Capital Account).` : "The bill amount goes into the cash book as usual."}
+              </p>
+            </div>
+          )}
           <Textarea placeholder="Remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />
         </div>
 

@@ -12,7 +12,7 @@ const SHARE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var
 export default async function CapitalPage() {
   await requireUser({ can: "money" });
   const rows = await capitalAccount();
-  const total = (k: "setup" | "stock" | "capital" | "suppliers" | "total" | "withdrawn" | "net") => rows.reduce((s, r) => s + r[k], 0);
+  const total = (k: "setup" | "stock" | "capital" | "suppliers" | "total" | "withdrawn" | "goods" | "net") => rows.reduce((s, r) => s + r[k], 0);
   const lines: { key: "setup" | "stock" | "capital" | "suppliers"; en: string; ml: string; href: string }[] = [
     { key: "setup", en: "Cash spent on setup", ml: "ഒരുക്കാൻ ചെലവാക്കിയ പണം", href: "/setup-expenses" },
     { key: "stock", en: "Stock & assets brought in", ml: "കൊണ്ടുവന്ന സ്റ്റോക്കും ആസ്തിയും", href: "/opening-stock" },
@@ -116,6 +116,20 @@ export default async function CapitalPage() {
                 </TableCell>
               ))}
               <TableCell className="text-right tabular-nums text-muted-foreground">{total("withdrawn") ? `−${rupees(total("withdrawn"))}` : "—"}</TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">
+                <Link href="/sales" className="hover:underline">
+                  Less: bills paid from own capital (family price)
+                </Link>
+                <span className="ml ml-2">സ്വന്തം കണക്കിലെ ബില്ലുകൾ</span>
+              </TableCell>
+              {rows.map((r) => (
+                <TableCell key={r.name} className="text-right tabular-nums text-muted-foreground">
+                  {r.goods ? `−${rupees(r.goods)}` : "—"}
+                </TableCell>
+              ))}
+              <TableCell className="text-right tabular-nums text-muted-foreground">{total("goods") ? `−${rupees(total("goods"))}` : "—"}</TableCell>
             </TableRow>
             <TableRow>
               <TableCell className="font-medium">Net capital in business</TableCell>

@@ -150,7 +150,7 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
 
   // Fabric bills (not for stitching here — those are inside the order total)
   const sales = await db
-    .select({ id: S.sales.id, billNo: S.sales.billNo, date: S.sales.date, customerName: S.sales.customerName, discount: S.sales.discount, net: S.sales.net, paymentMode: S.sales.paymentMode })
+    .select({ id: S.sales.id, billNo: S.sales.billNo, date: S.sales.date, customerName: S.sales.customerName, discount: S.sales.discount, net: S.sales.net, paymentMode: S.sales.paymentMode, partner: S.sales.partner })
     .from(S.sales)
     .where(and(eq(S.sales.cancelled, false), eq(S.sales.stitchingHere, false), eq(S.sales.account, SUXUS)));
   for (const s of sales) {
@@ -158,10 +158,11 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
       key: `sale:${s.id}`,
       date: s.date,
       ref: s.billNo,
-      narration: `Fabric sold · ${s.customerName ?? "Walk-in"}${s.paymentMode === CREDIT ? " · on credit" : ""}`,
+      narration: `Fabric sold · ${s.customerName ?? "Walk-in"}${s.partner ? ` · paid from ${s.partner}'s capital` : s.paymentMode === CREDIT ? " · on credit" : ""}`,
       source: "sale",
       href: `/sales/${s.id}`,
-      lines: [dr(A.debtorsCustomers, r(s.net), null, s.customerName || WALK_IN), dr(A.discount, r(s.discount)), cr(A.fabricSales, r(s.net) + r(s.discount))],
+      // paid from a partner's capital: no cash comes in, the partner's capital goes down instead
+      lines: [s.partner ? dr(capitalCode(s.partner), r(s.net)) : dr(A.debtorsCustomers, r(s.net), null, s.customerName || WALK_IN), dr(A.discount, r(s.discount)), cr(A.fabricSales, r(s.net) + r(s.discount))],
     });
   }
 

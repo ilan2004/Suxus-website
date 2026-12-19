@@ -1,5 +1,6 @@
 import {
   Archive,
+  Bot,
   CalendarCheck,
   Palette,
   KanbanSquare,
@@ -110,6 +111,7 @@ export const NAV: NavGroup[] = [
       { href: "/opening-stock", en: "Opening Stock", ml: "ആസ്തി", icon: Package, perm: "money" },
       { href: "/capital", en: "Capital Account", ml: "മുതൽമുടക്ക്", icon: Landmark, perm: "money" },
       { href: "/reports", en: "Summary", ml: "ചുരുക്കം", icon: BarChart3, perm: "money" },
+      { href: "/ai-costs", en: "AI costs (bill scan + try-on)", ml: "AI ചെലവ്", icon: Bot, perm: "money" },
       { href: "/before-opening", en: "Before opening", ml: "തുടങ്ങും മുമ്പ്", icon: Archive, perm: "money" },
       { href: "/settings/opening", en: "Opening date", ml: "തുടങ്ങിയ തീയതി", icon: CalendarCheck, perm: "money" },
       { href: "/settings/tryon", en: "Try-on QR & enquiries", ml: "ട്രൈ-ഓൺ", icon: QrCode, perm: "prices" },

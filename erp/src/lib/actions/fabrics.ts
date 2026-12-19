@@ -50,6 +50,8 @@ const FabricInput = z.object({
   saleRate: money,
   /** MRP per metre / piece; empty = automatic (selling price + Settings %) */
   mrp: z.coerce.number<number>().min(0).nullable().optional(),
+  /** Family price (no margin, for the owner and relatives); empty = none */
+  familyPrice: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number<number>().min(0).nullable()).optional(),
   remarks: optText,
   active: z.boolean().default(true),
   /** Opening stock: partner who brought this fabric in (null = business purchase). */
@@ -95,6 +97,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   const mrp = typedMrp ?? autoMrp(all.saleRate, shop.mrpMarkupPct ?? 20);
   if (typedMrp == null) mrpSource = mrp != null ? "auto" : null;
   all.mrp = mrp;
+  if (all.familyPrice !== undefined) all.familyPrice = all.familyPrice && all.familyPrice > 0 ? round2(all.familyPrice) : null;
   (all as { mrpSource?: string | null }).mrpSource = mrpSource;
   // Without the cost-price / money permissions those fields were never shown — keep what is stored
   const { costPerMtr, broughtInBy, purchaseMtr, ...others } = all;
@@ -184,4 +187,28 @@ export async function getPhotoUploadTargets(ext: "webp" | "jpg", withOriginal = 
 export async function photoStorageAvailable() {
   await requireUser();
   return storageMode() !== "off";
+}
+
+/** Price list → items: set the family price (and the category) of many items at once, after the preview. */
+export async function applyPriceList(rows: { fabricId: number; familyPrice: number; composition: string | null }[]): Promise<Result<{ changed: number }>> {
+  const user = await requireUser({ can: "money" });
+  const list = rows.filter((r) => Number.isInteger(r.fabricId) && r.fabricId > 0 && Number(r.familyPrice) > 0);
+  if (!list.length) return fail("Nothing selected");
+  if (list.length > 500) return fail("Too many at once — 500 at most");
+  const comps = (await getSetting("compositions")).map((c) => c.name);
+  const bad = list.find((r) => r.composition && !comps.includes(r.composition));
+  if (bad) return fail(`Unknown category "${bad.composition}"`);
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    for (const r of list) {
+      await tx
+        .update(schema.fabrics)
+        .set({ familyPrice: round2(Number(r.familyPrice)), ...(r.composition ? { composition: r.composition } : {}) })
+        .where(eq(schema.fabrics.id, r.fabricId));
+    }
+    await audit(tx, user, "update", "fabric", null, `Price list: family price on ${list.length} item(s) — ${list.map((r) => `#${r.fabricId} ₹${r.familyPrice}${r.composition ? ` (${r.composition})` : ""}`).slice(0, 40).join(", ")}`);
+  });
+  revalidatePath("/fabrics");
+  revalidatePath("/sales/new");
+  return ok({ changed: list.length });
 }

@@ -154,6 +154,8 @@ export const fabricsColumns = () => ({
     mrp: money("mrp"),
     /** supplier = from the supplier's bill · hand = typed · auto = selling price + Settings % (follows the price) */
     mrpSource: text("mrp_source"),
+    /** Family price per metre / piece: no margin, for the owner and relatives — "Family price" on the bill (migration 0049) */
+    familyPrice: money("family_price"),
     remarks: text("remarks"),
     active: boolean("active").notNull().default(true),
     /** Opening stock: the partner who brought this fabric into the business. Empty = bought by the business. */

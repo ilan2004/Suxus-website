@@ -570,6 +570,9 @@ export function FabricSheet({
                 </Field>
               );
             })()}
+            <Field label={isPiece(v.unit) ? "Family price / piece" : "Family price / metre"} ml="കുടുംബ വില" hint="No margin — for you and relatives (Family price on the bill). Empty = none">
+              <Input type="number" step="0.01" min={0} value={(v.familyPrice as number | null | undefined) ?? ""} onChange={(e) => set("familyPrice", (e.target.value === "" ? null : e.target.value) as unknown as number)} aria-label="Family price" />
+            </Field>
             {showCost && (
               <Field
                 label="Opening stock — brought in by"

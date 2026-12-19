@@ -68,6 +68,13 @@ export const DEFAULT_COMPOSITIONS: { name: string; prefix: string }[] = [
   { name: "PC Lycra / Stretch", prefix: "PCL" },
   { name: "Cotton-Tencel", prefix: "CTN" },
   { name: "Cotton-Linen", prefix: "CL" },
+  { name: "Readymade - Kurta", prefix: "RKU" },
+  { name: "Readymade - T-Shirt", prefix: "RTS" },
+  { name: "Readymade - Pant", prefix: "RPN" },
+  { name: "Readymade - Pyjama", prefix: "RPJ" },
+  { name: "Readymade - Night Wear", prefix: "RNW" },
+  { name: "Saree", prefix: "SAR" },
+  { name: "Unstitched Suit", prefix: "UST" },
   { name: "Other", prefix: "OTH" },
 ];
 

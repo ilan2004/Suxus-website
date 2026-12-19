@@ -19,7 +19,7 @@ import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { aboveMrp } from "@/lib/mrp";
 import { cn, num, round2, rupees, today } from "@/lib/utils";
 
-type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null; mrp?: number | null };
+type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null; mrp?: number | null; familyPrice?: number | null };
 export type SaleEdit = {
   id: number;
   billNo: string;
@@ -84,7 +84,20 @@ export function PosForm({
   const [mode, setMode] = React.useState(edit?.paymentMode ?? paymentModes[0] ?? "Cash");
   const [soldBy, setSoldBy] = React.useState<number | null>(edit ? edit.soldById : staff.some((s) => s.id === currentUserId) ? currentUserId : null);
   const [stitchingHere, setStitchingHere] = React.useState(edit ? edit.stitchingHere : !!orderId);
-  const [remarks, setRemarks] = React.useState(edit?.remarks ?? "");
+  // Family price (no margin, for the owner and relatives): marked at the start of the remarks so the bill shows it
+  const FAMILY = "Family price";
+  const [family, setFamily] = React.useState(!!edit?.remarks?.startsWith(FAMILY));
+  const [remarks, setRemarks] = React.useState((edit?.remarks ?? "").replace(/^Family price( · )?/, ""));
+  const rateFor = (f: Fabric, fam: boolean) => (fam && f.familyPrice && f.familyPrice > 0 ? f.familyPrice : f.saleRate);
+  const switchFamily = (on: boolean) => {
+    setFamily(on);
+    setLines((ls) =>
+      ls.map((l) => {
+        const f = l.fabricId ? fabrics.find((x) => x.id === l.fabricId) : null;
+        return f ? { ...l, rate: String(rateFor(f, on)) } : l;
+      }),
+    );
+  };
   const [pending, start] = React.useTransition();
   const [camera, setCamera] = React.useState(false);
 
@@ -112,7 +125,7 @@ export function PosForm({
           description: [f.brand, f.shade].filter(Boolean).join(" "),
           // pieces start at 1; metres are typed
           metres: isPiece(f.unit) ? "1" : "",
-          rate: String(f.saleRate),
+          rate: String(rateFor(f, family)),
           balance: f.balanceMtr,
           unit: unitOf(f.unit),
           mrp: f.mrp ?? null,
@@ -159,7 +172,7 @@ export function PosForm({
           soldById: soldBy,
           stitchingHere,
           orderId,
-          remarks: remarks || null,
+          remarks: family ? [FAMILY, remarks.trim()].filter(Boolean).join(" · ") : remarks || null,
           force,
         };
         const r = edit ? await updateSale(edit.id, input) : await createSale(input);
@@ -175,7 +188,7 @@ export function PosForm({
         else router.push(`/sales/${r.data.id}?print=1`);
       });
     },
-    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, router, edit],
+    [lines, date, customer, walkInName, walkInPhone, discount, mode, soldBy, stitchingHere, orderId, remarks, family, router, edit],
   );
 
   React.useEffect(() => {
@@ -400,6 +413,17 @@ export function PosForm({
               </p>
             </div>
             <Switch id="sh" checked={stitchingHere} onCheckedChange={setStitchingHere} disabled={!!orderId} />
+          </div>
+          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <div>
+              <label htmlFor="fam" className="text-sm font-medium">
+                Family price <span className="ml">കുടുംബ വില</span>
+              </label>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {family ? "No-margin price for you and relatives. Items without a family price keep their sale rate." : "For you and relatives: the items' family price (no margin)."}
+              </p>
+            </div>
+            <Switch id="fam" checked={family} onCheckedChange={switchFamily} />
           </div>
           <Textarea placeholder="Remarks (optional)" value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />
         </div>

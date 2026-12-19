@@ -1,0 +1,1 @@
+ALTER TABLE "fabrics" ADD COLUMN "family_price" numeric(12, 2);

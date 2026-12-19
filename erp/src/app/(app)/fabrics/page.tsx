@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
@@ -28,7 +29,18 @@ export default async function FabricsPage() {
   const low = active.filter((f) => f.balanceMtr <= settings.shop.lowStockMtr);
   return (
     <>
-      <PageHeader title="Fabric Stock" ml="തുണി സ്റ്റോക്ക് (മീറ്റർ)" description="Sold and balance metres update automatically from every bill." />
+      <PageHeader
+        title="Fabric Stock"
+        ml="തുണി സ്റ്റോക്ക് (മീറ്റർ)"
+        description="Sold and balance metres update automatically from every bill."
+        actions={
+          can(session.role, "money") ? (
+            <Link href="/fabrics/price-list" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm font-medium hover:bg-accent">
+              Family price list <span className="ml ml-1">കുടുംബ വില</span> →
+            </Link>
+          ) : undefined
+        }
+      />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Fabrics" ml="ഇനങ്ങൾ" value={active.length} icon={Layers} />
         <StatCard

@@ -145,9 +145,35 @@ async function fixItemFabricFromBill(db: AnyDb): Promise<ItemFabricResult> {
 
 /* ───── Runner ───── */
 
+/* ───── Ready-made categories (Kesari ready-made items) in Settings → Fabric codes ───── */
+
+export const READYMADE_CATEGORIES: { name: string; prefix: string }[] = [
+  { name: "Readymade - Kurta", prefix: "RKU" },
+  { name: "Readymade - T-Shirt", prefix: "RTS" },
+  { name: "Readymade - Pant", prefix: "RPN" },
+  { name: "Readymade - Pyjama", prefix: "RPJ" },
+  { name: "Readymade - Night Wear", prefix: "RNW" },
+  { name: "Saree", prefix: "SAR" },
+  { name: "Unstitched Suit", prefix: "UST" },
+];
+
+async function addReadymadeCategories(db: AnyDb) {
+  const { DEFAULT_COMPOSITIONS } = await import("./defaults");
+  const [row] = await db.select().from(schema.settings).where(eq(schema.settings.key, "compositions"));
+  const have: { name: string; prefix: string }[] = Array.isArray(row?.value) ? row.value : DEFAULT_COMPOSITIONS.filter((c) => !READYMADE_CATEGORIES.some((r) => r.name === c.name));
+  const add = READYMADE_CATEGORIES.filter((r) => !have.some((c) => c.name.toLowerCase() === r.name.toLowerCase()));
+  if (!add.length) return { added: 0 };
+  // before "Other", which stays last
+  const other = have.findIndex((c) => c.name === "Other");
+  const next = other >= 0 ? [...have.slice(0, other), ...add, ...have.slice(other)] : [...have, ...add];
+  await db.insert(schema.settings).values({ key: "compositions", value: next }).onConflictDoUpdate({ target: schema.settings.key, set: { value: next } });
+  return { added: add.map((a) => a.name) };
+}
+
 const FIXES: { key: string; run: (db: AnyDb) => Promise<unknown> }[] = [
   { key: "fix:sleeve-notes", run: fixSleeveNotes },
   { key: "fix:item-fabric-from-bill", run: fixItemFabricFromBill },
+  { key: "fix:readymade-categories", run: addReadymadeCategories },
 ];
 
 export async function runDataFixes(db: AnyDb, log: (s: string) => void = () => {}) {

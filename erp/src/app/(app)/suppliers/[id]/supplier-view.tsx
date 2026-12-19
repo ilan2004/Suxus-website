@@ -171,7 +171,15 @@ export function SupplierView({
                       {p.createdBy && <span className="block text-[11px] text-muted-foreground">entered by {p.createdBy}</span>}
                     </TableCell>
                     <TableCell className="max-w-72 truncate">{p.note}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{rupees(p.amount, true)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {p.amount < 0 ? (
+                        <span className="text-success">
+                          {rupees(-p.amount, true)} <span className="block text-[11px] font-normal text-muted-foreground">received back</span>
+                        </span>
+                      ) : (
+                        rupees(p.amount, true)
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">
                       {isPartner && (
                         <Button

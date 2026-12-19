@@ -151,6 +151,8 @@ const SupplierPay = z.object({
   ref: optText,
   paidBy: z.string().default("Business Account"),
   note: optText,
+  /** Money the supplier gave back (refund / overpayment returned): saved as a minus payment */
+  received: z.boolean().default(false),
 });
 
 async function balanceOf(id: number) {
@@ -171,7 +173,9 @@ export async function paySupplier(input: z.input<typeof SupplierPay>): Promise<R
   await db.transaction(async (tx) => {
     const [s] = await tx.select().from(schema.suppliers).where(eq(schema.suppliers.id, d.supplierId));
     if (!s) throw new Error("Supplier not found");
-    const [p] = await tx.insert(schema.supplierPayments).values({ ...d, createdBy: user.name }).returning();
+    const { received, ...pay } = d;
+    // a refund is a minus payment: the supplier's balance goes up again, and a partner who kept it has less capital in
+    const [p] = await tx.insert(schema.supplierPayments).values({ ...pay, amount: received ? -d.amount : d.amount, createdBy: user.name }).returning();
     paymentId = p.id;
     name = s.name;
     // Fabric suppliers → "Fabric Purchase"; shops / tradesmen for the setup → "Setup / Renovation"
@@ -181,13 +185,13 @@ export async function paySupplier(input: z.input<typeof SupplierPay>): Promise<R
         source: "supplier_payment",
         sourceId: p.id,
         date: d.date,
-        particulars: `Paid ${s?.name ?? "supplier"}${d.ref ? ` · ${d.ref}` : ""}${d.note ? ` · ${d.note}` : ""}`,
+        particulars: `${received ? "Received back from" : "Paid"} ${s?.name ?? "supplier"}${d.ref ? ` · ${d.ref}` : ""}${d.note ? ` · ${d.note}` : ""}`,
         category: hasPurchases ? "Fabric Purchase" : "Setup / Renovation",
-        amountOut: d.amount,
+        ...(received ? { amountIn: d.amount } : { amountOut: d.amount }),
         mode: d.mode,
       });
     }
-    await audit(tx, user, "create", "supplier_payment", p.id, `${s?.name} ₹${d.amount}`);
+    await audit(tx, user, "create", "supplier_payment", p.id, `${s?.name} ${received ? "received back" : "paid"} ₹${d.amount}${received ? ` (kept by ${d.paidBy})` : ""}`);
   });
   revalidateSupplierPages(d.supplierId);
   return ok({ id: paymentId, name, amount: d.amount, before, after: await balanceOf(d.supplierId) });

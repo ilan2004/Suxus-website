@@ -53,6 +53,8 @@ export function SupplierPayDialog({
   const [ref, setRef] = React.useState("");
   const [note, setNote] = React.useState("");
   const [paidBy, setPaidBy] = React.useState("Business Account");
+  /** the supplier gave money back (refund / overpayment) instead of us paying */
+  const [received, setReceived] = React.useState(false);
   const [pending, start] = React.useTransition();
 
   React.useEffect(() => {
@@ -63,12 +65,13 @@ export function SupplierPayDialog({
     setRef("");
     setNote("");
     setPaidBy("Business Account");
+    setReceived(false);
   }, [open, s]);
 
   if (!s) return null;
   const amt = Number(amount);
   const valid = amount !== "" && Number.isFinite(amt) && amt > 0;
-  const extra = valid ? r2(amt - Math.max(0, s.balance)) : 0;
+  const extra = valid && !received ? r2(amt - Math.max(0, s.balance)) : 0;
 
   const copy = (label: string, t: string) =>
     navigator.clipboard?.writeText(t).then(
@@ -80,11 +83,11 @@ export function SupplierPayDialog({
     e.preventDefault();
     if (!valid) return void toast.error("Enter an amount more than 0");
     start(async () => {
-      const r = await paySupplier({ supplierId: s.id, date, amount: amt, mode, ref: ref || null, note: note || null, paidBy });
+      const r = await paySupplier({ supplierId: s.id, date, amount: amt, mode, ref: ref || null, note: note || null, paidBy, received });
       if (!r.ok) return void toast.error(r.error);
       const { id, name, before, after } = r.data;
       const fmtBal = (n: number) => (n < 0 ? `${rupees(-n)} advance` : rupees(n));
-      toast.success(`${rupees(amt)} paid to ${name} recorded.`, {
+      toast.success(received ? `${rupees(amt)} received back from ${name} recorded.` : `${rupees(amt)} paid to ${name} recorded.`, {
         description: `Balance now ${fmtBal(before)} → ${fmtBal(after)}.`,
         duration: 10_000,
         action: {
@@ -106,20 +109,36 @@ export function SupplierPayDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Pay supplier</DialogTitle>
+          <DialogTitle>{received ? "Money received back" : "Pay supplier"}</DialogTitle>
           <DialogDescription>
-            Payment on account <span className="ml">സപ്ലയർക്ക് കൊടുത്തത്</span>
+            {received ? (
+              <>
+                Refund / extra paid returned by the supplier <span className="ml">സപ്ലയർ തിരികെ തന്നത്</span>
+              </>
+            ) : (
+              <>
+                Payment on account <span className="ml">സപ്ലയർക്ക് കൊടുത്തത്</span>
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border p-1" role="group" aria-label="Pay or received back">
+            <Button type="button" size="sm" variant={received ? "ghost" : "default"} onClick={() => (setReceived(false), setAmount(s.balance > 0 ? String(r2(s.balance)) : ""))}>
+              Pay <span className="ml text-xs">കൊടുത്തു</span>
+            </Button>
+            <Button type="button" size="sm" variant={received ? "default" : "ghost"} onClick={() => (setReceived(true), setAmount(s.balance < 0 ? String(r2(-s.balance)) : ""))}>
+              Got back <span className="ml text-xs">തിരികെ കിട്ടി</span>
+            </Button>
+          </div>
           <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">Supplier</p>
               <p className="truncate font-medium">{s.name}</p>
             </div>
             <div className="text-right">
-              <p className="text-xs text-muted-foreground">Balance due</p>
-              <p className="font-semibold tabular-nums text-destructive">{rupees(Math.max(0, s.balance))}</p>
+              <p className="text-xs text-muted-foreground">{s.balance < 0 ? "They owe us" : "Balance due"}</p>
+              <p className={`font-semibold tabular-nums ${s.balance < 0 ? "text-success" : "text-destructive"}`}>{rupees(Math.abs(s.balance))}</p>
             </div>
           </div>
 
@@ -155,7 +174,7 @@ export function SupplierPayDialog({
             </p>
           )}
 
-          {s.upi && valid && (
+          {s.upi && valid && !received && (
             <a
               href={upiLink(s.upi, s.name, amt)}
               className="flex items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-sm font-medium text-primary hover:bg-primary/10"
@@ -180,7 +199,7 @@ export function SupplierPayDialog({
               <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
             </Field>
             {payers && (
-              <Field label="Paid by" ml="ആര് കൊടുത്തു">
+              <Field label={received ? "Received by" : "Paid by"} ml={received ? "ആർക്ക് കിട്ടി" : "ആര് കൊടുത്തു"}>
                 <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="h-9 rounded-md border border-input bg-card px-2 text-sm">
                   {payers.map((p) => (
                     <option key={p}>{p}</option>
@@ -189,7 +208,12 @@ export function SupplierPayDialog({
               </Field>
             )}
           </div>
-          {payers && paidBy !== "Business Account" && <p className="-mt-2 text-xs text-muted-foreground">Partner&apos;s own money — not entered in the cash book.</p>}
+          {payers && paidBy !== "Business Account" && (
+            <p className="-mt-2 text-xs text-muted-foreground">
+              {received ? "Kept by the partner — not in the cash book; it comes off their capital." : "Partner's own money — not entered in the cash book."}
+            </p>
+          )}
+          {received && paidBy === "Business Account" && <p className="-mt-2 text-xs text-muted-foreground">Goes into the cash book as money in.</p>}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

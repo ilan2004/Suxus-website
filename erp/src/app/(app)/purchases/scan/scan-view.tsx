@@ -22,7 +22,7 @@ import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 type Supplier = { id: number; name: string; gstNo: string | null; place: string | null };
 type Fab = { id: number; code: string; brand: string; shade: string | null; unit: string; barcode: string | null; balance: number; saleRate: number };
 type Part = { key: string; qty: string; mode: "existing" | "new"; fabricId: number | null; brand: string; composition: string; shade: string; saleRate: string; barcode: string; barcodeNote: string | null; barcodeBad: boolean };
-type Line = { key: string; lineNo: number; name: string; qty: string; unit: StockUnit; rate: string; amount: string; mrp: string; parts: Part[] };
+type Line = { key: string; lineNo: number; name: string; qty: string; unit: StockUnit; rate: string; amount: string; mrp: string; parts: Part[]; /** billed but not received */ short: string };
 type Form = {
   supplierId: number | null;
   supplierName: string;
@@ -43,7 +43,9 @@ type Form = {
 const uid = () => crypto.randomUUID();
 const n = (s: string) => (s.trim() === "" ? 0 : Number(s));
 /** A line going into one item: that item takes the line's quantity (its own box is hidden). Split lines: each part's. */
-const partQty = (l: { qty: string; parts: unknown[] }, p: { qty: string }) => (l.parts.length === 1 ? n(l.qty) : n(p.qty));
+const partQty = (l: { qty: string; short: string; parts: unknown[] }, p: { qty: string }) => (l.parts.length === 1 ? got(l) : n(p.qty));
+/** What came in: the bill quantity less what was short (not received). */
+const got = (l: { qty: string; short: string }) => Math.round((n(l.qty) - n(l.short)) * 100) / 100;
 const blank = (v: number | null | undefined) => (v == null ? "" : String(v));
 
 function newPart(line: { name: string; unit: StockUnit }, qty: string): Part {
@@ -61,7 +63,7 @@ function formFrom(b: ScannedBill | null, suppliers: Supplier[], modes: string[])
     const known = it.unit === "metre" || it.unit === "piece";
     const unit: StockUnit = known ? (it.unit as StockUnit) : parseUnit(it.unit);
     if (b && it.unit && !known && unit === "metre" && !/^(m|mtr|mtrs|meter|meters|metre|metres)$/i.test(it.unit.trim())) unclear.add(`items[${i}].unit`);
-    const line = { key: uid(), lineNo: i + 1, name: it.name ?? "", qty: blank(it.qty), unit, rate: blank(it.rate), amount: blank(it.amount), mrp: blank(it.mrp), parts: [] as Part[] };
+    const line = { key: uid(), lineNo: i + 1, name: it.name ?? "", qty: blank(it.qty), unit, rate: blank(it.rate), amount: blank(it.amount), mrp: blank(it.mrp), parts: [] as Part[], short: "" };
     line.parts = [newPart({ name: line.name, unit }, line.qty)];
     return line;
   });
@@ -97,7 +99,8 @@ function formFromEdit(e: ScannedBillEdit, modes: string[]): Form {
     billNo: e.billNo ?? "",
     date: e.date,
     lines: e.lines.map((l, i) => {
-      const qty = Math.round(l.parts.reduce((a, p) => a + p.qty, 0) * 100) / 100;
+      // the bill quantity = what came in + what was short
+      const qty = Math.round((l.parts.reduce((a, p) => a + p.qty, 0) + (l.short ?? 0)) * 100) / 100;
       return {
         key: uid(),
         lineNo: i + 1,
@@ -108,6 +111,7 @@ function formFromEdit(e: ScannedBillEdit, modes: string[]): Form {
         amount: String(Math.round(qty * l.rate * 100) / 100),
         mrp: "",
         parts: l.parts.map((p) => ({ ...newPart({ name: l.name, unit: l.unit }, String(p.qty)), fabricId: p.fabricId })),
+        short: l.short ? String(l.short) : "",
       };
     }),
     discount: s(e.discount),
@@ -316,8 +320,10 @@ export function ScanBillView({
     form.lines.forEach((l) => {
       if (!l.name.trim() || !(n(l.qty) > 0)) problems.push(`Line ${l.lineNo}: name and quantity`);
       if (l.unit === "piece" && !Number.isInteger(n(l.qty))) problems.push(`Line ${l.lineNo}: pieces are whole numbers`);
+      if (n(l.short) < 0 || (n(l.short) > 0 && n(l.short) >= n(l.qty))) problems.push(`Line ${l.lineNo}: short must be less than the bill quantity`);
+      if (l.unit === "piece" && !Number.isInteger(n(l.short))) problems.push(`Line ${l.lineNo}: short pieces are whole numbers`);
       const split = l.parts.reduce((s, p) => s + partQty(l, p), 0);
-      if (Math.abs(split - n(l.qty)) > 0.001) problems.push(`Line ${l.lineNo}: split adds up to ${num(split)}, bill says ${l.qty || 0}`);
+      if (Math.abs(split - got(l)) > 0.001) problems.push(`Line ${l.lineNo}: split adds up to ${num(split)}, received ${num(got(l))}${n(l.short) ? ` (bill ${l.qty} − short ${l.short})` : ""}`);
       l.parts.forEach((p, i) => {
         if (p.mode === "existing" && !p.fabricId) problems.push(`Line ${l.lineNo}${l.parts.length > 1 ? `.${i + 1}` : ""}: choose the item, or New item`);
         if (p.mode === "new" && (!p.brand.trim() || !p.composition)) problems.push(`Line ${l.lineNo}${l.parts.length > 1 ? `.${i + 1}` : ""}: new item needs a name and composition`);
@@ -344,7 +350,7 @@ export function ScanBillView({
       supplierPhone: form.supplierPhone || null,
       billNo: form.billNo.trim() || null,
       date: form.date,
-      lines: form.lines.map((l) => ({ lineNo: l.lineNo, name: l.name.trim(), qty: n(l.qty), unit: l.unit, rate: n(l.rate), amount: n(l.amount), mrp: n(l.mrp) > 0 ? n(l.mrp) : null })),
+      lines: form.lines.map((l) => ({ lineNo: l.lineNo, name: l.name.trim(), qty: n(l.qty), unit: l.unit, rate: n(l.rate), amount: n(l.amount), mrp: n(l.mrp) > 0 ? n(l.mrp) : null, short: n(l.short) })),
       targets: form.lines.flatMap((l) =>
         l.parts.map((p) => ({
           lineNo: l.lineNo,
@@ -632,7 +638,7 @@ export function ScanBillView({
           {form.lines.map((l, li) => {
             const lineBad = check?.lineErrors.includes(l.lineNo);
             const split = l.parts.reduce((s, p) => s + partQty(l, p), 0);
-            const splitBad = Math.abs(split - n(l.qty)) > 0.001;
+            const splitBad = Math.abs(split - got(l)) > 0.001;
             const k = (f: string) => `items[${li}].${f}`;
             return (
               <div key={l.key} className={cn("grid gap-3 rounded-xl border bg-card p-4", lineBad && "border-destructive")} data-testid={`line-${l.lineNo}`}>
@@ -645,7 +651,7 @@ export function ScanBillView({
                     </Button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
                   <Field label={l.unit === "piece" ? "Qty (pcs)" : "Qty (m)"}>
                     <Input type="number" inputMode="decimal" min={0} step="any" value={l.qty} onChange={(e) => (setLine(l.key, { qty: e.target.value }), clearUnclear(k("qty")))} className={cn(flag(k("qty"), l.qty), lineBad && "border-destructive")} aria-label={`Line ${l.lineNo} qty`} />
                   </Field>
@@ -664,7 +670,21 @@ export function ScanBillView({
                   <Field label="MRP" hint={l.mrp ? "Supplier's MRP" : "Empty = automatic"}>
                     <Input type="number" inputMode="decimal" min={0} step="any" value={l.mrp} onChange={(e) => setLine(l.key, { mrp: e.target.value })} aria-label={`Line ${l.lineNo} MRP`} />
                   </Field>
+                  <Field label="Short (not received)" hint="കിട്ടാത്തത്">
+                    <Input type="number" inputMode="decimal" min={0} step={l.unit === "piece" ? 1 : "any"} value={l.short} onChange={(e) => setLine(l.key, { short: e.target.value })} placeholder="0" aria-label={`Line ${l.lineNo} short`} />
+                  </Field>
                 </div>
+                {n(l.short) > 0 && n(l.short) < n(l.qty) && (
+                  <p className="rounded-md border border-warning/50 bg-warning/10 px-2 py-1.5 text-xs" data-testid={`line-${l.lineNo}-short`}>
+                    Received <b>{num(got(l))}</b> of {l.qty} — stock gets {num(got(l))}.{" "}
+                    {costIncl?.of(l) != null && (
+                      <>
+                        {form.supplierId || form.supplierName ? "The supplier" : "Supplier"} owes back <b>{rupees(Math.round(costIncl.of(l)! * n(l.short) * 100) / 100, true)}</b> (with GST) — saved as a Short credit, lowers what we owe.
+                      </>
+                    )}
+                    <span className="ml block">കിട്ടാത്തതിന്റെ പൈസ സപ്ലയർ തരാനുള്ളതായി കുറയും.</span>
+                  </p>
+                )}
                 {costIncl?.of(l) != null && (
                   <p className="text-xs text-muted-foreground" data-testid={`line-${l.lineNo}-cost-incl`}>
                     Cost incl. GST{costIncl.pct != null ? ` (${Math.round(costIncl.pct * 10) / 10}%)` : ""}
@@ -768,9 +788,9 @@ export function ScanBillView({
                     (() => {
                       const b = bulk[l.key];
                       const list = parseShades(b.text);
-                      const qtys = shadeQuantities(list, n(l.qty), l.unit === "piece");
+                      const qtys = shadeQuantities(list, got(l), l.unit === "piece");
                       const sum = Math.round(qtys.reduce((a, x) => a + x, 0) * 100) / 100;
-                      const off = list.length > 0 && Math.abs(sum - n(l.qty)) > 0.001;
+                      const off = list.length > 0 && Math.abs(sum - got(l)) > 0.001;
                       const u = l.unit === "piece" ? "pcs" : "m";
                       const apply = () => {
                         if (!list.length) return void toast.error("Type the shades, e.g. Sky blue 20, Grey 25");
@@ -795,7 +815,7 @@ export function ScanBillView({
                             value={b.text}
                             onChange={(e) => setBulk((m) => ({ ...m, [l.key]: { ...b, text: e.target.value } }))}
                             rows={3}
-                            placeholder={`Sky blue 20, Grey 25, White 15\n(colour and ${u}; leave out the numbers to share ${l.qty || "the line"} ${u} equally)`}
+                            placeholder={`Sky blue 20, Grey 25, White 15\n(colour and ${u}; leave out the numbers to share ${got(l) || "the line"} ${u} equally)`}
                             className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
                             aria-label={`Line ${l.lineNo} shades`}
                           />
@@ -816,8 +836,9 @@ export function ScanBillView({
                                 </li>
                               ))}
                               <li className={cn("font-medium", off ? "text-destructive" : "text-success")}>
-                                {list.length} shades · {num(sum)} of {l.qty || 0} {u}
-                                {off ? " — does not match the bill line" : " ✓"}
+                                {list.length} shades · {num(sum)} of {num(got(l))} {u}
+                                {n(l.short) > 0 ? ` received (bill ${l.qty} − short ${l.short})` : ""}
+                                {off ? " — does not match" : " ✓"}
                               </li>
                             </ul>
                           )}
@@ -845,7 +866,7 @@ export function ScanBillView({
                     })()}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts.map((x) => (l.parts.length === 1 ? { ...x, qty: l.qty } : x)), newPart(l, "")] })}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts.map((x) => (l.parts.length === 1 ? { ...x, qty: String(got(l)) } : x)), newPart(l, "")] })}>
                         <Split /> Split into shades / designs
                       </Button>
                       {!bulk[l.key] && (
@@ -868,7 +889,7 @@ export function ScanBillView({
             type="button"
             variant="outline"
             onClick={() => {
-              const line = { key: uid(), lineNo: form.lines.length + 1, name: "", qty: "", unit: "metre" as StockUnit, rate: "", amount: "", mrp: "", parts: [] as Part[] };
+              const line = { key: uid(), lineNo: form.lines.length + 1, name: "", qty: "", unit: "metre" as StockUnit, rate: "", amount: "", mrp: "", parts: [] as Part[], short: "" };
               line.parts = [newPart(line, "")];
               set({ lines: [...form.lines, line] });
             }}

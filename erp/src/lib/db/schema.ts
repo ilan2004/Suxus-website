@@ -547,6 +547,8 @@ export const purchaseLines = pgTable(
     /** the Add stock entry it made (null when the line created a new item — its first entry) */
     stockMoveId: integer("stock_move_id"),
     newItem: boolean("new_item").notNull().default(false),
+    /** billed but not received (on the line's first row): its value is a "Short credit" the supplier owes (migration 0051) */
+    shortQty: money("short_qty").notNull().default(0),
     createdBy: text("created_by"),
     createdAt: created(),
   },

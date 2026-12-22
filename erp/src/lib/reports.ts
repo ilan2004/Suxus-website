@@ -1,4 +1,5 @@
 import "server-only";
+import { SHORT_CREDIT } from "./bill-check";
 import { SUXUS } from "./business-account";
 import { openingClothValue } from "./db/ext";
 import { features } from "./db/features";
@@ -155,7 +156,11 @@ export async function summary(from: string, to: string) {
   const bulk = await one(db.select({ v: num(sql`sum(${bulkOrders.total})`) }).from(bulkOrders).where(and(between(bulkOrders.date), ne(bulkOrders.status, "Cancelled"), eq(bulkOrders.account, SUXUS))));
   const income = r2(fabricSales + shopStitch + outsideStitch + alteration + bulk);
 
-  const purchaseTotal = await one(db.select({ v: num(sql`sum(${purchases.total})`) }).from(purchases).where(between(purchases.date)));
+  // less what was billed but not received (Scan bill → Short): the supplier owes it back
+  const purchaseTotal = r2(
+    (await one(db.select({ v: num(sql`sum(${purchases.total})`) }).from(purchases).where(between(purchases.date)))) -
+      (await one(db.select({ v: num(sql`sum(${supplierPayments.amount})`) }).from(supplierPayments).where(and(between(supplierPayments.date), eq(supplierPayments.mode, SHORT_CREDIT))))),
+  );
   const wages = await one(db.select({ v: num(sql`sum(${tailorWages.amount})`) }).from(tailorWages).where(and(between(tailorWages.date), eq(tailorWages.account, SUXUS))));
   const incentive = await one(db.select({ v: num(sql`sum(${incentivePayouts.incentive})`) }).from(incentivePayouts).where(between(incentivePayouts.fromDate)));
   // Manual cash-book expenses only (automatic entries are already counted above); capital movements excluded

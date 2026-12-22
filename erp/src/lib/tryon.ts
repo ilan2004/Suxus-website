@@ -179,6 +179,15 @@ export type TryonFabric = {
 
 /** Fabrics a customer can try: active, in stock (balance > 0) and with a photo. Public fields only — no cost, no supplier. */
 export async function tryonFabrics(): Promise<TryonFabric[]> {
+  return publicFabrics(true);
+}
+
+/** Active cloth with a photo whose stock has run out — the website shows them as Sold out (never for try-on or orders). */
+export async function soldOutFabrics(): Promise<TryonFabric[]> {
+  return publicFabrics(false);
+}
+
+async function publicFabrics(inStock: boolean): Promise<TryonFabric[]> {
   // cloth only — items counted in pieces (gift boxes …) cannot be tried on
   const rows = (await fabricsWithStock()).filter((f) => f.unit !== "piece");
   // Settings > Combinations "suitable for" (shirting / suiting / both), when the database has it
@@ -190,7 +199,7 @@ export async function tryonFabrics(): Promise<TryonFabric[]> {
   /** pant cloth: marked "suiting", or Type Suiting / Uniform Suiting unless marked "shirting" */
   const isPant = (f: { id: number; type: string | null }) => isPantCloth({ suitableFor: suitable.get(f.id), type: f.type });
   return rows
-    .filter((f) => f.active && (f.balanceMtr ?? 0) > 0 && f.photoUrls.length > 0)
+    .filter((f) => f.active && ((f.balanceMtr ?? 0) > 0) === inStock && f.photoUrls.length > 0)
     .map((f) => ({
       id: f.id,
       code: f.code,

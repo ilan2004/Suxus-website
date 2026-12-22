@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { stockLevel } from "@/lib/stock-level";
 import { qty } from "@/lib/units";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -13,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
 import { IncomeChart } from "./income-chart";
-import { addDays, fmtDate, num, rupees, today } from "@/lib/utils";
+import { addDays, cn, fmtDate, num, rupees, today } from "@/lib/utils";
 import { loadBulk, loadDues, loadFabrics, loadIncome, loadLists, loadOrders, loadPendingSales, loadShop, loadToday } from "./dashboard-data";
 
 export const metadata = { title: "Dashboard" };
@@ -263,12 +264,15 @@ async function LowStockCard() {
   const data = await attempt("Low stock", () => Promise.all([loadFabrics(), loadShop()]));
   if (!data) return <CardFailed name="Low stock" className="h-full" />;
   const [fabrics, shop] = data;
-  const low = fabrics.filter((f) => f.active && f.balanceMtr <= shop.lowStockMtr).sort((a, b) => a.balanceMtr - b.balanceMtr);
+  // nothing left (red) first, then uniform cloth below the Settings level (yellow); display fabrics kept small are fine
+  const low = fabrics
+    .filter((f) => f.active && stockLevel(f, shop.lowStockMtr) !== "ok")
+    .sort((a, b) => Number(stockLevel(b, shop.lowStockMtr) === "out") - Number(stockLevel(a, shop.lowStockMtr) === "out") || a.balanceMtr - b.balanceMtr);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          Low stock <span className="ml">സ്റ്റോക്ക് കുറവ്</span>
+          No stock · uniform low <span className="ml">സ്റ്റോക്ക് തീർന്നത്</span>
         </CardTitle>
         <CardAction>
           <Button variant="ghost" size="sm" asChild>
@@ -279,16 +283,18 @@ async function LowStockCard() {
       <CardContent className="grid gap-1">
         {low.slice(0, 6).map((f) => (
           <Link key={f.id} href={`/fabrics/${f.id}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted/60">
-            <AlertTriangle className="size-4 text-warning" />
+            <AlertTriangle className={cn("size-4", stockLevel(f, shop.lowStockMtr) === "out" ? "text-destructive" : "text-warning")} />
             <span className="min-w-0 flex-1 truncate text-sm">
               <span className="font-mono text-xs text-muted-foreground">{f.code}</span> {f.brand} {f.shade}
             </span>
-            <span className="text-sm font-semibold tabular-nums text-warning">{qty(f.balanceMtr, f.unit)}</span>
+            <span className={cn("text-sm font-semibold tabular-nums", stockLevel(f, shop.lowStockMtr) === "out" ? "text-destructive" : "text-warning")}>
+              {stockLevel(f, shop.lowStockMtr) === "out" ? "No stock" : qty(f.balanceMtr, f.unit)}
+            </span>
           </Link>
         ))}
         {!low.length && (
           <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-            <Layers className="size-4" /> {fabrics.length ? "All fabrics have enough stock." : "No fabrics added yet."}
+            <Layers className="size-4" /> {fabrics.length ? "Nothing finished; uniform cloth has enough." : "No fabrics added yet."}
           </p>
         )}
       </CardContent>

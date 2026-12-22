@@ -167,7 +167,7 @@ function ShopForm({ shop }: { shop: AppSettings["shop"] }) {
         {f("email", "Email")}
         {f("gstin", "GSTIN", "ജി.എസ്.ടി", "Only if registered — empty hides it on bills")}
         {f("footer", "Footer line")}
-        {f("lowStockMtr", "Low-stock warning (metres)")}
+        {f("lowStockMtr", "Uniform cloth: low-stock warning below (metres)", "യൂണിഫോം", "Only Type “Uniform …” cloth. Other fabrics show red only when the stock is 0")}
         {f("mrpMarkupPct", "Automatic MRP: % above the selling price", "MRP %", "When the supplier gave no MRP — rounded up to the next ₹10")}
         {f("labelShiftX", "Label print: move right (mm)", "ലേബൽ നീക്കുക", "When the label prints cut on one side: + moves right, − moves left (e.g. 1.5)")}
         {f("labelShiftY", "Label print: move down (mm)", undefined, "+ moves down, − moves up")}

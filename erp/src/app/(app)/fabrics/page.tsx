@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { stockLevel } from "@/lib/stock-level";
 import { asc } from "drizzle-orm";
 import { can } from "@/lib/permissions";
 import { features } from "@/lib/db/features";
@@ -26,7 +27,9 @@ export default async function FabricsPage() {
   ]);
   const active = fabrics.filter((f) => f.active);
   // low stock: the same figure for both units (metres or pieces left)
-  const low = active.filter((f) => f.balanceMtr <= settings.shop.lowStockMtr);
+  // red: nothing left; yellow: uniform cloth below the Settings level (display fabrics are kept small on purpose)
+  const out = active.filter((f) => stockLevel(f, settings.shop.lowStockMtr) === "out");
+  const low = active.filter((f) => stockLevel(f, settings.shop.lowStockMtr) === "low");
   return (
     <>
       <PageHeader
@@ -54,7 +57,14 @@ export default async function FabricsPage() {
         {can(session.role, "costs") && (
           <StatCard label="Stock value (cost)" ml="സ്റ്റോക്ക് മൂല്യം" value={rupees(active.reduce((s, f) => s + f.stockValue, 0))} icon={Wallet} tone="gold" />
         )}
-        <StatCard label="Low stock" ml="കുറവ്" value={low.length} sub={`≤ ${settings.shop.lowStockMtr} m / pcs left`} icon={AlertTriangle} tone={low.length ? "warning" : "success"} />
+        <StatCard
+          label="No stock"
+          ml="തീർന്നത്"
+          value={out.length}
+          sub={low.length ? `+ ${low.length} uniform cloth under ${settings.shop.lowStockMtr} m` : `Uniform cloth under ${settings.shop.lowStockMtr} m: none`}
+          icon={AlertTriangle}
+          tone={out.length ? "destructive" : low.length ? "warning" : "success"}
+        />
       </div>
       <FabricsView
         rows={fabrics}

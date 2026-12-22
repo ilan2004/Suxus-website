@@ -1,5 +1,6 @@
 "use client";
 
+import { stockLevel } from "@/lib/stock-level";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -139,7 +140,7 @@ export function FabricDetail({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Bought" ml="വാങ്ങിയത്" value={qty(f.purchaseMtr, f.unit)} sub={fmtDate(f.purchaseDate) || undefined} />
         <StatCard label="Sold" ml="വിറ്റത്" value={qty(f.soldMtr, f.unit)} sub={`${live.length} bill(s) · ${rupees(revenue)}`} tone="success" />
-        <StatCard label="Balance" ml="ബാക്കി" value={qty(f.balanceMtr, f.unit)} sub={`${Math.round(pct)}% left`} tone={f.balanceMtr <= lowStock ? "warning" : "default"} />
+        <StatCard label="Balance" ml="ബാക്കി" value={qty(f.balanceMtr, f.unit)} sub={stockLevel(f, lowStock) === "out" ? "No stock · തീർന്നു" : stockLevel(f, lowStock) === "low" ? `Uniform cloth under ${lowStock} m` : `${Math.round(pct)}% left`} tone={stockLevel(f, lowStock) === "out" ? "destructive" : stockLevel(f, lowStock) === "low" ? "warning" : "default"} />
         <StatCard label="Sale rate" ml="റേറ്റ്" value={`${rupees(f.saleRate)}${perUnit(f.unit)}`} sub={[f.mrp ? `MRP ${rupees(f.mrp, true)}` : null, f.familyPrice ? `Family ${rupees(f.familyPrice, true)}` : null, showCost ? `Cost ${rupees(f.costPerMtr, true)}${perUnit(f.unit)} · stock value ${rupees(f.stockValue)}` : null].filter(Boolean).join(" · ") || undefined} tone="gold" />
       </div>
 

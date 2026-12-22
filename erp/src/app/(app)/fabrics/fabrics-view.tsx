@@ -1,5 +1,6 @@
 "use client";
 
+import { stockLevel } from "@/lib/stock-level";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Loader2, Plus, ScanBarcode, Tag, Trash2 } from "lucide-react";
@@ -182,13 +183,18 @@ export function FabricsView({
       cell: ({ row }) => {
         const r = row.original;
         const pct = r.purchaseMtr > 0 ? Math.max(0, Math.min(100, (r.balanceMtr / r.purchaseMtr) * 100)) : 0;
-        const low = r.balanceMtr <= lowStock;
+        // red only when nothing is left; yellow only for uniform cloth below the Settings level
+        const level = stockLevel(r, lowStock);
         return (
           <div className="ml-auto w-24">
-            <div className={cn("font-semibold", low && "text-warning", r.balanceMtr < 0 && "text-destructive")}>{qty(r.balanceMtr, r.unit)}</div>
-            <div className="mt-1 h-1 rounded-full bg-muted">
-              <div className={cn("h-1 rounded-full", low ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
-            </div>
+            <div className={cn("font-semibold", level === "low" && "text-warning", level === "out" && "text-destructive")}>{qty(r.balanceMtr, r.unit)}</div>
+            {level === "out" ? (
+              <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">No stock · തീർന്നു</div>
+            ) : (
+              <div className="mt-1 h-1 rounded-full bg-muted">
+                <div className={cn("h-1 rounded-full", level === "low" ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
+              </div>
+            )}
           </div>
         );
       },

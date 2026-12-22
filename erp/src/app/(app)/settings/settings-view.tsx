@@ -169,6 +169,8 @@ function ShopForm({ shop }: { shop: AppSettings["shop"] }) {
         {f("footer", "Footer line")}
         {f("lowStockMtr", "Low-stock warning (metres)")}
         {f("mrpMarkupPct", "Automatic MRP: % above the selling price", "MRP %", "When the supplier gave no MRP — rounded up to the next ₹10")}
+        {f("labelShiftX", "Label print: move right (mm)", "ലേബൽ നീക്കുക", "When the label prints cut on one side: + moves right, − moves left (e.g. 1.5)")}
+        {f("labelShiftY", "Label print: move down (mm)", undefined, "+ moves down, − moves up")}
         {f("normalDays", "Normal delivery (days)", "സാധാരണ")}
         {f("expressDays", "Express delivery (days)", "എക്സ്പ്രസ്സ്")}
       </div>

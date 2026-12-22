@@ -34,6 +34,8 @@ const schemas = {
     expressDays: z.coerce.number<number>().int().min(0),
     lowStockMtr: z.coerce.number<number>().min(0),
     mrpMarkupPct: z.coerce.number<number>().min(0).max(500).default(20),
+    labelShiftX: z.coerce.number<number>().min(-10, "At most 10 mm").max(10, "At most 10 mm").default(0),
+    labelShiftY: z.coerce.number<number>().min(-10, "At most 10 mm").max(10, "At most 10 mm").default(0),
   }),
   compositions: z.array(z.object({ name: z.string().trim().min(1), prefix: z.string().trim().min(1).max(6).toUpperCase() })),
   pieceRates: z.record(z.string(), z.coerce.number<number>().min(0)),

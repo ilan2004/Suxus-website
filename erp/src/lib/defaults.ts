@@ -96,6 +96,9 @@ export const DEFAULT_SHOP = {
   lowStockMtr: 5,
   /** MRP when the supplier gave none: the selling price + this %, rounded up to the next ₹10 */
   mrpMarkupPct: 20,
+  /** Label printer nudge (mm): + moves the print right / down, − left / up — when the printer prints off-centre */
+  labelShiftX: 0,
+  labelShiftY: 0,
 };
 export type ShopInfo = typeof DEFAULT_SHOP;
 

@@ -19,7 +19,15 @@ type Fabric = {
   soldOut?: boolean;
   /** came in during the last 14 days (the ERP lists these first) */
   isNew?: boolean;
+  addedOn?: string;
+  /** cloth sold in whole pieces: rate per piece, ordered on WhatsApp */
+  unit?: "metre" | "piece";
 };
+
+const perUnit = (f: Fabric) => (f.unit === "piece" ? "piece" : "metre");
+const pieceMsg = (f: Fabric) => `SUXUS | Heritage Tailor — I'd like fabric ${f.code} (${f.name}), 1 piece at ₹${f.rate}.`;
+/** new arrivals first (newest first), then the rest, sold out last */
+const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
 
 const FILTERS = [
   { v: "all", en: "All", ml: "എല്ലാം" },
@@ -40,7 +48,18 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
     fetch(`${ERP_URL}/api/public/fabrics`)
       .then((r) => r.json())
       // in stock first, then the sold-out ones (older ERP: no soldOut list)
-      .then((j) => live && (j.ok ? setList([...j.fabrics, ...((j.soldOut ?? []) as Fabric[]).map((f) => ({ ...f, soldOut: true }))]) : setFailed(true)))
+      .then(
+        (j) =>
+          live &&
+          (j.ok
+            ? setList(
+                [...j.fabrics, ...((j.pieces ?? []) as Fabric[]).map((f) => ({ ...f, unit: "piece" as const })), ...((j.soldOut ?? []) as Fabric[]).map((f) => ({ ...f, soldOut: true }))]
+                  .map((f, i) => ({ f, i }))
+                  .sort((a, b) => rank(a.f) - rank(b.f) || (rank(a.f) === 0 ? (b.f.addedOn ?? "").localeCompare(a.f.addedOn ?? "") : 0) || a.i - b.i)
+                  .map((x) => x.f),
+              )
+            : setFailed(true)),
+      )
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -110,10 +129,14 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
             <div className="fab-body">
               <span className="fab-code">{f.code}</span>
               <h3>{f.name}</h3>
-              <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>
+              <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>/ {perUnit(f)}</span></> : <span>Ask for the rate</span>}</p>
               {f.soldOut ? (
                 <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
                   Ask for similar →
+                </a>
+              ) : f.unit === "piece" ? (
+                <a className="fab-order" href={waLink(pieceMsg(f))} target="_blank" rel="noopener">
+                  Order on WhatsApp →
                 </a>
               ) : (
                 <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
@@ -150,7 +173,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 {open.isNew && !open.soldOut ? " · New arrival" : ""}
               </span>
               <h3>{open.name}</h3>
-              <p className="fab-rate">{open.rate > 0 ? <>₹{open.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>
+              <p className="fab-rate">{open.rate > 0 ? <>₹{open.rate.toLocaleString("en-IN")} <span>/ {perUnit(open)}</span></> : <span>Ask for the rate</span>}</p>
               {open.soldOut && (
                 <p className="fab-soldout-note" data-testid="sold-out-note">
                   Sold out — this fabric has run out. Ask us on WhatsApp for it again or something similar.{" "}
@@ -158,9 +181,14 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 </p>
               )}
               <div className="actions">
-                {!open.soldOut && (
+                {!open.soldOut && open.unit !== "piece" && (
                   <a className="btn gold" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
                     Order this fabric
+                  </a>
+                )}
+                {!open.soldOut && open.unit === "piece" && (
+                  <a className="btn gold" href={waLink(pieceMsg(open))} target="_blank" rel="noopener" data-testid="order-piece">
+                    Order on WhatsApp
                   </a>
                 )}
                 <a
@@ -171,7 +199,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 >
                   {open.soldOut ? "Ask for it on WhatsApp" : "Ask on WhatsApp"}
                 </a>
-                {TRYON_ON_SITE && open.kind === "Shirting" && !open.soldOut && (
+                {TRYON_ON_SITE && open.kind === "Shirting" && !open.soldOut && open.unit !== "piece" && (
                   <a className="btn ghost" href={TRYON_URL} target="_blank" rel="noopener">
                     Try it on your photo
                   </a>

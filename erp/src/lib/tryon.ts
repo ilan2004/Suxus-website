@@ -175,23 +175,33 @@ export type TryonFabric = {
   photos: { photo: string; thumb: string }[];
   /** when it came into the shop: the bill / purchase date, else the day it was entered (YYYY-MM-DD) */
   addedOn: string;
+  /** metre cloth, or cloth sold as whole pieces (shirt / suit lengths) — website only, never try-on */
+  unit: "metre" | "piece";
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
 
 /** Fabrics a customer can try: active, in stock (balance > 0) and with a photo. Public fields only — no cost, no supplier. */
 export async function tryonFabrics(): Promise<TryonFabric[]> {
-  return publicFabrics(true);
+  return publicFabrics(true, "metre");
+}
+
+/** Cloth sold in whole pieces (shirt / suit lengths), in stock — the website lists them with a per-piece price. */
+export async function pieceFabrics(): Promise<TryonFabric[]> {
+  return publicFabrics(true, "piece");
 }
 
 /** Active cloth with a photo whose stock has run out — the website shows them as Sold out (never for try-on or orders). */
 export async function soldOutFabrics(): Promise<TryonFabric[]> {
-  return publicFabrics(false);
+  return [...(await publicFabrics(false, "metre")), ...(await publicFabrics(false, "piece"))];
 }
 
-async function publicFabrics(inStock: boolean): Promise<TryonFabric[]> {
-  // cloth only — items counted in pieces (gift boxes …) cannot be tried on
-  const rows = (await fabricsWithStock()).filter((f) => f.unit !== "piece");
+/** A composition that is cloth — not gift boxes ("Other"), ready-made garments, sarees or unstitched suits. */
+const isClothComposition = (c: string | null | undefined) => !!c && c !== "Other" && !/^readymade|^saree|^unstitched/i.test(c);
+
+async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise<TryonFabric[]> {
+  // metre cloth; or cloth counted in pieces (never gift boxes or ready-made — and never for try-on)
+  const rows = (await fabricsWithStock()).filter((f) => (unit === "metre" ? f.unit !== "piece" : f.unit === "piece" && isClothComposition(f.composition)));
   // Settings > Combinations "suitable for" (shirting / suiting / both), when the database has it
   const suitable = new Map<number, string>();
   if ((await features()).combo) {
@@ -216,6 +226,7 @@ async function publicFabrics(inStock: boolean): Promise<TryonFabric[]> {
       photo: f.photoUrls[0],
       photos: f.photoUrls.map((p, i) => ({ photo: p, thumb: f.thumbUrls[i] || p })),
       addedOn: f.purchaseDate ?? new Date(new Date(f.createdAt).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10),
+      unit,
       forPant: isPant(f),
     }));
 }

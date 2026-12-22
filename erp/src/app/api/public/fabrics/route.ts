@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { soldOutFabrics, tryonFabrics, type TryonFabric } from "@/lib/tryon";
+import { pieceFabrics, soldOutFabrics, tryonFabrics, type TryonFabric } from "@/lib/tryon";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +33,7 @@ export async function GET(req: Request) {
       // all photos (main first), for the website's gallery
       photos: f.photos.map((p) => ({ photo: abs(p.photo), thumb: abs(p.thumb) })),
       addedOn: f.addedOn,
+      unit: f.unit,
       // came in during the last 14 days: "New" on the website, shown first
       isNew: f.addedOn >= newSince,
     });
@@ -40,7 +41,10 @@ export async function GET(req: Request) {
     // stock run out (still active in the ERP): shown on the website as Sold out — a separate list, so pages that
     // count or order fabrics keep using only "fabrics"
     const soldOut = (await soldOutFabrics()).map(pub);
-    return NextResponse.json({ ok: true, fabrics, soldOut, tryon: origin + "/tryon" }, { headers: HEADERS });
+    // cloth sold in whole pieces (rate per piece): listed on the website, ordered on WhatsApp (not in "fabrics",
+    // which the order page and try-on read by the metre)
+    const pieces = (await pieceFabrics()).map(pub).sort((a, b) => Number(b.isNew) - Number(a.isNew) || (a.isNew && b.isNew ? b.addedOn.localeCompare(a.addedOn) : 0));
+    return NextResponse.json({ ok: true, fabrics, pieces, soldOut, tryon: origin + "/tryon" }, { headers: HEADERS });
   } catch (e) {
     console.error("[public] fabrics", e);
     return NextResponse.json({ ok: false, error: "server" }, { status: 500, headers: { "Access-Control-Allow-Origin": "*" } });

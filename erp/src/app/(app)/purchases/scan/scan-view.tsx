@@ -254,6 +254,20 @@ export function ScanBillView({
   const flag = (k: string, v: string) => (unclear.has(k) || (v.trim() === "" && form !== null) ? "border-warning bg-warning/10 ring-1 ring-warning" : "");
 
   // Figures check (same rule as the server)
+  /**
+   * Cost per metre / piece with the tax in (and the bill discount taken off), for setting the sale rate:
+   * each line's share of what the bill really costs, before freight (transport is added by hand).
+   */
+  const costIncl = React.useMemo(() => {
+    if (!form) return null;
+    const amt = (l: (typeof form.lines)[number]) => (n(l.amount) > 0 ? n(l.amount) : n(l.qty) * n(l.rate));
+    const items = form.lines.reduce((s, l) => s + amt(l), 0);
+    if (!(items > 0)) return null;
+    const factor = (items - n(form.discount) + (inclGst.on ? 0 : n(form.gst))) / items;
+    const pct = !inclGst.on && items - n(form.discount) > 0 ? (n(form.gst) / (items - n(form.discount))) * 100 : null;
+    return { pct, of: (l: (typeof form.lines)[number]) => (n(l.qty) > 0 ? Math.round((amt(l) / n(l.qty)) * factor * 100) / 100 : null) };
+  }, [form, inclGst.on]);
+
   const check = React.useMemo(() => {
     if (!form) return null;
     return billDifferences({
@@ -651,6 +665,13 @@ export function ScanBillView({
                     <Input type="number" inputMode="decimal" min={0} step="any" value={l.mrp} onChange={(e) => setLine(l.key, { mrp: e.target.value })} aria-label={`Line ${l.lineNo} MRP`} />
                   </Field>
                 </div>
+                {costIncl?.of(l) != null && (
+                  <p className="text-xs text-muted-foreground" data-testid={`line-${l.lineNo}-cost-incl`}>
+                    Cost incl. GST{costIncl.pct != null ? ` (${Math.round(costIncl.pct * 10) / 10}%)` : ""}
+                    {n(form.discount) > 0 ? ", after discount" : ""}: <b className="text-foreground">{rupees(costIncl.of(l)!, true)}</b>
+                    {l.unit === "piece" ? " / pc" : " / m"} · add transport and margin for the sale rate · നികുതി ചേർന്ന വില
+                  </p>
+                )}
                 {lineBad && (
                   <p className="text-xs font-medium text-destructive" data-testid={`line-${l.lineNo}-mismatch`}>
                     {l.qty || 0} × {l.rate || 0} = {num(Math.round(n(l.qty) * n(l.rate) * 100) / 100)}

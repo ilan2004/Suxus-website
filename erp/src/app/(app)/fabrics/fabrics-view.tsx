@@ -550,7 +550,11 @@ export function FabricSheet({
               </Field>
             )}
             {showCost && (
-              <Field label={isPiece(v.unit) ? "Cost / piece" : "Cost / metre"} ml="മുടക്ക്" hint={`Total cost ${rupees(Number(v.purchaseMtr || 0) * Number(v.costPerMtr || 0))}`}>
+              <Field label={isPiece(v.unit) ? "Cost / piece" : "Cost / metre"} ml="മുടക്ക്" hint={
+                  Number(v.costPerMtr) > 0
+                    ? `Incl. 5% GST ${rupees(Math.round(Number(v.costPerMtr) * 1.05 * 100) / 100, true)}${perUnit(v.unit)} (12%: ${rupees(Math.round(Number(v.costPerMtr) * 1.12 * 100) / 100, true)}) · total ${rupees(Number(v.purchaseMtr || 0) * Number(v.costPerMtr || 0))}`
+                    : `Total cost ${rupees(Number(v.purchaseMtr || 0) * Number(v.costPerMtr || 0))}`
+                }>
                 <Input type="number" step="0.01" min={0} value={v.costPerMtr ?? ""} onChange={(e) => set("costPerMtr", e.target.value as unknown as number)} />
               </Field>
             )}

@@ -17,6 +17,8 @@ type Fabric = {
   photos?: GalleryPhoto[];
   /** stock has run out (the ERP's "soldOut" list) */
   soldOut?: boolean;
+  /** came in during the last 14 days (the ERP lists these first) */
+  isNew?: boolean;
 };
 
 const FILTERS = [
@@ -94,6 +96,11 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="fab-img" src={f.thumb ?? f.photo ?? ""} alt={`${f.name} fabric`} loading="lazy" />
               <span className="fab-kind">{f.kind}</span>
+              {f.isNew && !f.soldOut && (
+                <span className="fab-new">
+                  New <span lang="ml">പുതിയത്</span>
+                </span>
+              )}
               {f.soldOut && (
                 <span className="fab-soldout">
                   Sold out <span lang="ml">വിറ്റുതീർന്നു</span>
@@ -140,6 +147,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
               <span className="fab-code">
                 {open.code} · {open.kind}
                 {open.pattern ? ` · ${open.pattern}` : ""}
+                {open.isNew && !open.soldOut ? " · New arrival" : ""}
               </span>
               <h3>{open.name}</h3>
               <p className="fab-rate">{open.rate > 0 ? <>₹{open.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>

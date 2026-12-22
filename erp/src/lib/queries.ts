@@ -60,6 +60,7 @@ export async function fabricsWithStock() {
       colourFamily: fabrics.colourFamily,
       supplierId: fabrics.supplierId,
       purchaseDate: fabrics.purchaseDate,
+      createdAt: fabrics.createdAt,
       purchaseMtr: fabrics.purchaseMtr,
       costPerMtr: fabrics.costPerMtr,
       // First-entry snapshot (Add stock) — null until the database has it

@@ -20,6 +20,7 @@ export async function GET(req: Request) {
   try {
     const origin = new URL(req.url).origin;
     const abs = (u: string | null | undefined) => (!u ? null : /^https?:\/\//.test(u) ? u : origin + u);
+    const newSince = new Date(Date.now() + 5.5 * 3600 * 1000 - 13 * 86400000).toISOString().slice(0, 10);
     const pub = (f: TryonFabric) => ({
       code: f.code,
       name: f.name,
@@ -31,8 +32,11 @@ export async function GET(req: Request) {
       photo: abs(f.photo),
       // all photos (main first), for the website's gallery
       photos: f.photos.map((p) => ({ photo: abs(p.photo), thumb: abs(p.thumb) })),
+      addedOn: f.addedOn,
+      // came in during the last 14 days: "New" on the website, shown first
+      isNew: f.addedOn >= newSince,
     });
-    const fabrics = (await tryonFabrics()).map(pub);
+    const fabrics = (await tryonFabrics()).map(pub).sort((a, b) => Number(b.isNew) - Number(a.isNew) || (a.isNew && b.isNew ? b.addedOn.localeCompare(a.addedOn) : 0));
     // stock run out (still active in the ERP): shown on the website as Sold out — a separate list, so pages that
     // count or order fabrics keep using only "fabrics"
     const soldOut = (await soldOutFabrics()).map(pub);

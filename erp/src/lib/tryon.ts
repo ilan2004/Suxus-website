@@ -173,6 +173,8 @@ export type TryonFabric = {
   photo: string;
   /** every customer-facing photo (main first) with its thumbnail — the website shows them all */
   photos: { photo: string; thumb: string }[];
+  /** when it came into the shop: the bill / purchase date, else the day it was entered (YYYY-MM-DD) */
+  addedOn: string;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -213,6 +215,7 @@ async function publicFabrics(inStock: boolean): Promise<TryonFabric[]> {
       thumb: f.thumbUrls[0] || f.photoUrls[0],
       photo: f.photoUrls[0],
       photos: f.photoUrls.map((p, i) => ({ photo: p, thumb: f.thumbUrls[i] || p })),
+      addedOn: f.purchaseDate ?? new Date(new Date(f.createdAt).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10),
       forPant: isPant(f),
     }));
 }

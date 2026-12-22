@@ -15,6 +15,8 @@ type Fabric = {
   photo: string | null;
   /** all the fabric's photos from the ERP, main first (older ERP: missing) */
   photos?: GalleryPhoto[];
+  /** stock has run out (the ERP's "soldOut" list) */
+  soldOut?: boolean;
 };
 
 const FILTERS = [
@@ -35,7 +37,8 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
     let live = true;
     fetch(`${ERP_URL}/api/public/fabrics`)
       .then((r) => r.json())
-      .then((j) => live && (j.ok ? setList(j.fabrics) : setFailed(true)))
+      // in stock first, then the sold-out ones (older ERP: no soldOut list)
+      .then((j) => live && (j.ok ? setList([...j.fabrics, ...((j.soldOut ?? []) as Fabric[]).map((f) => ({ ...f, soldOut: true }))]) : setFailed(true)))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -86,19 +89,30 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
             </li>
           ))}
         {cut.map((f) => (
-          <li key={f.code} className="fab-card">
-            <button type="button" className="fab-open" onClick={() => setOpen(f)} aria-label={`${f.name} ${f.code} — details`}>
+          <li key={f.code} className={`fab-card${f.soldOut ? " sold-out" : ""}`}>
+            <button type="button" className="fab-open" onClick={() => setOpen(f)} aria-label={`${f.name} ${f.code} — details${f.soldOut ? " (sold out)" : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="fab-img" src={f.thumb ?? f.photo ?? ""} alt={`${f.name} fabric`} loading="lazy" />
               <span className="fab-kind">{f.kind}</span>
+              {f.soldOut && (
+                <span className="fab-soldout">
+                  Sold out <span lang="ml">വിറ്റുതീർന്നു</span>
+                </span>
+              )}
             </button>
             <div className="fab-body">
               <span className="fab-code">{f.code}</span>
               <h3>{f.name}</h3>
               <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>
-              <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
-                Order →
-              </a>
+              {f.soldOut ? (
+                <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
+                  Ask for similar →
+                </a>
+              ) : (
+                <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
+                  Order →
+                </a>
+              )}
             </div>
           </li>
         ))}
@@ -129,14 +143,27 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
               </span>
               <h3>{open.name}</h3>
               <p className="fab-rate">{open.rate > 0 ? <>₹{open.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>
+              {open.soldOut && (
+                <p className="fab-soldout-note" data-testid="sold-out-note">
+                  Sold out — this fabric has run out. Ask us on WhatsApp for it again or something similar.{" "}
+                  <span lang="ml">ഈ തുണി വിറ്റുതീർന്നു.</span>
+                </p>
+              )}
               <div className="actions">
-                <a className="btn gold" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
-                  Order this fabric
+                {!open.soldOut && (
+                  <a className="btn gold" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
+                    Order this fabric
+                  </a>
+                )}
+                <a
+                  className={`btn${open.soldOut ? " gold" : ""}`}
+                  href={waLink(open.soldOut ? `SUXUS | Heritage Tailor — fabric ${open.code} (${open.name}) is sold out. Do you have it again, or something similar?` : `SUXUS | Heritage Tailor — I'm interested in fabric ${open.code} (${open.name}).`)}
+                  target="_blank"
+                  rel="noopener"
+                >
+                  {open.soldOut ? "Ask for it on WhatsApp" : "Ask on WhatsApp"}
                 </a>
-                <a className="btn" href={waLink(`SUXUS | Heritage Tailor — I'm interested in fabric ${open.code} (${open.name}).`)} target="_blank" rel="noopener">
-                  Ask on WhatsApp
-                </a>
-                {TRYON_ON_SITE && open.kind === "Shirting" && (
+                {TRYON_ON_SITE && open.kind === "Shirting" && !open.soldOut && (
                   <a className="btn ghost" href={TRYON_URL} target="_blank" rel="noopener">
                     Try it on your photo
                   </a>

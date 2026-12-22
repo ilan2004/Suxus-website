@@ -518,6 +518,16 @@ p:last-child { margin-bottom: 0; }
 .gal-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 @media (hover: none) { .gal-main { cursor: default; } }
 
+/* ── Sold out (stock run out in the ERP) ── */
+.fab-card.sold-out .fab-img { filter: grayscale(.85) opacity(.6); }
+.fab-soldout {
+  position: absolute; inset: auto 0 0 0; padding: 7px 8px; text-align: center; background: rgba(10, 25, 21, .82); color: #fff;
+  font: 700 .72rem/1 var(--f-body); letter-spacing: .14em; text-transform: uppercase;
+}
+.fab-soldout span { letter-spacing: 0; text-transform: none; font-weight: 500; margin-left: 4px; }
+.fab-card.sold-out .fab-rate { opacity: .55; }
+.fab-soldout-note { margin: 4px 0 0; padding: 8px 10px; background: #f3e6c9; color: #5a4216; font-size: .88rem; }
+
 /* ── AI try-on advert ── */
 .tryon-steps { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 10px; }
 .tryon-steps li { display: flex; align-items: center; gap: 12px; }

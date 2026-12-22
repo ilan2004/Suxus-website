@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { tryonFabrics } from "@/lib/tryon";
+import { soldOutFabrics, tryonFabrics, type TryonFabric } from "@/lib/tryon";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   try {
     const origin = new URL(req.url).origin;
     const abs = (u: string | null | undefined) => (!u ? null : /^https?:\/\//.test(u) ? u : origin + u);
-    const fabrics = (await tryonFabrics()).map((f) => ({
+    const pub = (f: TryonFabric) => ({
       code: f.code,
       name: f.name,
       colour: f.colour,
@@ -31,8 +31,12 @@ export async function GET(req: Request) {
       photo: abs(f.photo),
       // all photos (main first), for the website's gallery
       photos: f.photos.map((p) => ({ photo: abs(p.photo), thumb: abs(p.thumb) })),
-    }));
-    return NextResponse.json({ ok: true, fabrics, tryon: origin + "/tryon" }, { headers: HEADERS });
+    });
+    const fabrics = (await tryonFabrics()).map(pub);
+    // stock run out (still active in the ERP): shown on the website as Sold out — a separate list, so pages that
+    // count or order fabrics keep using only "fabrics"
+    const soldOut = (await soldOutFabrics()).map(pub);
+    return NextResponse.json({ ok: true, fabrics, soldOut, tryon: origin + "/tryon" }, { headers: HEADERS });
   } catch (e) {
     console.error("[public] fabrics", e);
     return NextResponse.json({ ok: false, error: "server" }, { status: 500, headers: { "Access-Control-Allow-Origin": "*" } });

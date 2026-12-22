@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, RotateCw, Star, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, RotateCw, ScanLine, Star, X } from "lucide-react";
 import { getPhotoUploadTargets } from "@/lib/actions/fabrics";
-import { processPhoto, putWithProgress } from "@/lib/image-client";
+import { processPhoto, processScan, putWithProgress, scanDpi, type ScanPart } from "@/lib/image-client";
 import { cn } from "@/lib/utils";
 import type { ColourSuggestion } from "@/lib/colour-detect";
 import type { FabricAnalysis } from "@/lib/fabric-analysis";
@@ -23,6 +23,8 @@ export type PhotoItem = {
   progress: number;
   error?: string;
   file?: File;
+  /** A photo cut from a scan: ready to upload (no processing). */
+  ready?: ScanPart & { ext: "webp" | "jpg" };
 };
 
 export const photosFrom = (urls: string[], thumbs: string[], originals: (string | null)[] = []): PhotoItem[] =>
@@ -52,8 +54,26 @@ export function PhotoPicker({
   const [drag, setDrag] = React.useState<number | null>(null);
   const update = React.useCallback((key: string, patch: Partial<PhotoItem>) => onChange((items) => items.map((i) => (i.key === key ? { ...i, ...patch } : i))), [onChange]);
 
+  /** A photo cut from a scan: already processed, only the upload. */
+  const uploadReady = React.useCallback(
+    async (key: string, r: NonNullable<PhotoItem["ready"]>) => {
+      try {
+        update(key, { status: "uploading", progress: 0.05, error: undefined });
+        const t = await getPhotoUploadTargets(r.ext, false);
+        if (!t.ok) throw new Error(t.error);
+        await putWithProgress(t.data.photo.uploadUrl, r.photo, t.data.photo.contentType, (f) => update(key, { progress: 0.05 + f * 0.8 }));
+        await putWithProgress(t.data.thumb.uploadUrl, r.thumb, t.data.thumb.contentType, (f) => update(key, { progress: 0.85 + f * 0.15 }));
+        update(key, { status: "done", progress: 1, url: t.data.photo.publicUrl, thumb: t.data.thumb.publicUrl, original: null });
+      } catch (e) {
+        update(key, { status: "error", error: (e as Error).message });
+      }
+    },
+    [update],
+  );
+
   const upload = React.useCallback(
     async (item: PhotoItem) => {
+      if (item.ready) return uploadReady(item.key, item.ready);
       if (!item.file) return;
       try {
         update(item.key, { status: "processing", progress: 0, error: undefined });
@@ -78,7 +98,7 @@ export function PhotoPicker({
         update(item.key, { status: "error", error: (e as Error).message });
       }
     },
-    [update, onColour, onAnalysis],
+    [update, onColour, onAnalysis, uploadReady],
   );
 
   const add = (files: FileList | null) => {
@@ -88,6 +108,45 @@ export function PhotoPicker({
     const items: PhotoItem[] = picked.map((file) => ({ key: crypto.randomUUID(), preview: URL.createObjectURL(file), status: "processing", progress: 0, file }));
     onChange((cur) => [...cur, ...items]);
     items.forEach((i) => void upload(i));
+  };
+
+  /**
+   * A flatbed scan (JPG / PNG from the scanner): cut into the whole cloth, a 12 × 16 cm view and a 5 × 5 cm close-up;
+   * the pattern size comes from the scanner's DPI (asked for when the file does not say).
+   */
+  const scanRef = React.useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = React.useState(false);
+  const addScan = async (file: File | undefined) => {
+    if (!file) return;
+    const room = MAX_PHOTOS - value.length;
+    if (room <= 0) return;
+    let dpi = await scanDpi(file);
+    if (!dpi) {
+      const typed = window.prompt("Scanner resolution (DPI) — as set on the scanner, e.g. 300 or 600 · സ്കാനർ DPI", "300");
+      dpi = Number(typed);
+      if (!typed || !(dpi >= 72 && dpi <= 4800)) return;
+    }
+    setScanning(true);
+    const firstIsMain = value.length === 0;
+    try {
+      const r = await processScan(file, dpi);
+      const items: PhotoItem[] = r.parts.slice(0, room).map((part) => ({
+        key: crypto.randomUUID(),
+        preview: URL.createObjectURL(part.thumb),
+        status: "uploading",
+        progress: 0,
+        ready: { ...part, ext: r.ext },
+      }));
+      onChange((cur) => [...cur, ...items]);
+      if (r.colour) onColour?.(r.colour);
+      // the size and colours go to the form when the scan's first photo is the main photo
+      if (firstIsMain && items[0]) onAnalysis?.(items[0].key, r.analysis);
+      items.forEach((i) => void uploadReady(i.key, i.ready!));
+    } catch (e) {
+      window.alert((e as Error).message || "The scan could not be read");
+    } finally {
+      setScanning(false);
+    }
   };
 
   const move = (from: number, to: number) =>
@@ -185,9 +244,21 @@ export function PhotoPicker({
           </button>
         </div>
       )}
+      {!full && (
+        <button
+          type="button"
+          disabled={disabled || scanning}
+          onClick={() => scanRef.current?.click()}
+          className="flex h-11 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/40 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+          data-testid="upload-scan"
+        >
+          {scanning ? <Loader2 className="size-5 animate-spin" /> : <ScanLine className="size-5" />} Upload scan · സ്കാൻ (3 photos + exact size)
+        </button>
+      )}
       <p className="text-xs text-muted-foreground">
         {value.length}/{MAX_PHOTOS} photos · first one is the main photo · optional
       </p>
+      <input ref={scanRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png" className="sr-only" aria-label="Scanned cloth" onChange={(e) => (void addScan(e.target.files?.[0]), (e.target.value = ""))} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
       <input ref={galleryRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple className="sr-only" onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
     </div>

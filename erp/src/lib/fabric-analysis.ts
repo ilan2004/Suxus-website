@@ -47,6 +47,8 @@ export type FabricAnalysis = {
   crop: Rect;
   pattern: PatternResult | null;
   colours: ColourResult[];
+  /** A flatbed scan: the size comes from the scanner's DPI instead of a scale card. */
+  scanDpi?: number;
 };
 
 const CARD_LONG_MM = 50;

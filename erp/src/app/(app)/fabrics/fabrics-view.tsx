@@ -344,14 +344,17 @@ export function FabricSheet({
   const applyAnalysis = React.useCallback((key: string, a: FabricAnalysis | null) => {
     const isMain = (photosRef.current[0]?.key ?? key) === key;
     if (!isMain || !a) return;
-    setCardStatus(a.card ? "found" : "not-found");
+    setCardStatus(a.card || a.scanDpi ? "found" : "not-found");
     setV((cur) => {
       if (!cur) return cur;
       const next = { ...cur };
       if (cur.patternMmSource !== "hand") {
-        next.patternMm = a.card && a.pattern?.mm ? a.pattern.mm : null;
+        // measured: a scale card in the photo, or a scan (its DPI gives the size)
+        next.patternMm = (a.card || a.scanDpi) && a.pattern?.mm ? a.pattern.mm : null;
         next.patternMmSource = next.patternMm != null ? "card" : null;
       }
+      // a scan shows the whole repeat clearly: stripes (one direction) or checks (both) fill an empty Pattern
+      if (a.scanDpi && !cur.pattern && a.pattern && a.pattern.strength >= 0.6 && a.pattern.mm) next.pattern = a.pattern.axis === "both" ? "Check" : "Stripe";
       const src = cur.colourSources ?? [];
       const now = [cur.dominantHex ?? null, cur.secondaryHexes?.[0] ?? null, cur.secondaryHexes?.[1] ?? null];
       const hex = now.map((h, i) => (src[i] === "hand" ? h : (a.colours[i]?.hex ?? null)));
@@ -437,6 +440,7 @@ export function FabricSheet({
                       <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
                         Lay the cloth flat and place a SUXUS scale card in one corner. Then take the photo.
                         <span className="ml block">തുണി നിവർത്തി വെച്ച്, ഒരു മൂലയിൽ SUXUS സ്കെയിൽ കാർഡ് വെക്കുക. എന്നിട്ട് ഫോട്ടോ എടുക്കുക.</span>
+                        <span className="mt-1 block text-muted-foreground">Or scan the cloth (300–600 DPI, JPG) and use Upload scan — no card needed. · സ്കാൻ ചെയ്താൽ കാർഡ് വേണ്ട.</span>
                       </p>
                     }
                   />

@@ -5,7 +5,7 @@
  * Falls back to JPEG where the browser cannot encode WebP (older Safari).
  */
 import { detectColour, type ColourSuggestion } from "./colour-detect";
-import { analyseFabric, type FabricAnalysis } from "./fabric-analysis";
+import { analyseFabric, findRepeat, topColours, type FabricAnalysis } from "./fabric-analysis";
 
 const MAX_SIDE = 1500;
 const THUMB = 300;
@@ -139,4 +139,113 @@ export function putWithProgress(url: string, blob: Blob, contentType: string, on
     xhr.timeout = 120_000;
     xhr.send(blob);
   });
+}
+
+/* ───────────── Flatbed scans: one scan → three photos, pattern size from the scanner's DPI ───────────── */
+
+/** The resolution saved in a scanned JPEG (JFIF header) or PNG (pHYs chunk); null when the file does not say. */
+export async function scanDpi(file: File): Promise<number | null> {
+  const b = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  // JPEG: APP0 "JFIF\0", version (2 bytes), units (1 = dots per inch, 2 = per cm), X density, Y density
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i < b.length - 16; ) {
+      if (b[i] !== 0xff) break;
+      const marker = b[i + 1];
+      const len = (b[i + 2] << 8) | b[i + 3];
+      if (marker === 0xe0 && String.fromCharCode(...b.slice(i + 4, i + 8)) === "JFIF") {
+        const units = b[i + 11];
+        const x = (b[i + 12] << 8) | b[i + 13];
+        if (units === 1 && x >= 72) return x;
+        if (units === 2 && x >= 28) return Math.round(x * 2.54);
+      }
+      if (marker === 0xda) break;
+      i += 2 + len;
+    }
+  }
+  // PNG: pHYs = pixels per unit X (4), Y (4), unit (1 = metre)
+  if (b[0] === 0x89 && b[1] === 0x50) {
+    for (let i = 8; i < b.length - 21; ) {
+      const len = (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
+      const type = String.fromCharCode(...b.slice(i + 4, i + 8));
+      if (type === "pHYs") {
+        const ppm = ((b[i + 8] << 24) | (b[i + 9] << 16) | (b[i + 10] << 8) | b[i + 11]) >>> 0;
+        if (b[i + 16] === 1 && ppm > 2800) return Math.round(ppm * 0.0254);
+      }
+      if (type === "IDAT") break;
+      i += 12 + len;
+    }
+  }
+  return null;
+}
+
+export type ScanPart = { label: string; photo: Blob; thumb: Blob };
+export type ProcessedScan = { parts: ScanPart[]; ext: "webp" | "jpg"; colour: ColourSuggestion | null; analysis: FabricAnalysis | null };
+
+/**
+ * A flatbed scan of the cloth (any size; scanner DPI known): three photos — the whole cloth, a 12 × 16 cm view and a
+ * 5 × 5 cm close-up of the weave — all from the middle (edges often have the selvedge, fringe or the lid).
+ * The pattern repeat is measured in mm from the DPI, so no scale card is needed.
+ */
+export async function processScan(file: File, dpi: number): Promise<ProcessedScan> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)) throw new Error("Scan must be a JPG or PNG file");
+  const img = await decode(file);
+  const W = img.width, H = img.height;
+  const pxPerMm = dpi / 25.4;
+  const webp = canEncodeWebp();
+  const type = webp ? "image/webp" : "image/jpeg";
+  // the cloth area: 4 % trimmed off each side
+  const area = { x: Math.round(W * 0.04), y: Math.round(H * 0.04), w: Math.round(W * 0.92), h: Math.round(H * 0.92) };
+  const draw = (r: { x: number; y: number; w: number; h: number }, max = MAX_SIDE) => {
+    const s = Math.min(1, max / Math.max(r.w, r.h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(r.w * s);
+    c.height = Math.round(r.h * s);
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    return { c, s };
+  };
+  const centred = (wMm: number, hMm: number) => {
+    const w = Math.round(wMm * pxPerMm), h = Math.round(hMm * pxPerMm);
+    if (w > area.w * 0.85 || h > area.h * 0.85) return null; // the scan is too small for this view
+    return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), w, h };
+  };
+  const thumbOf = async (c: HTMLCanvasElement) => {
+    const side = Math.min(c.width, c.height);
+    const t = document.createElement("canvas");
+    t.width = t.height = THUMB;
+    const tctx = t.getContext("2d")!;
+    tctx.imageSmoothingQuality = "high";
+    tctx.drawImage(c, (c.width - side) / 2, (c.height - side) / 2, side, side, 0, 0, THUMB, THUMB);
+    return toBlob(t, type, 0.75);
+  };
+
+  const main = draw(area);
+  // pattern size: measured on the whole cloth, mm per pixel from the DPI
+  let analysis: FabricAnalysis | null = null;
+  try {
+    const px = main.c.getContext("2d")!.getImageData(0, 0, main.c.width, main.c.height);
+    const mmPerPx = 1 / (pxPerMm * main.s);
+    const whole = { x: 0, y: 0, w: px.width, h: px.height };
+    // measured in the middle 60 %: the selvedge's printed name repeats too and would be taken for the pattern
+    const mid60 = { x: Math.round(px.width * 0.2), y: Math.round(px.height * 0.2), w: Math.round(px.width * 0.6), h: Math.round(px.height * 0.6) };
+    analysis = { width: px.width, height: px.height, card: null, mmPerPx: Math.round(mmPerPx * 10000) / 10000, crop: whole, pattern: findRepeat(px, mid60, mmPerPx), colours: topColours(px, mid60), scanDpi: dpi };
+  } catch (e) {
+    console.warn("scan analysis failed", e);
+  }
+  let colour: ColourSuggestion | null = null;
+  try {
+    colour = detectColour(main.c);
+  } catch {
+    /* optional */
+  }
+  const views: { label: string; c: HTMLCanvasElement }[] = [{ label: "Whole cloth", c: main.c }];
+  const mid = centred(120, 160);
+  if (mid) views.push({ label: "12 × 16 cm", c: draw(mid).c });
+  const close = centred(50, 50);
+  if (close) views.push({ label: "5 × 5 cm close-up", c: draw(close).c });
+  if ("close" in img) img.close();
+  const parts: ScanPart[] = [];
+  for (const v of views) parts.push({ label: v.label, photo: await encode(v.c, type), thumb: await thumbOf(v.c) });
+  return { parts, ext: webp ? "webp" : "jpg", colour, analysis };
 }

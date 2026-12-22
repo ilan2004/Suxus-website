@@ -29,6 +29,8 @@ export async function GET(req: Request) {
       rate: f.rate,
       thumb: abs(f.thumb),
       photo: abs(f.photo),
+      // all photos (main first), for the website's gallery
+      photos: f.photos.map((p) => ({ photo: abs(p.photo), thumb: abs(p.thumb) })),
     }));
     return NextResponse.json({ ok: true, fabrics, tryon: origin + "/tryon" }, { headers: HEADERS });
   } catch (e) {

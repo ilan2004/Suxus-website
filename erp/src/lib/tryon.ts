@@ -171,6 +171,8 @@ export type TryonFabric = {
   rate: number;
   thumb: string;
   photo: string;
+  /** every customer-facing photo (main first) with its thumbnail — the website shows them all */
+  photos: { photo: string; thumb: string }[];
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -201,6 +203,7 @@ export async function tryonFabrics(): Promise<TryonFabric[]> {
       rate: f.saleRate,
       thumb: f.thumbUrls[0] || f.photoUrls[0],
       photo: f.photoUrls[0],
+      photos: f.photoUrls.map((p, i) => ({ photo: p, thumb: f.thumbUrls[i] || p })),
       forPant: isPant(f),
     }));
 }

@@ -491,6 +491,33 @@ p:last-child { margin-bottom: 0; }
 .fab-sheet .actions { margin-top: 10px; }
 .fab-close { margin-top: 6px; justify-self: start; border: 0; background: none; padding: 8px 0; font: 500 .9rem var(--f-body); color: var(--muted); text-decoration: underline; cursor: pointer; }
 
+/* ── Fabric photos: gallery with zoom (all the ERP photos) ── */
+.fab-sheet { max-width: 640px; }
+.gal { display: grid; gap: 8px; background: var(--cream); }
+.gal-main { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #e9e4d8; cursor: zoom-in; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.gal-main.zoomed { cursor: zoom-out; touch-action: none; }
+.gal-main img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .12s ease-out; will-change: transform; pointer-events: none; }
+.gal-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(21, 61, 51, .78); color: var(--cream); font: 400 1.7rem/1 var(--f-body); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding-bottom: 3px;
+}
+.gal-arrow:hover, .gal-arrow:focus-visible { background: rgba(21, 61, 51, .95); }
+.gal-arrow.prev { left: 10px; }
+.gal-arrow.next { right: 10px; }
+.gal-main.zoomed .gal-arrow, .gal-main.zoomed .gal-count { opacity: 0; pointer-events: none; }
+.gal-count, .gal-hint {
+  position: absolute; bottom: 8px; font: 600 .68rem/1 var(--f-body); letter-spacing: .08em; background: rgba(10, 25, 21, .6);
+  color: #fff; padding: 5px 8px; pointer-events: none;
+}
+.gal-count { right: 8px; }
+.gal-hint { left: 8px; opacity: .85; }
+.gal-thumbs { display: flex; gap: 8px; padding: 0 12px; overflow-x: auto; }
+.gal-thumbs button { flex: none; width: 64px; height: 64px; padding: 0; border: 2px solid transparent; background: #e9e4d8; cursor: pointer; }
+.gal-thumbs button.on { border-color: var(--gold-dark); }
+.gal-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (hover: none) { .gal-main { cursor: default; } }
+
 /* ── AI try-on advert ── */
 .tryon-steps { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 10px; }
 .tryon-steps li { display: flex; align-items: center; gap: 12px; }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
+import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
 
 type Fabric = {
   code: string;
@@ -12,6 +13,8 @@ type Fabric = {
   rate: number;
   thumb: string | null;
   photo: string | null;
+  /** all the fabric's photos from the ERP, main first (older ERP: missing) */
+  photos?: GalleryPhoto[];
 };
 
 const FILTERS = [
@@ -118,8 +121,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
       {open && (
         <div className="fab-modal" role="dialog" aria-modal="true" aria-label={open.name} onClick={() => setOpen(null)}>
           <div className="fab-sheet" onClick={(e) => e.stopPropagation()}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={open.photo ?? open.thumb ?? ""} alt={`${open.name} fabric`} />
+            <FabricGallery photos={open.photos?.length ? open.photos : [{ photo: open.photo, thumb: open.thumb }]} name={open.name} />
             <div className="fab-sheet-body">
               <span className="fab-code">
                 {open.code} · {open.kind}

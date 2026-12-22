@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { requireUser, type Session } from "@/lib/auth";
@@ -14,7 +14,7 @@ import { BILL_MODEL, BillScanError, readBill, type ScannedBill } from "@/lib/bil
 import { BILL_PATH_RE, billMime, isOurPhotoUrl, readFile } from "@/lib/storage";
 import { correctStock, receiveStock } from "@/lib/stock-core";
 import { autoMrp } from "@/lib/mrp";
-import { BILL_TOLERANCE, billDifferences } from "@/lib/bill-check";
+import { BILL_TOLERANCE, SHORT_CREDIT, billDifferences } from "@/lib/bill-check";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -153,6 +153,8 @@ const Line = z.object({
   amount: z.coerce.number<number>().min(0),
   /** the supplier's MRP per unit, when the bill gives one */
   mrp: z.coerce.number<number>().positive().nullable().optional(),
+  /** billed but not received: stock gets qty − short; its value (with GST) is a Short credit the supplier owes */
+  short: z.coerce.number<number>().min(0).default(0),
 });
 const SaveInput = z.object({
   scanId: z.number().int().optional().nullable(),
@@ -193,9 +195,11 @@ function problemOf(d: Bill) {
   for (const l of d.lines) {
     const parts = d.targets.filter((t) => t.lineNo === l.lineNo);
     if (!parts.length) return `Line ${l.lineNo} (${l.name}): choose the item it goes into`;
+    if (l.short >= l.qty) return `Line ${l.lineNo} (${l.name}): short (not received) must be less than the bill quantity`;
+    const got = round2(l.qty - l.short);
     const q = round2(parts.reduce((s, t) => s + t.qty, 0));
-    if (Math.abs(q - l.qty) > 0.001) return `Line ${l.lineNo} (${l.name}): the split quantities add up to ${q}, the bill says ${l.qty}`;
-    if (l.unit === "piece" && (!Number.isInteger(l.qty) || parts.some((t) => !Number.isInteger(t.qty)))) return `Line ${l.lineNo} (${l.name}): pieces are whole numbers`;
+    if (Math.abs(q - got) > 0.001) return `Line ${l.lineNo} (${l.name}): the split quantities add up to ${q}, received ${got}${l.short ? ` (bill ${l.qty} − short ${l.short})` : ""}`;
+    if (l.unit === "piece" && (!Number.isInteger(l.qty) || !Number.isInteger(l.short) || parts.some((t) => !Number.isInteger(t.qty)))) return `Line ${l.lineNo} (${l.name}): pieces are whole numbers`;
     if (parts.some((t) => !t.fabricId && !t.newItem)) return `Line ${l.lineNo} (${l.name}): choose an existing item or fill in the new item`;
   }
   const codes = d.targets.map((t) => t.barcode?.trim().toLowerCase()).filter((x): x is string => !!x);
@@ -223,6 +227,37 @@ async function resolveSupplier(tx: Tx, d: Bill) {
   }
   const [sup] = await tx.select({ name: S.suppliers.name }).from(S.suppliers).where(eq(S.suppliers.id, supplierId as number));
   return { supplierId: supplierId as number, supplierName: (sup?.name ?? "") as string };
+}
+
+/**
+ * What the short (billed, not received) pieces / metres cost, with GST and after the bill discount: each line's share
+ * of the bill per unit × short. This is what the supplier owes back.
+ */
+function shortCredit(d: Pick<Bill, "lines" | "discount" | "gst" | "amountsIncludeGst">) {
+  const amt = (l: BillLine) => (l.amount > 0 ? l.amount : l.qty * l.rate);
+  const items = d.lines.reduce((s, l) => s + amt(l), 0);
+  if (!(items > 0)) return { total: 0, lines: [] as { lineNo: number; name: string; short: number; value: number }[] };
+  const factor = (items - d.discount + (d.amountsIncludeGst ? 0 : d.gst)) / items;
+  const lines = d.lines.filter((l) => l.short > 0 && l.qty > 0).map((l) => ({ lineNo: l.lineNo, name: l.name, short: l.short, value: round2((amt(l) / l.qty) * factor * l.short) }));
+  return { total: round2(lines.reduce((s, l) => s + l.value, 0)), lines };
+}
+
+/** The bill's Short credit: one supplier "payment" (mode Short credit) that lowers what we owe — no cash moves. */
+async function setShortCredit(tx: Tx, user: { name: string }, purchaseId: number, supplierId: number, d: Bill) {
+  await tx.delete(S.supplierPayments).where(and(eq(S.supplierPayments.mode, SHORT_CREDIT), eq(S.supplierPayments.ref, `purchase:${purchaseId}`)));
+  const c = shortCredit(d);
+  if (!(c.total > 0)) return 0;
+  await tx.insert(S.supplierPayments).values({
+    date: d.date,
+    supplierId,
+    amount: c.total,
+    mode: SHORT_CREDIT,
+    ref: `purchase:${purchaseId}`,
+    paidBy: "Business Account",
+    note: `Bill ${d.billNo ?? ""} not received: ${c.lines.map((l) => `${l.name} × ${l.short} = ₹${l.value}`).join("; ")}`.replace("  ", " ").slice(0, 500),
+    createdBy: user.name,
+  });
+  return c.total;
 }
 
 /** The purchase row of a scanned bill (one row per bill: total, GST, the rest as taxable — the books use these). */
@@ -340,6 +375,7 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
       // Stock: each line, split into its shades / designs
       const fabricIds: number[] = [];
       const newFabricIds: number[] = [];
+      const shortDone = new Set<number>();
       for (const t of d.targets) {
         const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
         await checkBarcode(tx, t.barcode?.trim() || null, t.fabricId);
@@ -356,8 +392,12 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
         }
         await addPhotos(tx, fabricId, t.photos);
         fabricIds.push(fabricId);
-        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveId, newItem: !t.fabricId, createdBy: user.name });
+        // the short quantity sits on the line's first row
+        const shortQty = shortDone.has(t.lineNo) ? 0 : round2(l.short);
+        shortDone.add(t.lineNo);
+        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveId, newItem: !t.fabricId, shortQty, createdBy: user.name });
       }
+      if (!d.addToPurchaseId) await setShortCredit(tx, user, purchaseId, supplierId, d);
       if (d.scanId) await tx.update(S.billScans).set({ purchaseId }).where(eq(S.billScans.id, d.scanId));
       await audit(tx, user, d.addToPurchaseId ? "update" : "create", "purchase", purchaseId, `${d.addToPurchaseId ? "stock added from scanned bill" : "scanned bill"} ${d.billNo ?? ""} · ${supplierName} ₹${d.total} · ${d.targets.length} item(s)`);
       return { purchaseId, fabricIds, newFabricIds, added: !!d.addToPurchaseId };
@@ -383,7 +423,7 @@ export type ScannedBillEdit = {
   total: number;
   paid: number;
   paidMode: string;
-  lines: { lineNo: number; name: string; unit: "metre" | "piece"; rate: number; parts: { fabricId: number | null; qty: number }[] }[];
+  lines: { lineNo: number; name: string; unit: "metre" | "piece"; rate: number; short: number; parts: { fabricId: number | null; qty: number }[] }[];
 };
 
 /** A scanned purchase as the review form needs it (only purchases saved with Scan bill). */
@@ -397,8 +437,9 @@ export async function loadScannedBill(purchaseId: number): Promise<ScannedBillEd
   const [cb] = await db.select({ mode: S.cashBook.mode }).from(S.cashBook).where(sql`${S.cashBook.source} = 'purchase' and ${S.cashBook.sourceId} = ${purchaseId}`);
   const lines = new Map<number, ScannedBillEdit["lines"][number]>();
   for (const r of rows) {
-    const l = lines.get(r.lineNo) ?? { lineNo: r.lineNo, name: r.description, unit: r.unit === "piece" ? ("piece" as const) : ("metre" as const), rate: r.rate, parts: [] };
+    const l = lines.get(r.lineNo) ?? { lineNo: r.lineNo, name: r.description, unit: r.unit === "piece" ? ("piece" as const) : ("metre" as const), rate: r.rate, short: 0, parts: [] };
     l.parts.push({ fabricId: r.fabricId, qty: r.qty });
+    l.short = round2(l.short + Number(r.shortQty ?? 0));
     lines.set(r.lineNo, l);
   }
   return {
@@ -485,13 +526,17 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
       await tx.delete(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, purchaseId));
       const wasNew = new Set(old.filter((o: { newItem: boolean }) => o.newItem).map((o: { fabricId: number | null }) => o.fabricId));
       const fabricIds: number[] = [];
+      const shortDone = new Set<number>();
       for (const t of d.targets) {
         const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
         const fabricId = idOf.get(t)!;
         await addPhotos(tx, fabricId, t.photos);
         fabricIds.push(fabricId);
-        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveOf.get(fabricId) ?? null, newItem: !t.fabricId || wasNew.has(fabricId), createdBy: user.name });
+        const shortQty = shortDone.has(t.lineNo) ? 0 : round2(l.short);
+        shortDone.add(t.lineNo);
+        await tx.insert(S.purchaseLines).values({ purchaseId, lineNo: t.lineNo, description: l.name, qty: round2(t.qty), unit: l.unit, rate: round2(l.rate), amount: round2(t.qty * l.rate), fabricId, stockMoveId: moveOf.get(fabricId) ?? null, newItem: !t.fabricId || wasNew.has(fabricId), shortQty, createdBy: user.name });
       }
+      await setShortCredit(tx, user, purchaseId, supplierId, d);
       const was = `${p.invoiceNo ?? ""} ₹${p.total} · ${old.length} line(s)`;
       await audit(tx, user, "update", "purchase", purchaseId, `scanned bill corrected — was ${was} → now ${d.billNo ?? ""} ₹${d.total} · ${d.targets.length} line(s); stock changes: ${[...moveOf.keys()].length}`);
       return { purchaseId, fabricIds, newFabricIds, added: false };

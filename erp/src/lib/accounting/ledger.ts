@@ -1,4 +1,5 @@
 import "server-only";
+import { SHORT_CREDIT } from "@/lib/bill-check";
 import { SUXUS } from "@/lib/business-account";
 import { cache } from "react";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
@@ -273,9 +274,23 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
 
   // Supplier payments not made from the business (a partner's own money, or unknown — imported)
   const supPays = await db
-    .select({ id: S.supplierPayments.id, date: S.supplierPayments.date, supplierId: S.supplierPayments.supplierId, amount: S.supplierPayments.amount, paidBy: S.supplierPayments.paidBy, ref: S.supplierPayments.ref })
+    .select({ id: S.supplierPayments.id, date: S.supplierPayments.date, supplierId: S.supplierPayments.supplierId, amount: S.supplierPayments.amount, paidBy: S.supplierPayments.paidBy, ref: S.supplierPayments.ref, mode: S.supplierPayments.mode })
     .from(S.supplierPayments);
   for (const p of supPays) {
+    // goods billed but not received: the supplier owes it back — less to pay, less purchase cost (no cash moves)
+    if (p.mode === SHORT_CREDIT) {
+      const who = supplierNames.get(p.supplierId) ?? "supplier";
+      push({
+        key: `supplier_payment:${p.id}`,
+        date: p.date,
+        ref: `SC-${p.id}`,
+        narration: `Short received — ${who} owes it back`,
+        source: "supplier_payment",
+        href: `/suppliers/${p.supplierId}`,
+        lines: [dr(A.creditors, r(p.amount), who, who), cr(A.purchases, r(p.amount))],
+      });
+      continue;
+    }
     if (p.paidBy === "Business Account") continue; // through the cash book
     const who = supplierNames.get(p.supplierId) ?? "supplier";
     push({

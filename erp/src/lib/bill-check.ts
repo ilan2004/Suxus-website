@@ -38,3 +38,6 @@ export function billDifferences(d: CheckBill) {
   const totalDiff = r2(d.total - sum);
   return { lineErrors, items, sum, totalDiff, ok: !lineErrors.length && Math.abs(totalDiff) <= BILL_TOLERANCE };
 }
+
+/** Supplier "payment" mode for goods billed but not received (Scan bill → Short): lowers what we owe, no cash moves. */
+export const SHORT_CREDIT = "Short credit";

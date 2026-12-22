@@ -1,0 +1,1 @@
+ALTER TABLE "purchase_lines" ADD COLUMN "short_qty" numeric(12, 2) DEFAULT 0 NOT NULL;

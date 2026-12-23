@@ -40,10 +40,8 @@ function Price({ f }: { f: Fabric }) {
         </s>
       )}
       ₹{f.rate.toLocaleString("en-IN")}{" "}
-      <span>
-        / {f.unit === "piece" ? "piece" : "metre"}
-        {f.unit === "piece" && f.pieceMtr ? ` · ${f.pieceMtr} m` : ""}
-      </span>
+      {/* a piece with its length: "for a 2 m piece", so the length is never read as a price per metre */}
+      <span>{f.unit === "piece" ? (f.pieceMtr ? `for a ${f.pieceMtr} m piece` : "/ piece") : "/ metre"}</span>
       {off > 0 && <span className="fab-off">{off}% off</span>}
     </>
   );

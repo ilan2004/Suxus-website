@@ -1,0 +1,1 @@
+ALTER TABLE "fabrics" ADD COLUMN "piece_mtr" numeric(6, 2);

@@ -22,10 +22,34 @@ type Fabric = {
   addedOn?: string;
   /** cloth sold in whole pieces: rate per piece, ordered on WhatsApp */
   unit?: "metre" | "piece";
+  /** metres in one piece */
+  pieceMtr?: number | null;
+  /** the real MRP (supplier's / typed), above the rate: shown crossed out */
+  mrp?: number | null;
 };
 
-const perUnit = (f: Fabric) => (f.unit === "piece" ? "piece" : "metre");
-const pieceMsg = (f: Fabric) => `SUXUS | Heritage Tailor — I'd like fabric ${f.code} (${f.name}), 1 piece at ₹${f.rate}.`;
+/** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
+function Price({ f }: { f: Fabric }) {
+  if (!(f.rate > 0)) return <span>Ask for the rate</span>;
+  const off = f.mrp && f.mrp > f.rate ? Math.round(((f.mrp - f.rate) / f.mrp) * 100) : 0;
+  return (
+    <>
+      {off > 0 && (
+        <s className="fab-mrp" aria-label={`MRP ₹${f.mrp!.toLocaleString("en-IN")}`}>
+          ₹{f.mrp!.toLocaleString("en-IN")}
+        </s>
+      )}
+      ₹{f.rate.toLocaleString("en-IN")}{" "}
+      <span>
+        / {f.unit === "piece" ? "piece" : "metre"}
+        {f.unit === "piece" && f.pieceMtr ? ` · ${f.pieceMtr} m` : ""}
+      </span>
+      {off > 0 && <span className="fab-off">{off}% off</span>}
+    </>
+  );
+}
+
+const pieceMsg = (f: Fabric) => `SUXUS | Heritage Tailor — I'd like fabric ${f.code} (${f.name}), 1 piece${f.pieceMtr ? ` of ${f.pieceMtr} m` : ""} at ₹${f.rate}.`;
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
 
@@ -129,7 +153,9 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
             <div className="fab-body">
               <span className="fab-code">{f.code}</span>
               <h3>{f.name}</h3>
-              <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>/ {perUnit(f)}</span></> : <span>Ask for the rate</span>}</p>
+              <p className="fab-rate">
+                <Price f={f} />
+              </p>
               {f.soldOut ? (
                 <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
                   Ask for similar →
@@ -173,7 +199,9 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 {open.isNew && !open.soldOut ? " · New arrival" : ""}
               </span>
               <h3>{open.name}</h3>
-              <p className="fab-rate">{open.rate > 0 ? <>₹{open.rate.toLocaleString("en-IN")} <span>/ {perUnit(open)}</span></> : <span>Ask for the rate</span>}</p>
+              <p className="fab-rate">
+                <Price f={open} />
+              </p>
               {open.soldOut && (
                 <p className="fab-soldout-note" data-testid="sold-out-note">
                   Sold out — this fabric has run out. Ask us on WhatsApp for it again or something similar.{" "}

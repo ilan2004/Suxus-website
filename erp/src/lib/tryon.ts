@@ -177,6 +177,11 @@ export type TryonFabric = {
   addedOn: string;
   /** metre cloth, or cloth sold as whole pieces (shirt / suit lengths) — website only, never try-on */
   unit: "metre" | "piece";
+  /** length of one piece in metres (cloth sold in pieces) */
+  pieceMtr: number | null;
+  /** a real MRP — the supplier's or typed by hand, above the sale rate — for the website to show crossed out
+   * (an automatic MRP, sale rate + %, is never shown as a discount) */
+  mrp: number | null;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -227,6 +232,8 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       photos: f.photoUrls.map((p, i) => ({ photo: p, thumb: f.thumbUrls[i] || p })),
       addedOn: f.purchaseDate ?? new Date(new Date(f.createdAt).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10),
       unit,
+      pieceMtr: unit === "piece" && f.pieceMtr ? Number(f.pieceMtr) : null,
+      mrp: f.mrp && f.mrpSource && f.mrpSource !== "auto" && Number(f.mrp) > Number(f.saleRate) && Number(f.saleRate) > 0 ? Number(f.mrp) : null,
       forPant: isPant(f),
     }));
 }

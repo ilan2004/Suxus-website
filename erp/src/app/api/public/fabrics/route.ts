@@ -34,6 +34,9 @@ export async function GET(req: Request) {
       photos: f.photos.map((p) => ({ photo: abs(p.photo), thumb: abs(p.thumb) })),
       addedOn: f.addedOn,
       unit: f.unit,
+      pieceMtr: f.pieceMtr,
+      // real MRP only (supplier's / typed), above today's rate: shown crossed out
+      mrp: f.mrp,
       // came in during the last 14 days: "New" on the website, shown first
       isNew: f.addedOn >= newSince,
     });

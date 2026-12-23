@@ -17,7 +17,7 @@ export default async function NewSalePage({ searchParams }: { searchParams: Prom
       <PosForm
         fabrics={fabrics
           .filter((f) => f.active)
-          .map((f) => ({ id: f.id, code: f.code, barcode: f.barcode, brand: f.brand, shade: f.shade, type: f.type, saleRate: f.saleRate, balanceMtr: f.balanceMtr, unit: f.unit, mrp: f.mrp, familyPrice: f.familyPrice }))}
+          .map((f) => ({ id: f.id, code: f.code, barcode: f.barcode, brand: f.brand, shade: f.shade, type: f.type, saleRate: f.saleRate, balanceMtr: f.balanceMtr, unit: f.unit, mrp: f.mrp, familyPrice: f.familyPrice, pieceMtr: f.pieceMtr }))}
         customers={customers}
         staff={staff.map((s) => ({ id: s.id, name: s.name }))}
         paymentModes={settings.lists.paymentMode}

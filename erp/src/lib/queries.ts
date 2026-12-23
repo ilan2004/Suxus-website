@@ -74,6 +74,7 @@ export async function fabricsWithStock() {
       mrp: fabrics.mrp,
       mrpSource: fabrics.mrpSource,
       familyPrice: fabrics.familyPrice,
+      pieceMtr: fabrics.pieceMtr,
       remarks: fabrics.remarks,
       active: fabrics.active,
       broughtInBy: fabrics.broughtInBy,

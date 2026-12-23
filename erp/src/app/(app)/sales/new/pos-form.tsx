@@ -19,7 +19,7 @@ import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { aboveMrp } from "@/lib/mrp";
 import { cn, num, round2, rupees, today } from "@/lib/utils";
 
-type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null; mrp?: number | null; familyPrice?: number | null };
+type Fabric = { id: number; code: string; barcode: string | null; brand: string; shade: string | null; type: string | null; saleRate: number; balanceMtr: number; unit?: string | null; mrp?: number | null; familyPrice?: number | null; pieceMtr?: number | null };
 export type SaleEdit = {
   id: number;
   billNo: string;
@@ -128,7 +128,8 @@ export function PosForm({
           key: crypto.randomUUID(),
           fabricId: f.id,
           code: f.code,
-          description: [f.brand, f.shade].filter(Boolean).join(" "),
+          // a piece of cloth: its length goes on the bill
+          description: [f.brand, f.shade].filter(Boolean).join(" ") + (isPiece(f.unit) && f.pieceMtr ? ` (${num(f.pieceMtr)} m)` : ""),
           // pieces start at 1; metres are typed
           metres: isPiece(f.unit) ? "1" : "",
           rate: String(rateFor(f, family)),

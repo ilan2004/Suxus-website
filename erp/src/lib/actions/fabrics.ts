@@ -52,6 +52,8 @@ const FabricInput = z.object({
   mrp: z.coerce.number<number>().min(0).nullable().optional(),
   /** Family price (no margin, for the owner and relatives); empty = none */
   familyPrice: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number<number>().min(0).nullable()).optional(),
+  /** cloth sold in whole pieces: metres in one piece (shown on the website, label and bill) */
+  pieceMtr: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number<number>().positive("Length must be more than 0").max(100).nullable()).optional(),
   remarks: optText,
   active: z.boolean().default(true),
   /** Opening stock: partner who brought this fabric in (null = business purchase). */
@@ -98,6 +100,8 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   if (typedMrp == null) mrpSource = mrp != null ? "auto" : null;
   all.mrp = mrp;
   if (all.familyPrice !== undefined) all.familyPrice = all.familyPrice && all.familyPrice > 0 ? round2(all.familyPrice) : null;
+  // a length only means something for an item counted in pieces
+  if (all.pieceMtr !== undefined) all.pieceMtr = all.unit === "piece" && all.pieceMtr ? round2(all.pieceMtr) : null;
   (all as { mrpSource?: string | null }).mrpSource = mrpSource;
   // Without the cost-price / money permissions those fields were never shown — keep what is stored
   const { costPerMtr, broughtInBy, purchaseMtr, ...others } = all;

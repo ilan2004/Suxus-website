@@ -80,7 +80,10 @@ export default async function Labels({ searchParams }: { searchParams: Promise<{
               )}
               <Barcode value={f.barcode || f.code} />
               <div className="foot">
-                <span>{f.code}</span>
+                <span>
+                  {f.code}
+                  {f.unit === "piece" && f.pieceMtr ? ` · ${Number(f.pieceMtr)} m` : ""}
+                </span>
                 <span>₹{Number(f.saleRate).toLocaleString("en-IN")}{perUnit(f.unit)}</span>
               </div>
               {f.mrp ? (

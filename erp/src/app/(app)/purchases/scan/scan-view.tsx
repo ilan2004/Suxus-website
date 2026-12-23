@@ -12,6 +12,7 @@ import { SearchSelect } from "@/components/app/search-select";
 import { BarcodeScanner } from "@/components/app/barcode-scanner";
 import { barcodeOwner, findDuplicateBill, saveScannedBill, scanBill, updateScannedBill, type DuplicateBill, type ScannedBillEdit } from "@/lib/actions/bill-scan";
 import { PhotoPicker, type PhotoItem } from "@/components/forms/photo-picker";
+import type { FabricAnalysis } from "@/lib/fabric-analysis";
 import type { ScannedBill } from "@/lib/bill-scan";
 import { BILL_TOLERANCE, billDifferences, detectAmountsIncludeGst } from "@/lib/bill-check";
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
@@ -175,6 +176,20 @@ export function ScanBillView({
   /** "All shades at once" panel per bill line: the typed list, and composition / sale rate for all of them */
   const [bulk, setBulk] = React.useState<Record<string, { text: string; composition: string; saleRate: string }>>({});
   const photosOf = (k: string) => photos[k] ?? [];
+  /** what each item's photo / scan measured (pattern size from the scale card or scanner DPI, colours) */
+  const [measures, setMeasures] = React.useState<Record<string, { pattern: "Check" | "Stripe" | null; patternMm: number | null; dominantHex: string | null; secondaryHexes: string[] }>>({});
+  const measureFrom = (k: string) => (_photoKey: string, a: FabricAnalysis | null) => {
+    if (!a) return;
+    const mm = (a.card || a.scanDpi) && a.pattern?.mm ? a.pattern.mm : null;
+    const m = {
+      pattern: mm && a.pattern && a.pattern.strength >= 0.6 ? (a.pattern.axis === "both" ? ("Check" as const) : ("Stripe" as const)) : null,
+      patternMm: mm,
+      dominantHex: a.colours[0]?.hex ?? null,
+      secondaryHexes: a.colours.slice(1, 3).map((c) => c.hex),
+    };
+    // a measured photo wins over one without a size; otherwise the first photo counts
+    setMeasures((cur) => (cur[k]?.patternMm && !m.patternMm ? cur : { ...cur, [k]: m }));
+  };
   const setPhotosOf = (k: string): React.Dispatch<React.SetStateAction<PhotoItem[]>> => (a) => setPhotos((m) => ({ ...m, [k]: typeof a === "function" ? a(m[k] ?? []) : a }));
   const photosBusy = Object.values(photos).some((l) => l.some((p) => p.status === "processing" || p.status === "uploading"));
   const photosFailed = Object.values(photos).some((l) => l.some((p) => p.status === "error"));
@@ -358,6 +373,7 @@ export function ScanBillView({
           fabricId: p.mode === "existing" ? p.fabricId : null,
           newItem: p.mode === "new" ? { brand: p.brand.trim(), composition: p.composition, shade: p.shade.trim() || null, saleRate: n(p.saleRate) } : null,
           barcode: p.barcode.trim() || null,
+          measure: measures[p.key] ?? null,
           photos: photosOf(p.key)
             .filter((x) => x.status === "done" && x.url && x.thumb)
             .map((x) => ({ url: x.url!, thumb: x.thumb!, original: x.original ?? null })),
@@ -775,7 +791,14 @@ export function ScanBillView({
                         </p>
                         {/* Photos of the item itself — go onto the item (up to 4 in all) */}
                         {photoOpen[p.key] || photosOf(p.key).length ? (
-                          <PhotoPicker value={photosOf(p.key)} onChange={setPhotosOf(p.key)} disabled={saving} hint="Photo of this item · ഐറ്റത്തിന്റെ ഫോട്ടോ (added to the item, 4 at most)" />
+                          <>
+                            <PhotoPicker value={photosOf(p.key)} onChange={setPhotosOf(p.key)} onAnalysis={measureFrom(p.key)} disabled={saving} hint="Photo of this item · ഐറ്റത്തിന്റെ ഫോട്ടോ (added to the item, 4 at most)" />
+                            {measures[p.key]?.patternMm ? (
+                              <p className="text-xs text-success" data-testid={`measure-${p.key}`}>
+                                Measured: {measures[p.key]!.pattern ?? "pattern"} {measures[p.key]!.patternMm} mm — saved to the item · അളവ് എടുത്തു
+                              </p>
+                            ) : null}
+                          </>
                         ) : (
                           <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => setPhotoOpen((o) => ({ ...o, [p.key]: true }))} aria-label={`Line ${l.lineNo} part ${pi + 1} photo`}>
                             <ImageIcon /> Add photo · ഫോട്ടോ

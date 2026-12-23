@@ -143,6 +143,16 @@ const Target = z.object({
   barcode: optText,
   /** photos of the item taken while checking the bill (added to the item, up to 4 in all) */
   photos: z.array(Photo).max(4).optional(),
+  /** what the main photo / scan measured (scale card or scanner DPI): fills the item's empty pattern details */
+  measure: z
+    .object({
+      pattern: z.enum(["Check", "Stripe"]).nullable().optional(),
+      patternMm: z.coerce.number<number>().positive().max(1000).nullable().optional(),
+      dominantHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+      secondaryHexes: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).max(2).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 const Line = z.object({
   lineNo: z.number().int().min(1),
@@ -320,6 +330,30 @@ async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: 
   return f.id as number;
 }
 
+/**
+ * The pattern size and colours measured from the item's photo / scan go onto the item — only where it has nothing yet
+ * (or an automatic value): anything typed by hand is never overwritten.
+ */
+async function applyMeasure(tx: Tx, fabricId: number, m: BillTarget["measure"]) {
+  if (!m) return;
+  const [f] = await tx
+    .select({ pattern: S.fabrics.pattern, patternMm: S.fabrics.patternMm, src: S.fabrics.patternMmSource, hex: S.fabrics.dominantHex, colourSources: S.fabrics.colourSources })
+    .from(S.fabrics)
+    .where(eq(S.fabrics.id, fabricId));
+  if (!f) return;
+  const set: Record<string, unknown> = {};
+  const pattern = f.pattern || m.pattern || null;
+  if (!f.pattern && m.pattern) set.pattern = m.pattern;
+  if (m.patternMm && (pattern === "Check" || pattern === "Stripe") && f.src !== "hand") (set.patternMm = m.patternMm), (set.patternMmSource = "card");
+  const handColour = (f.colourSources ?? []).includes("hand");
+  if (m.dominantHex && (!f.hex || !handColour)) {
+    set.dominantHex = m.dominantHex.toUpperCase();
+    set.secondaryHexes = (m.secondaryHexes ?? []).map((h) => h.toUpperCase());
+    set.colourSources = ["auto", "auto", "auto"];
+  }
+  if (Object.keys(set).length) await tx.update(S.fabrics).set(set).where(eq(S.fabrics.id, fabricId));
+}
+
 /** Photos taken while checking the bill go onto the item, after the ones it has (4 at most). */
 async function addPhotos(tx: Tx, fabricId: number, photos: BillTarget["photos"]) {
   if (!photos?.length) return;
@@ -391,6 +425,7 @@ export async function saveScannedBill(input: SaveScannedBill): Promise<Result<{ 
           newFabricIds.push(fabricId);
         }
         await addPhotos(tx, fabricId, t.photos);
+        await applyMeasure(tx, fabricId, t.measure);
         fabricIds.push(fabricId);
         // the short quantity sits on the line's first row
         const shortQty = shortDone.has(t.lineNo) ? 0 : round2(l.short);
@@ -531,6 +566,7 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
         const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
         const fabricId = idOf.get(t)!;
         await addPhotos(tx, fabricId, t.photos);
+        await applyMeasure(tx, fabricId, t.measure);
         fabricIds.push(fabricId);
         const shortQty = shortDone.has(t.lineNo) ? 0 : round2(l.short);
         shortDone.add(t.lineNo);

@@ -61,6 +61,11 @@ export async function fabricsWithStock() {
       supplierId: fabrics.supplierId,
       purchaseDate: fabrics.purchaseDate,
       createdAt: fabrics.createdAt,
+      /** last time stock came in: entered, or the latest Add stock (Fabric Stock lists the newest first) */
+      lastIn: (stock
+        ? sql<string>`greatest(${fabrics.createdAt}, (select max(m.created_at) from fabric_stock_moves m where m.fabric_id = ${fabrics.id} and m.kind = 'receipt'))`
+        : sql<string>`${fabrics.createdAt}`
+      ).mapWith(String),
       purchaseMtr: fabrics.purchaseMtr,
       costPerMtr: fabrics.costPerMtr,
       // First-entry snapshot (Add stock) — null until the database has it

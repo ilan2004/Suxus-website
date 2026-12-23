@@ -90,9 +90,31 @@ export function FabricsView({
   const [adding, setAdding] = React.useState<{ id: number; scan: boolean } | null>(null);
 
   const [patternFilter, setPatternFilter] = React.useState<string>("all");
-  const data = rows.filter((r) => (showInactive || r.active) && (patternFilter === "all" || (patternFilter === "none" ? !r.pattern : r.pattern === patternFilter)));
-  /** Older records without the new pattern / colour details — filled in over time, nothing is blocked. */
-  const incomplete = (r: FabricRow) => !r.pattern || !r.dominantHex || (hasRepeat(r.pattern) && r.patternMm == null);
+  // newest stock first (entered or stock added most recently), so what was just brought in is on page 1 to edit
+  const data = rows
+    .filter((r) => (showInactive || r.active) && (patternFilter === "all" || (patternFilter === "none" ? !r.pattern : r.pattern === patternFilter)))
+    .sort((a, b) => String(b.lastIn ?? "").localeCompare(String(a.lastIn ?? "")) || b.id - a.id);
+  /** The item details that are still empty; "incomplete" only when less than 90 % is filled (nothing is blocked). */
+  const missing = (r: FabricRow) =>
+    (
+      [
+        ["photo", r.photoUrls?.length > 0],
+        ["sale rate", r.saleRate > 0],
+        ["type", !!r.type],
+        ["shade", !!r.shade],
+        ["colour family", !!r.colourFamily],
+        ["composition", !!r.composition && r.composition !== "Other"],
+        ["pattern", !!r.pattern],
+        ["colour", !!r.dominantHex],
+        ["MRP", (r.mrp ?? 0) > 0],
+        ["supplier", !!r.supplierId],
+        ...(hasRepeat(r.pattern) ? ([["pattern size", r.patternMm != null]] as [string, boolean][]) : []),
+      ] as [string, boolean][]
+    )
+      .filter(([, ok]) => !ok)
+      .map(([k]) => k);
+  const fields = (r: FabricRow) => (hasRepeat(r.pattern) ? 11 : 10);
+  const incomplete = (r: FabricRow) => missing(r).length / fields(r) > 0.1;
   const toggle = (id: number) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -163,8 +185,8 @@ export function FabricsView({
               </span>
             )}
             {incomplete(row.original) && (
-              <span className="rounded-full border border-warning/50 px-1.5 py-0.5 text-[10px] text-warning" title="Pattern / colour details not filled in yet">
-                incomplete
+              <span className="rounded-full border border-warning/50 px-1.5 py-0.5 text-[10px] text-warning" title={`Not filled in yet: ${missing(row.original).join(", ")}`}>
+                incomplete · {missing(row.original).length}
               </span>
             )}
           </div>

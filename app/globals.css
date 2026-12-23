@@ -735,6 +735,7 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
 .shirtcard-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .shirtcard-foot span { color: rgba(247, 242, 232, .62); }
 .shirtcard-foot em { font-style: normal; color: var(--cream); font-size: .85rem; font-weight: 500; }
+.shirtcard-foot em a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 .tryon2 { background: #0d2b23; color: var(--cream); padding: clamp(56px, 8vw, 96px) 0; }
 .tryon2 .label { color: var(--gold); }

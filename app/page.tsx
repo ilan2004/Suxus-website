@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FabricCount } from "@/components/FabricCount";
+import { LiveFabrics } from "@/components/LiveFabrics";
 import { WhatsAppButton } from "@/components/Site";
 import { TryOnBand } from "@/components/TryOnBand";
 import { business, fullAddress, waLink } from "@/lib/site";
@@ -52,6 +53,9 @@ export default function Home() {
             </p>
             <p className="services-strip">{business.strip}</p>
             <div className="actions">
+              <Link className="btn gold" href="#shop" data-testid="hero-shop">
+                Buy fabric online
+              </Link>
               <a className="btn" href="#try-on">
                 Try fabric on your photo
               </a>
@@ -83,10 +87,26 @@ export default function Home() {
             <figcaption className="shirtcard-foot">
               <span>Measured · Cut · Stitched in Pallikkal</span>
               <em>
-                <FabricCount /> fabrics in stock
+                <Link href="#shop">
+                  <FabricCount /> fabrics in stock
+                </Link>
               </em>
             </figcaption>
           </figure>
+        </div>
+      </section>
+
+      {/* the fabric shop: newest first, Add to cart right here; sent by courier */}
+      <section className="section" id="shop">
+        <div className="wrap">
+          <div className="sechead2">
+            <h2>Buy fabric online</h2>
+            <p className="muted">
+              Add to cart, place the order, pay by UPI when we confirm on WhatsApp — we send it by courier.{" "}
+              <span lang="ml">ഓൺലൈനായി തുണി വാങ്ങാം, കൊറിയറിൽ അയച്ചുതരും.</span>
+            </p>
+          </div>
+          <LiveFabrics limit={8} filters={false} moreHref="/tailoring-fabrics/#stock" />
         </div>
       </section>
 
@@ -151,7 +171,7 @@ export default function Home() {
               </div>
             </div>
             <Link className="arrow-link mt-s" href="/tailoring-fabrics/#stock">
-              See today&apos;s fabrics
+              See today&apos;s fabrics &amp; buy online
             </Link>
           </div>
         </div>

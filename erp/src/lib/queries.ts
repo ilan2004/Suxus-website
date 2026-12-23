@@ -201,7 +201,7 @@ export async function salesList() {
   // pieces (gift boxes …) are shown and counted apart from metres
   const isPc = sql`exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece')`;
   const items = sql<string>`coalesce((select string_agg(si.description || ' ' || case when ${isPc} then round(si.metres)::int || ' pcs' else si.metres::float8 || 'm' end, ', ') from sale_items si where si.sale_id = ${c(sales.id)}),'')`;
-  const metres = sql<number>`coalesce((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and not ${isPc}),0)`.mapWith(Number);
+  const metres = sql<number>`coalesce((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and si.description not like 'Delivery — %' and not ${isPc}),0)`.mapWith(Number);
   const pieces = sql<number>`coalesce((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and ${isPc}),0)`.mapWith(Number);
   const soldBy = sql<string | null>`(select ${c(staff.name)} from ${staff} where ${c(staff.id)} = ${c(sales.soldById)})`;
   const orderNo = sql<string | null>`(select ${c(orders.orderNo)} from ${orders} where ${c(orders.id)} = ${c(sales.orderId)})`;

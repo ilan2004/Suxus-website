@@ -146,7 +146,7 @@ export async function summary(from: string, to: string) {
       .from(saleItems)
       .innerJoin(sales, eq(sales.id, saleItems.saleId))
       // metres only — pieces are never added to metres
-      .where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.account, SUXUS), sql`not exists (select 1 from fabrics fu where fu.id = ${c(saleItems.fabricId)} and fu.unit = 'piece')`)),
+      .where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.account, SUXUS), sql`${c(saleItems.description)} not like 'Delivery — %' and not exists (select 1 from fabrics fu where fu.id = ${c(saleItems.fabricId)} and fu.unit = 'piece')`)),
   );
   const byWork = async (w: string) =>
     one(db.select({ v: num(sql`sum(${orders.total})`) }).from(orders).where(and(between(orders.date), eq(orders.workType, w), ne(orders.status, "Cancelled"), eq(orders.account, SUXUS))));

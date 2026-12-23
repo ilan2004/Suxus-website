@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
 import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
+import { AddToCart } from "./AddToCart";
 
 type Fabric = {
   code: string;
@@ -26,6 +27,8 @@ type Fabric = {
   pieceMtr?: number | null;
   /** the real MRP (supplier's / typed), above the rate: shown crossed out */
   mrp?: number | null;
+  /** metres / whole pieces left — the most the cart takes */
+  available?: number;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
@@ -158,14 +161,22 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
                   Ask for similar →
                 </a>
-              ) : f.unit === "piece" ? (
-                <a className="fab-order" href={waLink(pieceMsg(f))} target="_blank" rel="noopener">
-                  Order on WhatsApp →
-                </a>
               ) : (
-                <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
-                  Order →
-                </a>
+                <div className="fab-buy">
+                  {/* buy the cloth (cart, sent by courier); by the metre it can also be stitched */}
+                  {f.available ? <AddToCart code={f.code} unit={f.unit} available={f.available} pieceMtr={f.pieceMtr} compact /> : null}
+                  {f.unit === "piece" ? (
+                    !f.available && (
+                      <a className="fab-order" href={waLink(pieceMsg(f))} target="_blank" rel="noopener">
+                        Order on WhatsApp →
+                      </a>
+                    )
+                  ) : (
+                    <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
+                      Stitch it →
+                    </a>
+                  )}
+                </div>
               )}
             </div>
           </li>
@@ -206,13 +217,15 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                   <span lang="ml">ഈ തുണി വിറ്റുതീർന്നു.</span>
                 </p>
               )}
+              {/* buy the cloth: how much, then the cart (sent by courier) */}
+              {!open.soldOut && open.available ? <AddToCart code={open.code} unit={open.unit} available={open.available} pieceMtr={open.pieceMtr} /> : null}
               <div className="actions">
                 {!open.soldOut && open.unit !== "piece" && (
-                  <a className="btn gold" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
-                    Order this fabric
+                  <a className="btn" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
+                    Get it stitched
                   </a>
                 )}
-                {!open.soldOut && open.unit === "piece" && (
+                {!open.soldOut && open.unit === "piece" && !open.available && (
                   <a className="btn gold" href={waLink(pieceMsg(open))} target="_blank" rel="noopener" data-testid="order-piece">
                     Order on WhatsApp
                   </a>

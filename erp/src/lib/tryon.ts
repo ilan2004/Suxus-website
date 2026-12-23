@@ -179,6 +179,8 @@ export type TryonFabric = {
   unit: "metre" | "piece";
   /** length of one piece in metres (cloth sold in pieces) */
   pieceMtr: number | null;
+  /** what is left (metres, or whole pieces) — the most a website customer can order */
+  available: number;
   /** a real MRP — the supplier's or typed by hand, above the sale rate — for the website to show crossed out
    * (an automatic MRP, sale rate + %, is never shown as a discount) */
   mrp: number | null;
@@ -233,6 +235,7 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       addedOn: f.purchaseDate ?? new Date(new Date(f.createdAt).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10),
       unit,
       pieceMtr: unit === "piece" && f.pieceMtr ? Number(f.pieceMtr) : null,
+      available: unit === "piece" ? Math.max(0, Math.floor(f.balanceMtr ?? 0)) : Math.max(0, Math.floor((f.balanceMtr ?? 0) * 10) / 10),
       mrp: f.mrp && f.mrpSource && f.mrpSource !== "auto" && Number(f.mrp) > Number(f.saleRate) && Number(f.saleRate) > 0 ? Number(f.mrp) : null,
       forPant: isPant(f),
     }));

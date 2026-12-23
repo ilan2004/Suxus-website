@@ -30,7 +30,7 @@ export const loadToday = cache(async () => {
         count: sql<number>`count(*)`.mapWith(Number),
         net: sql<number>`coalesce(sum(${c(sales.net)}),0)`.mapWith(Number),
         // metres only — pieces (gift boxes …) are counted apart
-        metres: sql<number>`coalesce(sum((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and not exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece'))),0)`.mapWith(Number),
+        metres: sql<number>`coalesce(sum((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and si.description not like 'Delivery — %' and not exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece'))),0)`.mapWith(Number),
         pieces: sql<number>`coalesce(sum((select sum(si.metres) from sale_items si where si.sale_id = ${c(sales.id)} and exists (select 1 from fabrics fu where fu.id = si.fabric_id and fu.unit = 'piece'))),0)`.mapWith(Number),
       })
       .from(sales)

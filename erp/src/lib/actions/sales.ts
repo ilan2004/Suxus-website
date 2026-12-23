@@ -13,7 +13,8 @@ import { round2 } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
 import { fail, money, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 import { recalcOrder } from "@/lib/order-calc";
-import { getSettings } from "@/lib/settings";
+import { getSetting, getSettings } from "@/lib/settings";
+import { WEB_SELLER } from "@/lib/web-shop";
 
 const SaleInput = z.object({
   date: reqDate,
@@ -292,5 +293,35 @@ export async function deleteCancelledSale(id: number): Promise<Result<null>> {
   revalidatePath("/sales");
   revalidatePath("/fabrics");
   revalidatePath("/");
+  return ok(null);
+}
+
+/**
+ * A website fabric order has been paid (UPI): the bill becomes "GPay/UPI". Received into the shop's account → cash book;
+ * into a partner's own UPI (Settings → UPI account owner) → recorded as received by that partner (off their capital).
+ */
+export async function markWebOrderPaid(id: number): Promise<Result<null>> {
+  const user = await requireUser({ can: "delete" });
+  const db = await getDb();
+  const shop = await getSetting("shop");
+  const owner = shop.upiOwner?.trim() || "Business Account";
+  const { partner: partners } = (await getSettings()).lists;
+  const partner = owner !== "Business Account" && partners.includes(owner) ? owner : null;
+  const res = await db.transaction(async (tx) => {
+    const [s] = await tx.select().from(schema.sales).where(eq(schema.sales.id, id)).for("update");
+    if (!s) return "Bill not found";
+    if (s.cancelled) return "This order was cancelled";
+    if (s.createdBy !== WEB_SELLER) return "Not a website order";
+    await tx.update(schema.sales).set({ paymentMode: "GPay/UPI", partner }).where(eq(schema.sales.id, id));
+    if (partner) await removeCash(tx, "sale", id);
+    else
+      await postCash(tx, { source: "sale", sourceId: id, date: s.date, particulars: `${s.billNo} · ${s.customerName ?? "Website"} (website)`, category: "Fabric Sale", amountIn: s.net, mode: "GPay/UPI" });
+    await audit(tx, user, "update", "sale", id, `website order paid (UPI${partner ? `, received by ${partner}` : ""})`);
+    return null;
+  });
+  if (res) return fail(res);
+  revalidatePath("/web-orders");
+  revalidatePath("/sales");
+  revalidatePath(`/sales/${id}`);
   return ok(null);
 }

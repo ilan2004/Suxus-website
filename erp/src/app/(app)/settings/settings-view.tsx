@@ -171,6 +171,12 @@ function ShopForm({ shop }: { shop: AppSettings["shop"] }) {
         {f("mrpMarkupPct", "Automatic MRP: % above the selling price", "MRP %", "When the supplier gave no MRP — rounded up to the next ₹10")}
         {f("labelShiftX", "Label print: move right (mm)", "ലേബൽ നീക്കുക", "When the label prints cut on one side: + moves right, − moves left (e.g. 1.5)")}
         {f("labelShiftY", "Label print: move down (mm)", undefined, "+ moves down, − moves up")}
+        {f("deliveryKerala", "Website orders: delivery in Kerala (₹)", "കേരളം", "PIN 67xxxx–69xxxx")}
+        {f("freeKerala", "Free delivery in Kerala above (₹)", undefined, "0 = never free")}
+        {f("deliveryOther", "Website orders: delivery outside Kerala (₹)", "പുറത്ത്")}
+        {f("freeOther", "Free delivery outside Kerala above (₹)", undefined, "0 = never free")}
+        {f("upiId", "UPI ID for website orders", "UPI", "e.g. name@okaxis — sent to the customer to pay")}
+        {f("upiOwner", "Whose UPI account is it?", undefined, "A partner's name (e.g. Sahim KT) or Business Account — paid bills are recorded as received by them")}
         {f("normalDays", "Normal delivery (days)", "സാധാരണ")}
         {f("expressDays", "Express delivery (days)", "എക്സ്പ്രസ്സ്")}
       </div>

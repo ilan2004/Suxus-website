@@ -99,6 +99,15 @@ export const DEFAULT_SHOP = {
   /** Label printer nudge (mm): + moves the print right / down, − left / up — when the printer prints off-centre */
   labelShiftX: 0,
   labelShiftY: 0,
+  /** Website fabric orders: delivery charge and the order total above which delivery is free (0 = never free) */
+  deliveryKerala: 60,
+  deliveryOther: 100,
+  freeKerala: 999,
+  freeOther: 1499,
+  /** UPI ID customers pay website orders to (shown in the confirm message) */
+  upiId: "",
+  /** who that UPI account belongs to: "Business Account" or a partner — paid website bills are recorded as received by them */
+  upiOwner: "Sahim KT",
 };
 export type ShopInfo = typeof DEFAULT_SHOP;
 

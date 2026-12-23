@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSetting } from "@/lib/settings";
 import { pieceFabrics, soldOutFabrics, tryonFabrics, type TryonFabric } from "@/lib/tryon";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export async function GET(req: Request) {
       addedOn: f.addedOn,
       unit: f.unit,
       pieceMtr: f.pieceMtr,
+      available: f.available,
       // real MRP only (supplier's / typed), above today's rate: shown crossed out
       mrp: f.mrp,
       // came in during the last 14 days: "New" on the website, shown first
@@ -47,7 +49,10 @@ export async function GET(req: Request) {
     // cloth sold in whole pieces (rate per piece): listed on the website, ordered on WhatsApp (not in "fabrics",
     // which the order page and try-on read by the metre)
     const pieces = (await pieceFabrics()).map(pub).sort((a, b) => Number(b.isNew) - Number(a.isNew) || (a.isNew && b.isNew ? b.addedOn.localeCompare(a.addedOn) : 0));
-    return NextResponse.json({ ok: true, fabrics, pieces, soldOut, tryon: origin + "/tryon" }, { headers: HEADERS });
+    // website cart: delivery charges (Kerala / outside) and when delivery is free
+    const shop = await getSetting("shop");
+    const delivery = { kerala: shop.deliveryKerala ?? 60, other: shop.deliveryOther ?? 100, freeKerala: shop.freeKerala ?? 999, freeOther: shop.freeOther ?? 1499 };
+    return NextResponse.json({ ok: true, fabrics, pieces, soldOut, delivery, tryon: origin + "/tryon" }, { headers: HEADERS });
   } catch (e) {
     console.error("[public] fabrics", e);
     return NextResponse.json({ ok: false, error: "server" }, { status: 500, headers: { "Access-Control-Allow-Origin": "*" } });

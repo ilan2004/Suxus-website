@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { nav } from "@/lib/site";
+import { onCartChange, readCart } from "@/lib/cart";
 import { Brand } from "./Logo";
 
 export function Header() {
@@ -25,6 +26,7 @@ export function Header() {
     <header className="site-header">
       <div className="wrap">
         <Brand />
+        <CartLink />
         <button
           className="nav-toggle"
           aria-expanded={open}
@@ -50,5 +52,21 @@ export function Header() {
         </nav>
       </div>
     </header>
+  );
+}
+
+/** Cart in the header: how many fabrics are in it (shown only when there are some). */
+function CartLink() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const update = () => setN(readCart().length);
+    update();
+    return onCartChange(update);
+  }, []);
+  if (!n) return null;
+  return (
+    <Link href="/cart/" className="cart-link" aria-label={`Cart, ${n} fabric${n === 1 ? "" : "s"}`} data-testid="cart-link">
+      Cart <span>{n}</span>
+    </Link>
   );
 }

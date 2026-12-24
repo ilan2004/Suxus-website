@@ -283,3 +283,31 @@ export async function processScan(file: File, dpi: number): Promise<ProcessedSca
   for (const v of views) parts.push({ label: v.label, photo: await encode(v.c, type), thumb: await thumbOf(v.c) });
   return { parts, ext: webp ? "webp" : "jpg", colour, analysis };
 }
+
+/**
+ * A photo already on the item, turned a quarter clockwise (stripes across → down): the stored photo is read back and
+ * saved again as a new photo + thumbnail, so no new scan is needed.
+ */
+export async function rotatePhoto(url: string): Promise<{ photo: Blob; thumb: Blob; ext: "webp" | "jpg" }> {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error("Could not read the photo");
+  const img = await createImageBitmap(await r.blob());
+  const c = document.createElement("canvas");
+  c.width = img.height;
+  c.height = img.width;
+  const ctx = c.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.translate(c.width, 0);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(img, 0, 0);
+  img.close();
+  const webp = canEncodeWebp();
+  const type = webp ? "image/webp" : "image/jpeg";
+  const side = Math.min(c.width, c.height);
+  const t = document.createElement("canvas");
+  t.width = t.height = THUMB;
+  const tctx = t.getContext("2d")!;
+  tctx.imageSmoothingQuality = "high";
+  tctx.drawImage(c, (c.width - side) / 2, (c.height - side) / 2, side, side, 0, 0, THUMB, THUMB);
+  return { photo: await encode(c, type), thumb: await toBlob(t, type, 0.75), ext: webp ? "webp" : "jpg" };
+}

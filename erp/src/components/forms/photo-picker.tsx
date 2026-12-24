@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, RotateCw, ScanLine, Star, X } from "lucide-react";
+import { toast } from "sonner";
+import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, RotateCw, RotateCwSquare, ScanLine, Star, X } from "lucide-react";
 import { getPhotoUploadTargets } from "@/lib/actions/fabrics";
-import { processPhoto, processScan, putWithProgress, scanDpi, type ScanPart } from "@/lib/image-client";
+import { processPhoto, processScan, putWithProgress, rotatePhoto, scanDpi, type ScanPart } from "@/lib/image-client";
 import { cn } from "@/lib/utils";
 import type { ColourSuggestion } from "@/lib/colour-detect";
 import type { FabricAnalysis } from "@/lib/fabric-analysis";
@@ -101,6 +102,25 @@ export function PhotoPicker({
     [update, onColour, onAnalysis, uploadReady],
   );
 
+  /** Turn a saved photo a quarter (stripes across → down): read back, saved again as a new photo */
+  const rotate = async (p: PhotoItem) => {
+    if (!p.url) return;
+    try {
+      update(p.key, { status: "uploading", progress: 0.05, error: undefined });
+      const r = await rotatePhoto(p.url);
+      update(p.key, { preview: URL.createObjectURL(r.thumb), progress: 0.2 });
+      const t = await getPhotoUploadTargets(r.ext, false);
+      if (!t.ok) throw new Error(t.error);
+      await putWithProgress(t.data.photo.uploadUrl, r.photo, t.data.photo.contentType, (f) => update(p.key, { progress: 0.2 + f * 0.65 }));
+      await putWithProgress(t.data.thumb.uploadUrl, r.thumb, t.data.thumb.contentType, (f) => update(p.key, { progress: 0.85 + f * 0.15 }));
+      // the scale-card original is for measuring only and stays as it was
+      update(p.key, { status: "done", progress: 1, url: t.data.photo.publicUrl, thumb: t.data.thumb.publicUrl });
+    } catch (e) {
+      update(p.key, { status: "done", progress: 1, preview: p.preview });
+      toast.error(`Could not turn the photo: ${(e as Error).message}`);
+    }
+  };
+
   const add = (files: FileList | null) => {
     if (!files?.length) return;
     const room = MAX_PHOTOS - value.length;
@@ -186,6 +206,18 @@ export function PhotoPicker({
               >
                 <X className="size-4" />
               </button>
+              {p.status === "done" && p.url && (
+                <button
+                  type="button"
+                  onClick={() => void rotate(p)}
+                  disabled={disabled}
+                  className="absolute top-1.5 right-11 grid size-8 place-items-center rounded-full bg-black/60 text-white"
+                  aria-label="Turn photo"
+                  title="Turn a quarter (stripes across → down) · തിരിക്കുക"
+                >
+                  <RotateCwSquare className="size-4" />
+                </button>
+              )}
               {(p.status === "processing" || p.status === "uploading") && (
                 <div className="absolute inset-x-0 bottom-0 grid gap-1 bg-black/55 p-2 text-[11px] text-white">
                   <span className="inline-flex items-center gap-1">

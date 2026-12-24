@@ -53,9 +53,10 @@ export default function Home() {
             </p>
             <p className="services-strip">{business.strip}</p>
             <div className="actions">
-              <Link className="btn gold" href="#shop" data-testid="hero-shop">
+              {/* a plain link: Next's Link does nothing when the address already ends in #shop, so a second tap failed */}
+              <a className="btn gold" href="#shop" data-testid="hero-shop">
                 Buy fabric online
-              </Link>
+              </a>
               <a className="btn" href="#try-on">
                 Try fabric on your photo
               </a>
@@ -87,9 +88,9 @@ export default function Home() {
             <figcaption className="shirtcard-foot">
               <span>Measured · Cut · Stitched in Pallikkal</span>
               <em>
-                <Link href="#shop">
+                <a href="#shop">
                   <FabricCount /> fabrics in stock
-                </Link>
+                </a>
               </em>
             </figcaption>
           </figure>

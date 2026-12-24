@@ -182,15 +182,49 @@ export type ScanPart = { label: string; photo: Blob; thumb: Blob };
 export type ProcessedScan = { parts: ScanPart[]; ext: "webp" | "jpg"; colour: ColourSuggestion | null; analysis: FabricAnalysis | null };
 
 /**
+ * A quick look at a small copy of the middle of the scan: lines across (the repeat runs down the page) and no repeat
+ * the other way = horizontal stripes → the whole scan turned 90°, lines down. Checks and plain cloth stay as they are.
+ */
+function stripesDown(img: ImageBitmap | HTMLImageElement, pxPerMm: number): ImageBitmap | HTMLImageElement | HTMLCanvasElement {
+  try {
+    const W = img.width, H = img.height;
+    const s = Math.min(1, 900 / Math.max(W, H));
+    const c = document.createElement("canvas");
+    c.width = Math.round(W * s);
+    c.height = Math.round(H * s);
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const px = ctx.getImageData(0, 0, c.width, c.height);
+    const mid = { x: Math.round(c.width * 0.2), y: Math.round(c.height * 0.2), w: Math.round(c.width * 0.6), h: Math.round(c.height * 0.6) };
+    const r = findRepeat(px, mid, 1 / (pxPerMm * s));
+    if (!r || r.axis !== "down" || r.strength < 0.6) return img;
+    const out = document.createElement("canvas");
+    out.width = H;
+    out.height = W;
+    const o = out.getContext("2d")!;
+    o.translate(H, 0);
+    o.rotate(Math.PI / 2);
+    o.drawImage(img, 0, 0);
+    return out;
+  } catch {
+    return img;
+  }
+}
+
+/**
  * A flatbed scan of the cloth (any size; scanner DPI known): three photos — the whole cloth, a 12 × 16 cm view and a
  * 5 × 5 cm close-up of the weave — all from the middle (edges often have the selvedge, fringe or the lid).
  * The pattern repeat is measured in mm from the DPI, so no scale card is needed.
  */
 export async function processScan(file: File, dpi: number): Promise<ProcessedScan> {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)) throw new Error("Scan must be a JPG or PNG file");
-  const img = await decode(file);
-  const W = img.width, H = img.height;
+  const decoded = await decode(file);
   const pxPerMm = dpi / 25.4;
+  // stripes run down a shirt: a scan with the lines across is turned a quarter, so the photos (and the try-on) show
+  // them going down
+  const img = stripesDown(decoded, pxPerMm);
+  if (img !== decoded && "close" in decoded) decoded.close();
+  const W = img.width, H = img.height;
   const webp = canEncodeWebp();
   const type = webp ? "image/webp" : "image/jpeg";
   // the cloth area: 4 % trimmed off each side

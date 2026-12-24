@@ -15,3 +15,10 @@ export function deliveryFor(pin: string, subtotal: number, s: DeliverySettings) 
   const isFree = free > 0 && subtotal >= free;
   return { kerala, charge: isFree ? 0 : charge, free, label: `${kerala ? "Kerala" : "outside Kerala"}${isFree ? " (free)" : ""}` };
 }
+
+/** The UPI pay link (opens GPay / PhonePe / Paytm with the amount and the bill number filled in). */
+export const upiLink = (upiId: string, payee: string, amount: number, billNo: string) =>
+  `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payee)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(billNo)}`;
+
+/** Put in the bill's remarks when the customer taps "I have paid" (the owner checks the UPI app, then marks it Paid). */
+export const SAYS_PAID = "Customer says paid";

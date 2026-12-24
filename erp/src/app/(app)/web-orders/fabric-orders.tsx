@@ -8,6 +8,7 @@ import { CheckCircle2, MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cancelSale, markWebOrderPaid } from "@/lib/actions/sales";
 import { cn, rupees } from "@/lib/utils";
+import { SAYS_PAID } from "@/lib/web-shop";
 
 export type FabricOrder = {
   id: number;
@@ -43,6 +44,8 @@ export function FabricOrders({ orders, shopName, upiId, upiOwner }: { orders: Fa
   const [busy, start] = React.useTransition();
   const paid = (o: FabricOrder) => !o.cancelled && o.paymentMode !== "Credit (Due)";
   const waiting = orders.filter((o) => !o.cancelled && !paid(o)).length;
+  /** the customer tapped "I have paid" on the website — check the UPI app, then Paid */
+  const says = (o: FabricOrder) => !o.cancelled && !paid(o) && (o.remarks ?? "").includes(SAYS_PAID);
 
   const markPaid = (o: FabricOrder) =>
     start(async () => {
@@ -84,10 +87,17 @@ export function FabricOrders({ orders, shopName, upiId, upiOwner }: { orders: Fa
                 <span
                   className={cn(
                     "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                    o.cancelled ? "bg-muted text-muted-foreground" : paid(o) ? "bg-success/15 text-success" : "bg-warning/15 text-warning",
+                    o.cancelled ? "bg-muted text-muted-foreground" : paid(o) ? "bg-success/15 text-success" : says(o) ? "bg-primary/15 text-primary" : "bg-warning/15 text-warning",
                   )}
+                  data-testid={`status-${o.billNo}`}
                 >
-                  {o.cancelled ? "Cancelled" : paid(o) ? `Paid${o.partner ? ` · ${o.partner}` : ""}` : "Waiting for payment"}
+                  {o.cancelled
+                    ? "Cancelled"
+                    : paid(o)
+                      ? `Paid${o.partner ? ` · ${o.partner}` : ""}`
+                      : says(o)
+                        ? `Customer says paid${(o.remarks ?? "").match(/UPI ref (\w+)/)?.[1] ? ` · ref ${(o.remarks ?? "").match(/UPI ref (\w+)/)![1]}` : ""} — check your UPI app`
+                        : "Waiting for payment"}
                 </span>
               </div>
               <ul className="text-sm">

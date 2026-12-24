@@ -6,7 +6,8 @@ import { toIntlPhone } from "@/lib/phone";
 import { getSetting } from "@/lib/settings";
 import { nextFreeDocNo } from "@/lib/numbering";
 import { pieceFabrics, todayStartIST, tryonFabrics } from "@/lib/tryon";
-import { deliveryFor, WEB_SELLER } from "@/lib/web-shop";
+import QRCode from "qrcode";
+import { deliveryFor, upiLink, WEB_SELLER } from "@/lib/web-shop";
 import { round2 } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -113,5 +114,8 @@ export async function POST(req: Request) {
     return json({ ok: false, error: "server" }, 500);
   }
   console.log(`[fabric-order] ${res.billNo} ₹${res.net} items=${o.items.map((i) => `${i.code}x${i.qty}`).join(",")}`);
-  return json({ ok: true, ...res, upi: shop.upiId || null });
+  // pay straight away: the UPI link and its QR code (the website shows a button on phones, the QR on computers)
+  const link = shop.upiId ? upiLink(shop.upiId, shop.name || "SUXUS", res.net, res.billNo) : null;
+  const qr = link ? await QRCode.toString(link, { type: "svg", margin: 1, width: 240, errorCorrectionLevel: "M" }).catch(() => null) : null;
+  return json({ ok: true, ...res, upi: shop.upiId || null, upiLink: link, qr });
 }

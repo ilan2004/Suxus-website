@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ERP_URL, waLink } from "@/lib/site";
 import { deliveryFor, onCartChange, readCart, writeCart, type CartLine, type Delivery } from "@/lib/cart";
 
@@ -24,7 +24,7 @@ export function Cart() {
   const [form, setForm] = useState({ name: "", phone: "", address: "", pincode: "", note: "", website: "" });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ billNo: string; net: number; delivery: number } | null>(null);
+  const [done, setDone] = useState<{ billNo: string; net: number; delivery: number; phone: string; upi: string | null; upiLink: string | null; qr: string | null } | null>(null);
 
   useEffect(() => {
     setLines(readCart());
@@ -64,7 +64,7 @@ export function Cart() {
       });
       const j = await r.json();
       if (j.ok) {
-        setDone({ billNo: j.billNo, net: j.net, delivery: j.delivery });
+        setDone({ billNo: j.billNo, net: j.net, delivery: j.delivery, phone: form.phone.replace(/\s/g, ""), upi: j.upi ?? null, upiLink: j.upiLink ?? null, qr: j.qr ?? null });
         writeCart([]);
       } else if (j.error === "stock") {
         const item = ok[j.item];
@@ -77,20 +77,7 @@ export function Cart() {
     }
   };
 
-  if (done)
-    return (
-      <div className="cart-done" data-testid="cart-done">
-        <h2>Thank you — order {done.billNo} placed.</h2>
-        <p>
-          Total <b>{inr(done.net)}</b>
-          {done.delivery ? ` (with ${inr(done.delivery)} delivery)` : " (free delivery)"}. We will confirm on WhatsApp and send the UPI details; we pack and
-          send it as soon as the payment comes. <span lang="ml">WhatsApp-ൽ ഞങ്ങൾ ബന്ധപ്പെടും.</span>
-        </p>
-        <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — I placed order ${done.billNo} on the website (${inr(done.net)}).`)} target="_blank" rel="noopener">
-          Message us on WhatsApp
-        </a>
-      </div>
-    );
+  if (done) return <PayNow done={done} />;
 
   if (!lines.length)
     return (
@@ -203,6 +190,117 @@ export function Cart() {
         </button>
         <p className="muted small">No payment now: we confirm on WhatsApp and send the UPI details. Stock is kept for you once you place the order.</p>
       </form>
+    </div>
+  );
+}
+
+/**
+ * Straight after the order: pay now by UPI — a button that opens the UPI app (phones), the QR code to scan (computers,
+ * or a screenshot), and the UPI ID. Then "I have paid" tells the shop to check; it is marked paid only by the shop.
+ */
+function PayNow({ done }: { done: { billNo: string; net: number; delivery: number; phone: string; upi: string | null; upiLink: string | null; qr: string | null } }) {
+  const [ref, setRef] = useState("");
+  const [told, setTold] = useState<"no" | "sending" | "yes" | "error">("no");
+  const [copied, setCopied] = useState(false);
+  // the form was further down the page: bring the pay panel to the top of the screen
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // after the page has laid out the panel (the long form above it is gone)
+    const id = requestAnimationFrame(() => {
+      const el = top.current;
+      if (el) window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 90) });
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const total = (
+    <>
+      Total <b>{inr(done.net)}</b>
+      {done.delivery ? ` (with ${inr(done.delivery)} delivery)` : " (free delivery)"}
+    </>
+  );
+  const tell = async () => {
+    setTold("sending");
+    try {
+      const r = await fetch(`${ERP_URL}/api/public/fabric-order/paid`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ billNo: done.billNo, phone: done.phone, ref: ref.replace(/\W/g, "") || undefined }),
+      });
+      setTold((await r.json()).ok ? "yes" : "error");
+    } catch {
+      setTold("error");
+    }
+  };
+  if (!done.upi)
+    return (
+      <div className="cart-done" data-testid="cart-done" ref={top}>
+        <h2>Thank you — order {done.billNo} placed.</h2>
+        <p>
+          {total}. We will confirm on WhatsApp and send the UPI details; we pack and send it as soon as the payment comes.{" "}
+          <span lang="ml">WhatsApp-ൽ ഞങ്ങൾ ബന്ധപ്പെടും.</span>
+        </p>
+        <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — I placed order ${done.billNo} on the website (${inr(done.net)}).`)} target="_blank" rel="noopener">
+          Message us on WhatsApp
+        </a>
+      </div>
+    );
+  return (
+    <div className="cart-done pay" data-testid="cart-done" ref={top}>
+      <h2>Order {done.billNo} placed — pay now to confirm it.</h2>
+      <p>
+        {total}. Pay by UPI now and we pack it today. <span lang="ml">ഇപ്പോൾ UPI-ൽ പണം അടയ്ക്കൂ.</span>
+      </p>
+      <div className="pay-grid">
+        <div className="pay-how">
+          {done.upiLink && (
+            <a className="btn gold pay-app" href={done.upiLink} data-testid="pay-upi">
+              Pay {inr(done.net)} in a UPI app
+            </a>
+          )}
+          <p className="muted small">GPay, PhonePe, Paytm, BHIM… If the button does not open an app, scan the QR code or pay to this UPI ID:</p>
+          <div className="pay-id">
+            <code data-testid="pay-id">{done.upi}</code>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={() => {
+                void navigator.clipboard?.writeText(done.upi!).then(() => setCopied(true));
+              }}
+            >
+              {copied ? "Copied ✓" : "Copy"}
+            </button>
+          </div>
+          <p className="muted small">
+            Amount <b>{inr(done.net)}</b> · note <b>{done.billNo}</b>
+          </p>
+        </div>
+        {done.qr && (
+          <figure className="pay-qr" data-testid="pay-qr">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`data:image/svg+xml;utf8,${encodeURIComponent(done.qr)}`} alt={`UPI QR code to pay ${inr(done.net)}`} width={220} height={220} />
+            <figcaption>Scan with any UPI app</figcaption>
+          </figure>
+        )}
+      </div>
+      {told === "yes" ? (
+        <p className="pay-told" data-testid="pay-told">
+          Thank you! We will check the payment and send your order. <span lang="ml">പണം കിട്ടിയോ എന്ന് നോക്കി ഞങ്ങൾ അയച്ചുതരും.</span>
+        </p>
+      ) : (
+        <div className="pay-paid">
+          <label>
+            After paying: UPI reference no. (optional)
+            <input value={ref} onChange={(e) => setRef(e.target.value)} inputMode="numeric" maxLength={24} placeholder="e.g. last 4 digits" aria-label="UPI reference" />
+          </label>
+          <button type="button" className="btn" onClick={() => void tell()} disabled={told === "sending"} data-testid="pay-done">
+            {told === "sending" ? "Sending…" : "I have paid"}
+          </button>
+          {told === "error" && <p className="cart-error">Could not send — please WhatsApp us the payment screenshot.</p>}
+        </div>
+      )}
+      <a className="atc-go" href={waLink(`SUXUS | Heritage Tailor — order ${done.billNo} (${inr(done.net)}).`)} target="_blank" rel="noopener">
+        Questions? WhatsApp us →
+      </a>
     </div>
   );
 }

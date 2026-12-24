@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, CheckCircle2, ImageIcon, Layers, ListPlus, FileText, ImagePlus, Loader2, Plus, RefreshCw, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, Layers, ListPlus, FileText, ImagePlus, Loader2, Maximize2, ZoomIn, ZoomOut, Plus, RefreshCw, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -555,14 +555,7 @@ export function ScanBillView({
           {files.length === 0 && <p className="p-4 text-sm text-muted-foreground">No photo — entered by hand.</p>}
           {files.map((p) => (
             <div key={p} className="relative">
-              {p.endsWith(".pdf") ? (
-                <iframe src={`/api/bill-files?path=${p}`} title="Bill PDF" className="h-[70vh] w-full rounded border" />
-              ) : (
-                <a href={`/api/bill-files?path=${p}`} target="_blank" rel="noreferrer" title="Open full size">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/bill-files?path=${p}`} alt="Bill" className="w-full rounded border" />
-                </a>
-              )}
+              <BillPage path={p} />
               {files.length > 1 && (
                 <button type="button" aria-label="Remove this page" title="Remove this page" className="absolute top-1 left-1 rounded-full bg-black/60 p-1 text-white" onClick={() => setFiles((x) => x.filter((y) => y !== p))}>
                   <X className="size-3.5" />
@@ -1140,6 +1133,46 @@ export function ScanBillView({
           setCamera(null);
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * One bill page (photo or PDF) with its own zoom: − / + (the PDF opens again at that zoom, the photo gets wider and
+ * scrolls), and "Open big" in a new tab — the narrow column hides the browser's own PDF zoom.
+ */
+const ZOOMS = [100, 150, 200, 300, 400];
+function BillPage({ path }: { path: string }) {
+  const [z, setZ] = React.useState(0);
+  const src = `/api/bill-files?path=${path}`;
+  const pdf = path.endsWith(".pdf");
+  return (
+    <div className="grid gap-1" data-testid="bill-page">
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="outline" size="icon-sm" onClick={() => setZ((x) => Math.max(0, x - 1))} disabled={z === 0} aria-label="Zoom out">
+          <ZoomOut />
+        </Button>
+        <span className="w-12 text-center text-xs tabular-nums" data-testid="bill-zoom">
+          {ZOOMS[z]}%
+        </span>
+        <Button type="button" variant="outline" size="icon-sm" onClick={() => setZ((x) => Math.min(ZOOMS.length - 1, x + 1))} disabled={z === ZOOMS.length - 1} aria-label="Zoom in">
+          <ZoomIn />
+        </Button>
+        <Button asChild variant="ghost" size="sm" className="ml-auto">
+          <a href={src} target="_blank" rel="noreferrer">
+            <Maximize2 /> Open big · വലുതാക്കുക
+          </a>
+        </Button>
+      </div>
+      {pdf ? (
+        // the PDF viewer reads the zoom from the address when it opens: a new zoom opens it again
+        <iframe key={z} src={`${src}#zoom=${z === 0 ? "page-width" : ZOOMS[z]}`} title="Bill PDF" className="h-[70vh] w-full rounded border" />
+      ) : (
+        <div className="max-h-[70vh] overflow-auto rounded border">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="Bill" style={{ width: `${ZOOMS[z]}%`, maxWidth: "none" }} className="block" />
+        </div>
+      )}
     </div>
   );
 }

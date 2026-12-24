@@ -1431,3 +1431,41 @@ export const bankReconciliations = pgTable("bank_reconciliations", {
   createdBy: text("created_by"),
   createdAt: created(),
 });
+
+/**
+ * An AI app (Claude, ChatGPT …) connected to the ERP by one user, read-only, through /api/mcp. It sees what that
+ * user's role sees. Codes and refresh tokens are stored only as SHA-256 hashes. 0053
+ */
+export const mcpConnections = pgTable(
+  "mcp_connections",
+  {
+    id: serial("id").primaryKey(),
+    staffId: integer("staff_id")
+      .notNull()
+      .references(() => staff.id, { onDelete: "cascade" }),
+    /** "Claude", "ChatGPT" or the app's own name (an app on the user's computer) */
+    appName: text("app_name").notNull(),
+    clientId: text("client_id").notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    /** the one-time sign-in code: cleared when it is used */
+    codeHash: text("code_hash"),
+    codeExpiresAt: timestamp("code_expires_at", { withTimezone: true }).notNull(),
+    /** staff.session_version when connected: a PIN reset, role change or removed sign-in ends the connection */
+    sessionVersion: integer("session_version").notNull(),
+    /** null until the app has finished connecting; replaced on every refresh (the one before is kept to spot a stolen copy) */
+    refreshHash: text("refresh_hash"),
+    prevRefreshHash: text("prev_refresh_hash"),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+    refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: created(),
+  },
+  (t) => [
+    index("mcp_connections_staff_idx").on(t.staffId),
+    uniqueIndex("mcp_connections_code_idx").on(t.codeHash),
+    uniqueIndex("mcp_connections_refresh_idx").on(t.refreshHash),
+    index("mcp_connections_prev_idx").on(t.prevRefreshHash),
+  ],
+);

@@ -6,12 +6,13 @@ import { getDb, schema } from "@/lib/db";
 import { LOCK_AFTER, LOCK_MINUTES, PIN_RE, checkPin, displayNameOf, endSession, hasAnyLoginUser, hashPin, simpleModeOf, startSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
+import { safeNext } from "@/lib/mcp/next-url";
 
 /**
  * Sign in with a 6-digit PIN. Wrong PINs are counted in the database (not the browser, not server memory):
  * after 5 in a row the login is locked for 15 minutes, on every device.
  */
-export async function loginAction(staffId: number, pin: string): Promise<{ error?: string }> {
+export async function loginAction(staffId: number, pin: string, next?: string): Promise<{ error?: string }> {
   const db = await getDb();
   const [user] = await db.select().from(schema.staff).where(eq(schema.staff.id, staffId));
   if (!user || user.access === "none" || !user.pinHash || user.status !== "Active") return { error: "This user cannot sign in." };
@@ -40,6 +41,8 @@ export async function loginAction(staffId: number, pin: string): Promise<{ error
   if (user.failedPins || user.lockedUntil) await db.update(schema.staff).set({ failedPins: 0, lockedUntil: null }).where(eq(schema.staff.id, user.id));
   await startSession(user);
   await audit(db, { id: user.id, name: displayNameOf(user), fullName: user.name, role: "staff", v: 0, exp: 0 }, "login", "staff", user.id);
+  const back = safeNext(next);
+  if (back) redirect(back);
   // Simple measurement mode: straight to Measurements (the cutting master's work), not the dashboard
   redirect((await simpleModeOf(user.id)) ? "/measurements" : "/");
 }

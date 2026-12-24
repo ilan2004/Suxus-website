@@ -1,14 +1,16 @@
 import { redirect } from "next/navigation";
 import { getSession, hasAnyLoginUser, loginUsers } from "@/lib/auth";
 import { LoginForm } from "./login-form";
+import { safeNext } from "@/lib/mcp/next-url";
 import { LoginLogo } from "@/components/app/logo";
 
 export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const next = safeNext((await searchParams).next);
   const session = await getSession();
-  if (session) redirect(session.simple ? "/measurements" : "/");
+  if (session) redirect(next ?? (session.simple ? "/measurements" : "/"));
   if (!(await hasAnyLoginUser())) redirect("/setup");
   const users = await loginUsers();
   return (
@@ -35,7 +37,7 @@ export default async function LoginPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             Choose your name and enter your PIN <span className="ml">പേര് തിരഞ്ഞെടുത്ത് പിൻ നൽകുക</span>
           </p>
-          <LoginForm users={users.map((u) => ({ id: u.id, code: u.code, name: u.name, role: u.role ?? "" }))} />
+          <LoginForm users={users.map((u) => ({ id: u.id, code: u.code, name: u.name, role: u.role ?? "" }))} next={next ?? undefined} />
         </div>
       </div>
     </div>

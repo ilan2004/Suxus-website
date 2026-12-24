@@ -11,7 +11,7 @@ const norm = (n: string) => n.trim().toLowerCase().replace(/\s+/g, " ");
 /** PINs are 6 digits: six dots, Enter only once all six are typed. */
 const PIN_LENGTH = 6;
 
-export function LoginForm({ users }: { users: U[] }) {
+export function LoginForm({ users, next }: { users: U[]; /** where to go after signing in (only the "Connect Claude / ChatGPT" screen) */ next?: string }) {
   const [userId, setUserId] = React.useState<number | null>(users.length === 1 ? users[0].id : null);
   const [pin, setPin] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -21,14 +21,14 @@ export function LoginForm({ users }: { users: U[] }) {
     (p: string) => {
       if (!userId || p.length < PIN_LENGTH) return;
       start(async () => {
-        const res = await loginAction(userId, p);
+        const res = await loginAction(userId, p, next);
         if (res?.error) {
           setError(res.error);
           setPin("");
         }
       });
     },
-    [userId],
+    [userId, next],
   );
 
   const press = (d: string) => {

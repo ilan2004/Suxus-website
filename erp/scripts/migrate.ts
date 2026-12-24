@@ -85,6 +85,7 @@ const REQUIRED: [string, string][] = [
   ["tailor_wages", "account"],
   ["embroidered_pieces", "qty_used"],
   ["corporate_payments", "amount"],
+  ["mcp_connections", "refresh_hash"],
 ];
 
 async function main() {

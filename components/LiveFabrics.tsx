@@ -50,7 +50,6 @@ function Price({ f }: { f: Fabric }) {
   );
 }
 
-const pieceMsg = (f: Fabric) => `SUXUS | Heritage Tailor — I'd like fabric ${f.code} (${f.name}), 1 piece${f.pieceMtr ? ` of ${f.pieceMtr} m` : ""} at ₹${f.rate}.`;
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
 
@@ -165,17 +164,10 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
                 <div className="fab-buy">
                   {/* buy the cloth (cart, sent by courier); by the metre it can also be stitched */}
                   {f.available ? <AddToCart code={f.code} unit={f.unit} available={f.available} pieceMtr={f.pieceMtr} compact /> : null}
-                  {f.unit === "piece" ? (
-                    !f.available && (
-                      <a className="fab-order" href={waLink(pieceMsg(f))} target="_blank" rel="noopener">
-                        Order on WhatsApp →
-                      </a>
-                    )
-                  ) : (
-                    <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
-                      Stitch it →
-                    </a>
-                  )}
+                  {/* every fabric can also be stitched (the cloth, then the stitching) */}
+                  <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
+                    Stitch it →
+                  </a>
                 </div>
               )}
             </div>
@@ -220,14 +212,9 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
               {/* buy the cloth: how much, then the cart (sent by courier) */}
               {!open.soldOut && open.available ? <AddToCart code={open.code} unit={open.unit} available={open.available} pieceMtr={open.pieceMtr} /> : null}
               <div className="actions">
-                {!open.soldOut && open.unit !== "piece" && (
+                {!open.soldOut && (
                   <a className="btn" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
                     Get it stitched
-                  </a>
-                )}
-                {!open.soldOut && open.unit === "piece" && !open.available && (
-                  <a className="btn gold" href={waLink(pieceMsg(open))} target="_blank" rel="noopener" data-testid="order-piece">
-                    Order on WhatsApp
                   </a>
                 )}
                 <a

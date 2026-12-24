@@ -7,7 +7,7 @@ import { features } from "@/lib/db/features";
 import { webOrdersLink } from "@/lib/db/ext";
 import { toIntlPhone } from "@/lib/phone";
 import { countryOf, postalOk } from "@/lib/countries";
-import { ipHash, todayStartIST, tryonFabrics } from "@/lib/tryon";
+import { ipHash, pieceFabrics, todayStartIST, tryonFabrics } from "@/lib/tryon";
 import { OPTIONAL_KEYS, PANT_KEYS, RANGE, SHIRT_KEYS, shirtKeysFor, toInches, type Unit } from "@/lib/web-order";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +82,8 @@ export async function POST(req: Request) {
   const unit = o.unit as Unit;
 
   // fabrics: in stock now, shirting for a shirt and suiting for a pant
-  const stock = new Map((await tryonFabrics()).map((f) => [f.code, f]));
+  // cloth by the metre and cloth in pieces (a piece is enough for the garment) can both be stitched
+  const stock = new Map([...(await tryonFabrics()), ...(await pieceFabrics())].map((f) => [f.code, f]));
   for (const [i, it] of o.items.entries()) {
     const f = stock.get(it.fabricCode);
     if (!f || (it.garment === "Pant") !== f.forPant) return json({ ok: false, error: "fabric", item: i }, 400);

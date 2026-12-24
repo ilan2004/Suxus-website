@@ -6,7 +6,9 @@ import { ERP_URL, waLink } from "@/lib/site";
 import { COUNTRIES, OTHER, countryOf, e164, postalOk } from "@/lib/countries";
 import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PantStyle, type PocketChoice, DEFAULT_PANT_STYLE, type SleeveType, type Unit } from "@/lib/order";
 
-type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null };
+type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null; unit?: "metre" | "piece"; pieceMtr?: number | null };
+/** the price as the shop sells it: per metre, or per piece (with its length) */
+const perUnit = (f: Fabric) => (f.unit === "piece" ? (f.pieceMtr ? `for a ${f.pieceMtr} m piece` : "a piece") : "/ metre");
 type Step = "what" | "fabric" | "style" | "measure" | "contact" | "review" | "done";
 const STEPS: { s: Step; en: string; ml: string }[] = [
   { s: "what", en: "Garment", ml: "വസ്ത്രം" },
@@ -109,10 +111,12 @@ export function OrderWizard() {
       .then((r) => r.json())
       .then((j) => {
         if (!j.ok) return setFabErr(true);
-        setFabrics(j.fabrics);
+        // cloth by the metre, then cloth in pieces — both can be stitched
+        const all: Fabric[] = [...(j.fabrics ?? []), ...(j.pieces ?? []).map((x: Fabric) => ({ ...x, unit: "piece" as const }))];
+        setFabrics(all);
         // "Order this fabric" from the fabrics page: that cloth is already chosen for its garment
         const want = new URLSearchParams(window.location.search).get("fabric");
-        const f = (j.fabrics as Fabric[]).find((x) => x.code === want);
+        const f = all.find((x) => x.code === want);
         if (f) {
           setD((x) => (f.kind === "Suiting" ? { ...x, shirt: false, pant: true, pantFabric: f.code } : { ...x, shirt: true, pant: false, shirtFabric: f.code }));
           setStep("fabric");
@@ -304,7 +308,7 @@ export function OrderWizard() {
                           <div className="fab-body">
                             <span className="fab-code">{f.code}</span>
                             <h3>{f.name}</h3>
-                            <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>/ metre</span></> : <span>Ask for the rate</span>}</p>
+                            <p className="fab-rate">{f.rate > 0 ? <>₹{f.rate.toLocaleString("en-IN")} <span>{perUnit(f)}</span></> : <span>Ask for the rate</span>}</p>
                           </div>
                         </li>
                       ))}
@@ -552,7 +556,7 @@ export function OrderWizard() {
                   </button>
                 </h3>
                 <p>
-                  Fabric: <b>{f?.code}</b> {f?.name} {f && f.rate > 0 ? `· ₹${f.rate}/m` : ""}{" "}
+                  Fabric: <b>{f?.code}</b> {f?.name} {f && f.rate > 0 ? `· ₹${f.rate} ${perUnit(f)}` : ""}{" "}
                   <button type="button" className="ow-link" onClick={() => setStep("fabric")}>
                     Change
                   </button>

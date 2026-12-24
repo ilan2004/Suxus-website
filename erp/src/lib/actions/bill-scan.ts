@@ -132,6 +132,8 @@ const NewItem = z.object({
   shade: optText,
   type: optText,
   saleRate: z.coerce.number<number>().min(0),
+  /** cloth sold in pieces: the length of one piece (m) */
+  pieceMtr: z.coerce.number<number>().positive().max(100).nullable().optional(),
 });
 const Photo = z.object({ url: z.string(), thumb: z.string(), original: z.string().nullable().optional() });
 const Target = z.object({
@@ -324,7 +326,7 @@ async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: 
   const code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
   const [f] = await tx
     .insert(S.fabrics)
-    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), mrp, mrpSource, active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
+    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), mrp, mrpSource, pieceMtr: l.unit === "piece" && n.pieceMtr ? round2(n.pieceMtr) : null, active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
     .returning({ id: S.fabrics.id });
   await audit(tx, user, "create", "fabric", f.id, `${code} ${n.brand} (scanned bill ${d.billNo ?? ""})`);
   return f.id as number;
@@ -458,7 +460,7 @@ export type ScannedBillEdit = {
   total: number;
   paid: number;
   paidMode: string;
-  lines: { lineNo: number; name: string; unit: "metre" | "piece"; rate: number; short: number; parts: { fabricId: number | null; qty: number }[] }[];
+  lines: { lineNo: number; name: string; unit: "metre" | "piece"; rate: number; short: number; /** the supplier MRP its items carry (from the bill) */ mrp: number | null; parts: { fabricId: number | null; qty: number }[] }[];
 };
 
 /** A scanned purchase as the review form needs it (only purchases saved with Scan bill). */
@@ -470,10 +472,18 @@ export async function loadScannedBill(purchaseId: number): Promise<ScannedBillEd
   const rows = await db.select().from(S.purchaseLines).where(eq(S.purchaseLines.purchaseId, purchaseId)).orderBy(S.purchaseLines.lineNo, S.purchaseLines.id);
   if (!rows.length) return null;
   const [cb] = await db.select({ mode: S.cashBook.mode }).from(S.cashBook).where(sql`${S.cashBook.source} = 'purchase' and ${S.cashBook.sourceId} = ${purchaseId}`);
+  // the bill's MRP is not kept on the line; its items carry it (source "supplier") — so an edit keeps it for new items
+  const ids = rows.map((r) => r.fabricId).filter((x): x is number => !!x);
+  const mrpOf = new Map(
+    ids.length
+      ? (await db.select({ id: S.fabrics.id, mrp: S.fabrics.mrp, src: S.fabrics.mrpSource }).from(S.fabrics).where(inArray(S.fabrics.id, ids))).filter((f) => f.src === "supplier" && f.mrp).map((f) => [f.id, f.mrp as number])
+      : [],
+  );
   const lines = new Map<number, ScannedBillEdit["lines"][number]>();
   for (const r of rows) {
-    const l = lines.get(r.lineNo) ?? { lineNo: r.lineNo, name: r.description, unit: r.unit === "piece" ? ("piece" as const) : ("metre" as const), rate: r.rate, short: 0, parts: [] };
+    const l = lines.get(r.lineNo) ?? { lineNo: r.lineNo, name: r.description, unit: r.unit === "piece" ? ("piece" as const) : ("metre" as const), rate: r.rate, short: 0, mrp: null, parts: [] };
     l.parts.push({ fabricId: r.fabricId, qty: r.qty });
+    if (l.mrp == null && r.fabricId && mrpOf.has(r.fabricId)) l.mrp = mrpOf.get(r.fabricId)!;
     l.short = round2(l.short + Number(r.shortQty ?? 0));
     lines.set(r.lineNo, l);
   }

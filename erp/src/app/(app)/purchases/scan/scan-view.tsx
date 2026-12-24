@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, CheckCircle2, ImageIcon, ListPlus, FileText, ImagePlus, Loader2, Plus, RefreshCw, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ImageIcon, Layers, ListPlus, FileText, ImagePlus, Loader2, Plus, RefreshCw, ScanBarcode, ScanText, Split, Tag, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,11 +18,12 @@ import { BILL_TOLERANCE, billDifferences, detectAmountsIncludeGst } from "@/lib/
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
 import { parseShades, shadeQuantities } from "@/lib/shade-list";
 import { aboveMrp } from "@/lib/mrp";
+import { colourName } from "@/lib/colour-name";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 
 type Supplier = { id: number; name: string; gstNo: string | null; place: string | null };
 type Fab = { id: number; code: string; brand: string; shade: string | null; unit: string; barcode: string | null; balance: number; saleRate: number };
-type Part = { key: string; qty: string; mode: "existing" | "new"; fabricId: number | null; brand: string; composition: string; shade: string; saleRate: string; barcode: string; barcodeNote: string | null; barcodeBad: boolean };
+type Part = { key: string; qty: string; mode: "existing" | "new"; fabricId: number | null; brand: string; composition: string; shade: string; saleRate: string; /** new piece item: metres in one piece */ pieceMtr?: string; barcode: string; barcodeNote: string | null; barcodeBad: boolean };
 type Line = { key: string; lineNo: number; name: string; qty: string; unit: StockUnit; rate: string; amount: string; mrp: string; parts: Part[]; /** billed but not received */ short: string };
 type Form = {
   supplierId: number | null;
@@ -110,7 +111,7 @@ function formFromEdit(e: ScannedBillEdit, modes: string[]): Form {
         unit: l.unit,
         rate: String(l.rate),
         amount: String(Math.round(qty * l.rate * 100) / 100),
-        mrp: "",
+        mrp: l.mrp ? String(l.mrp) : "",
         parts: l.parts.map((p) => ({ ...newPart({ name: l.name, unit: l.unit }, String(p.qty)), fabricId: p.fabricId })),
         short: l.short ? String(l.short) : "",
       };
@@ -175,6 +176,8 @@ export function ScanBillView({
   const [photoOpen, setPhotoOpen] = React.useState<Record<string, boolean>>({});
   /** "All shades at once" panel per bill line: the typed list, and composition / sale rate for all of them */
   const [bulk, setBulk] = React.useState<Record<string, { text: string; composition: string; saleRate: string }>>({});
+  /** "New pieces": take N pieces off one item of the line, each its own new item (1 pc) — then a photo on each */
+  const [pieces, setPieces] = React.useState<Record<string, { count: string; brand: string; composition: string; saleRate: string; pieceMtr: string; from: string }>>({});
   const photosOf = (k: string) => photos[k] ?? [];
   /** what each item's photo / scan measured (pattern size from the scale card or scanner DPI, colours) */
   const [measures, setMeasures] = React.useState<Record<string, { pattern: "Check" | "Stripe" | null; patternMm: number | null; dominantHex: string | null; secondaryHexes: string[] }>>({});
@@ -189,6 +192,27 @@ export function ScanBillView({
     };
     // a measured photo wins over one without a size; otherwise the first photo counts
     setMeasures((cur) => (cur[k]?.patternMm && !m.patternMm ? cur : { ...cur, [k]: m }));
+    // a new item with no colour typed yet: its colour (and Check / Stripe) from the photo — change it if it is wrong
+    const title = (t: string) => t.replace(/\b\w/g, (c) => c.toUpperCase());
+    setForm((f) =>
+      f
+        ? {
+            ...f,
+            lines: f.lines.map((l) => ({
+              ...l,
+              parts: l.parts.map((x) =>
+                x.key !== k || x.mode !== "new" || x.shade.trim()
+                  ? x
+                  : {
+                      ...x,
+                      shade: m.dominantHex ? title(colourName(m.dominantHex)) : x.shade,
+                      brand: m.pattern && !/\b(check|stripe|print|plain)\b/i.test(x.brand) ? `${x.brand.trim()} ${m.pattern}` : x.brand,
+                    },
+              ),
+            })),
+          }
+        : f,
+    );
   };
   const setPhotosOf = (k: string): React.Dispatch<React.SetStateAction<PhotoItem[]>> => (a) => setPhotos((m) => ({ ...m, [k]: typeof a === "function" ? a(m[k] ?? []) : a }));
   const photosBusy = Object.values(photos).some((l) => l.some((p) => p.status === "processing" || p.status === "uploading"));
@@ -371,7 +395,7 @@ export function ScanBillView({
           lineNo: l.lineNo,
           qty: partQty(l, p),
           fabricId: p.mode === "existing" ? p.fabricId : null,
-          newItem: p.mode === "new" ? { brand: p.brand.trim(), composition: p.composition, shade: p.shade.trim() || null, saleRate: n(p.saleRate) } : null,
+          newItem: p.mode === "new" ? { brand: p.brand.trim(), composition: p.composition, shade: p.shade.trim() || null, saleRate: n(p.saleRate), pieceMtr: l.unit === "piece" && n(p.pieceMtr ?? "") > 0 ? n(p.pieceMtr ?? "") : null } : null,
           barcode: p.barcode.trim() || null,
           measure: measures[p.key] ?? null,
           photos: photosOf(p.key)
@@ -759,6 +783,9 @@ export function ScanBillView({
                             </select>
                             <Input value={p.shade} onChange={(e) => setPart(l.key, p.key, { shade: e.target.value })} placeholder="Shade / design · കളർ" aria-label={`Line ${l.lineNo} part ${pi + 1} shade`} />
                             <Input type="number" inputMode="decimal" min={0} value={p.saleRate} onChange={(e) => setPart(l.key, p.key, { saleRate: e.target.value })} placeholder={`Sale rate ₹ ${l.unit === "piece" ? "/ pc" : "/ m"}`} aria-label={`Line ${l.lineNo} part ${pi + 1} sale rate`} className={cn(aboveMrp(n(p.saleRate), n(l.mrp) || null) && "border-warning")} />
+                            {l.unit === "piece" && (
+                              <Input type="number" inputMode="decimal" min={0} step="0.1" value={p.pieceMtr ?? ""} onChange={(e) => setPart(l.key, p.key, { pieceMtr: e.target.value })} placeholder="Length per piece (m)" aria-label={`Line ${l.lineNo} part ${pi + 1} length per piece`} />
+                            )}
                             {aboveMrp(n(p.saleRate), n(l.mrp) || null) && (
                               <p className="text-xs font-medium text-warning sm:col-span-2" data-testid={`line-${l.lineNo}-part-${pi + 1}-above-mrp`}>
                                 Sale rate ₹{p.saleRate} is above the MRP ₹{l.mrp} · വില MRP-യേക്കാൾ കൂടുതൽ
@@ -887,8 +914,111 @@ export function ScanBillView({
                         </div>
                       );
                     })()}
+                  {pieces[l.key] &&
+                    (() => {
+                      const pc = pieces[l.key];
+                      const set = (v: Partial<typeof pc>) => setPieces((m) => ({ ...m, [l.key]: { ...pc, ...v } }));
+                      const label = (x: Part) => {
+                        const f = x.fabricId ? fabrics.find((y) => y.id === x.fabricId) : null;
+                        return `${f ? `${f.code} — ${f.brand}${f.shade ? ` · ${f.shade}` : ""}` : x.brand || "new item"} · ${x.qty || 0} pcs`;
+                      };
+                      const src = l.parts.find((x) => x.key === pc.from) ?? null;
+                      const count = Math.floor(n(pc.count));
+                      const left = src ? Math.round(n(src.qty)) - count : 0;
+                      const apply = () => {
+                        if (!src) return void toast.error("Choose which item the pieces come from");
+                        if (!(count > 0)) return void toast.error("How many new items?");
+                        if (left < 0) return void toast.error(`${label(src)} has only ${src.qty} pcs`);
+                        if (!pc.brand.trim()) return void toast.error("Type the name / quality");
+                        if (!pc.composition) return void toast.error("Choose the composition");
+                        if (left === 0 && !window.confirm(`All ${count} pcs of ${label(src)} become new items — remove it from this bill?`)) return;
+                        const made = Array.from({ length: count }, () => ({ ...newPart(l, "1"), mode: "new" as const, brand: pc.brand.trim(), composition: pc.composition, saleRate: pc.saleRate, pieceMtr: pc.pieceMtr }));
+                        setLine(l.key, { parts: [...l.parts.flatMap((x) => (x.key !== src.key ? [x] : left > 0 ? [{ ...x, qty: String(left) }] : [])), ...made] });
+                        setPhotoOpen((o) => ({ ...o, ...Object.fromEntries(made.map((x) => [x.key, true])) }));
+                        setPieces((m) => {
+                          const next = { ...m };
+                          delete next[l.key];
+                          return next;
+                        });
+                        toast.success(`${count} new items added — add a photo to each (colour and Check / Stripe fill in from the photo)`);
+                      };
+                      return (
+                        <div className="grid gap-2 rounded-md border border-primary/40 bg-card p-3" data-testid={`line-${l.lineNo}-pieces`}>
+                          <p className="text-sm font-medium">
+                            New pieces · പുതിയ പീസുകൾ <span className="text-xs font-normal text-muted-foreground">— each piece becomes its own item (1 pc); then add its photo</span>
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <label className="grid gap-1 text-xs sm:col-span-2">
+                              Take the pieces from
+                              <select value={pc.from} onChange={(e) => set({ from: e.target.value })} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={`Line ${l.lineNo} pieces from`}>
+                                {l.parts.map((x) => (
+                                  <option key={x.key} value={x.key}>
+                                    {label(x)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <Input type="number" inputMode="numeric" min={1} step={1} value={pc.count} onChange={(e) => set({ count: e.target.value })} placeholder="How many new items" aria-label={`Line ${l.lineNo} new pieces count`} />
+                            <Input value={pc.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Name / quality" aria-label={`Line ${l.lineNo} new pieces name`} />
+                            <select value={pc.composition} onChange={(e) => set({ composition: e.target.value })} className={cn("h-9 rounded-md border bg-background px-2 text-sm", !pc.composition && "border-warning")} aria-label={`Line ${l.lineNo} new pieces composition`}>
+                              <option value="">Composition…</option>
+                              {compositions.map((c) => (
+                                <option key={c}>{c}</option>
+                              ))}
+                            </select>
+                            <Input type="number" inputMode="decimal" min={0} value={pc.saleRate} onChange={(e) => set({ saleRate: e.target.value })} placeholder="Sale rate ₹ / pc" aria-label={`Line ${l.lineNo} new pieces sale rate`} />
+                            <Input type="number" inputMode="decimal" min={0} step="0.1" value={pc.pieceMtr} onChange={(e) => set({ pieceMtr: e.target.value })} placeholder="Length per piece (m)" aria-label={`Line ${l.lineNo} new pieces length`} />
+                            <p className="self-center text-xs text-muted-foreground">MRP: {l.mrp ? `₹${l.mrp} (from the bill)` : "automatic from the sale rate"}</p>
+                          </div>
+                          {src && count > 0 && (
+                            <p className={cn("text-xs font-medium", left < 0 ? "text-destructive" : "text-success")} data-testid={`line-${l.lineNo}-pieces-preview`}>
+                              {left < 0 ? `Only ${src.qty} pcs there` : `${count} new items of 1 pc · ${label(src).replace(/ · [\d.]+ pcs$/, "")} keeps ${left} pcs`}
+                            </p>
+                          )}
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setPieces((m) => {
+                                  const next = { ...m };
+                                  delete next[l.key];
+                                  return next;
+                                })
+                              }
+                            >
+                              Cancel
+                            </Button>
+                            <Button type="button" size="sm" onClick={apply} disabled={!(count > 0)}>
+                              Add {count > 0 ? count : ""} new items
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1">
+                      {l.unit === "piece" && !pieces[l.key] && l.parts.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-testid={`line-${l.lineNo}-pieces-open`}
+                          onClick={() => {
+                            // from the item with the most pieces; name / rate / length as its new items already have
+                            const from = [...l.parts].sort((x, y) => n(y.qty) - n(x.qty))[0];
+                            const like = [...l.parts].reverse().find((x) => x.mode === "new") ?? null;
+                            const base = (like?.brand ?? l.name).replace(/\s+(check|stripe|print|plain)$/i, "");
+                            setPieces((m) => ({
+                              ...m,
+                              [l.key]: { count: "", brand: base, composition: like?.composition ?? (compositions.includes("Cotton") ? "Cotton" : ""), saleRate: like?.saleRate ?? "", pieceMtr: like?.pieceMtr ?? "", from: from.key },
+                            }));
+                          }}
+                        >
+                          <Layers /> New pieces · പുതിയ പീസുകൾ
+                        </Button>
+                      )}
                       <Button type="button" variant="ghost" size="sm" onClick={() => setLine(l.key, { parts: [...l.parts.map((x) => (l.parts.length === 1 ? { ...x, qty: String(got(l)) } : x)), newPart(l, "")] })}>
                         <Split /> Split into shades / designs
                       </Button>

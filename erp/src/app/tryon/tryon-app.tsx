@@ -51,6 +51,12 @@ const W = {
   usePhoto: ["ഈ ഫോട്ടോ മതി — ഉണ്ടാക്കുക", "Use this photo — create"],
   generating: ["നിങ്ങളുടെ ഷർട്ട് ഉണ്ടാക്കുന്നു…", "Making your shirt…"],
   generatingNote: ["ഏകദേശം 15 സെക്കൻഡ് — ഈ പേജ് അടയ്ക്കരുത്", "About 15 seconds — please keep this page open"],
+  sending: ["ഫോട്ടോ അയയ്ക്കുന്നു…", "Sending your photo…"],
+  sendingNote: ["ഈ പേജ് അടയ്ക്കരുത്", "Please keep this page open"],
+  sendingStuck: ["ഇന്റർനെറ്റ് വേഗത കുറവാണ് — അയയ്ക്കാൻ ശ്രമിക്കുന്നു", "The internet is slow — still trying to send"],
+  longer: ["പതിവിലും കുറച്ച് കൂടുതൽ സമയമെടുക്കുന്നു — ഈ പേജ് അടയ്ക്കരുത്", "Taking a little longer than usual — please keep this page open"],
+  offline: ["ഇന്റർനെറ്റ് കിട്ടുന്നില്ല. Wi-Fi അല്ലെങ്കിൽ മൊബൈൽ ഡാറ്റ നോക്കുക.", "No internet just now. Please check Wi-Fi or mobile data."],
+  stop: ["നിർത്തുക", "Stop"],
   save: ["സേവ് ചെയ്യുക", "Save"],
   share: ["WhatsApp-ൽ അയക്കുക", "Share on WhatsApp"],
   another: ["മറ്റൊരു തുണി നോക്കാം", "Try another fabric"],
@@ -81,6 +87,8 @@ const ERR: Record<string, readonly [string, string]> = {
   limit: ["ഇന്നത്തെ ട്രൈ-ഓൺ കഴിഞ്ഞു. നാളെ വീണ്ടും ശ്രമിക്കുക, അല്ലെങ്കിൽ കൗണ്ടറിൽ ചോദിക്കുക.", "Today's try-ons are used up. Please try again tomorrow, or ask at the counter."],
   network: ["ഇന്റർനെറ്റ് വേഗത കുറവാണ് അല്ലെങ്കിൽ കണക്ഷൻ പോയി. ഒന്നുകൂടി ശ്രമിക്കുക.", "The internet is slow or disconnected. Please try again."],
   timeout: ["ഇതിന് പതിവിലും സമയമെടുത്തു. ഒന്നുകൂടി ശ്രമിക്കുക.", "This took longer than usual. Please try again."],
+  // the photo had reached us, so the picture may have been made (and counted): never say "not counted" here
+  lost: ["ഫോട്ടോ അയച്ചു, പക്ഷേ മറുപടി കിട്ടിയില്ല. ഇന്റർനെറ്റ് നോക്കി ഒന്നുകൂടി ശ്രമിക്കുക.", "Your photo was sent, but the reply did not reach this phone. Please check the internet and try again."],
   busy: ["സിസ്റ്റം ഇപ്പോൾ തിരക്കിലാണ്. ഒരു മിനിറ്റ് കഴിഞ്ഞ് ശ്രമിക്കുക.", "The system is busy right now. Please try again in a minute."],
   blocked: ["ഈ ഫോട്ടോയിൽ നിന്ന് ഉണ്ടാക്കാൻ കഴിഞ്ഞില്ല. മുഖവും തോളും വ്യക്തമായി കാണുന്ന മറ്റൊരു ഫോട്ടോ എടുക്കുക.", "We could not create a preview from this photo. Please take another with your face and shoulders clearly visible."],
   bad_photo: ["ഫോട്ടോ തുറക്കാൻ കഴിഞ്ഞില്ല. മറ്റൊരു ഫോട്ടോ ശ്രമിക്കുക.", "We could not open that photo. Please try another one."],
@@ -128,6 +136,63 @@ const PANT_VARIANTS = ["Regular", "Loose model"];
 type Fabric = { id: number; code: string; name: string; colour: string | null; colourFamily: string | null; pattern: string | null; hex: string | null; rate: number; thumb: string; photo: string; /** pant cloth (Suiting) */ forPant?: boolean };
 type Step = "welcome" | "garment" | "fabric" | "pantFabric" | "consent" | "camera" | "preview" | "contact" | "generating" | "result" | "error";
 
+/* ───────────────────────── Sending ───────────────────────── */
+
+/** sent = share of the photo that has left the phone (0–1); 1 = all of it, the picture is being made */
+type Progress = { sent: number; stuck: boolean };
+class SendError extends Error {
+  constructor(readonly code: "network" | "lost") {
+    super(code);
+  }
+}
+/** nothing more of the photo has gone out for this long → give up; the server has not got it, so nothing is made or counted */
+const STALL_MS = 20_000;
+/** after the photo is sent: a little more than the server's own limit (120 s) */
+const REPLY_MS = 125_000;
+
+/** POST with upload progress (fetch cannot report it). Rejects early when the photo is not getting out. */
+function send(fd: FormData, onProgress: (p: Progress) => void, signal: AbortSignal) {
+  return new Promise<{ ok: boolean; [k: string]: unknown }>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    let sent = 0;
+    let last = Date.now();
+    const done = (f: () => void) => {
+      clearInterval(watch);
+      signal.removeEventListener("abort", stop);
+      f();
+    };
+    const giveUp = (code: SendError["code"]) => done(() => (reject(new SendError(code)), x.abort()));
+    const stop = () => giveUp(sent < 1 ? "network" : "lost");
+    const watch = setInterval(() => {
+      const idle = Date.now() - last;
+      if (sent < 1) {
+        if (idle > STALL_MS) giveUp("network");
+        else onProgress({ sent, stuck: idle > 6_000 });
+      } else if (idle > REPLY_MS) giveUp("lost");
+    }, 1000);
+    const moved = (to: number) => {
+      if (to <= sent) return;
+      sent = to;
+      last = Date.now();
+      onProgress({ sent, stuck: false });
+    };
+    x.upload.onprogress = (e) => e.lengthComputable && moved(Math.min(0.99, e.loaded / e.total));
+    x.upload.onload = () => moved(1);
+    x.onload = () =>
+      done(() => {
+        try {
+          resolve(JSON.parse(x.responseText));
+        } catch {
+          resolve({ ok: false, error: "generic" });
+        }
+      });
+    x.onerror = () => giveUp(sent < 1 ? "network" : "lost");
+    signal.addEventListener("abort", stop);
+    x.open("POST", "/api/tryon/generate");
+    x.send(fd);
+  });
+}
+
 /* ───────────────────────── App ───────────────────────── */
 
 export function TryOnApp({ phone, variants }: { phone: string; variants: string[] }) {
@@ -147,6 +212,8 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
   const [photo, setPhoto] = React.useState<{ blob: Blob; url: string } | null>(null);
   const [left, setLeft] = React.useState<{ left: number; limit: number } | null>(null);
   const [result, setResult] = React.useState<{ url: string } | null>(null);
+  const [progress, setProgress] = React.useState<Progress>({ sent: 0, stuck: false });
+  const stopper = React.useRef<AbortController | null>(null);
   const [error, setError] = React.useState<{ code: string; back: Step } | null>(null);
   const [want, setWant] = React.useState(false);
   /** why no try-on can be made now (Settings > Try-on: off / monthly cap / whole shop per day / this phone's limit) */
@@ -218,7 +285,9 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
     if (via === "web" && !who) return setStep("contact");
     if (blocked && blocked !== "limit") return fail(blocked, "result");
     if (left && left.left <= 0) return fail("limit", "result");
+    setProgress({ sent: 0, stuck: false });
     setStep("generating");
+    stopper.current = new AbortController();
     const fd = new FormData();
     fd.append("photo", blob, "photo.jpg");
     fd.append("fabricId", String(f.id));
@@ -239,8 +308,8 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
       }
     }
     try {
-      const r = await fetch("/api/tryon/generate", { method: "POST", body: fd, signal: AbortSignal.timeout(130_000) });
-      const j = await r.json().catch(() => ({ ok: false, error: "generic" }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const j = (await send(fd, setProgress, stopper.current.signal)) as any;
       if (typeof j.left === "number") setLeft({ left: j.left, limit: j.limit });
       if ("blocked" in j) setBlocked(j.blocked ?? null);
       if (j.error === "contact") return (setContact(null), setStep("contact"));
@@ -251,7 +320,10 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
       setWant(false);
       setStep("result");
     } catch (e) {
-      fail((e as Error).name === "TimeoutError" ? "timeout" : "network", "preview");
+      const why = e instanceof SendError ? e.code : "network";
+      // the picture may have been made all the same: show the true number left
+      if (why !== "network") void loadStatus();
+      fail(why, "preview");
     }
   };
 
@@ -554,7 +626,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
           )}
 
           {step === "generating" && fabric && (
-            <Generating lang={lang} t={t} fabric={fabric} variant={variant} styleText={stylesOn ? styleSummary(style, lang) + (withPant && pantFabric ? ` · ${lang === "ml" ? "പാന്റ്" : "Pant"} ${pantFabric.code}` : "") : null} />
+            <Generating progress={progress} onStop={() => stopper.current?.abort()} lang={lang} t={t} fabric={fabric} variant={variant} styleText={stylesOn ? styleSummary(style, lang) + (withPant && pantFabric ? ` · ${lang === "ml" ? "പാന്റ്" : "Pant"} ${pantFabric.code}` : "") : null} />
           )}
 
           {step === "result" && result && fabric && (
@@ -945,20 +1017,55 @@ function GalleryButton({ lang, t, onPhoto, onBad }: { lang: "ml" | "en"; t: (w: 
 }
 
 /**
- * The ~15 s wait: the chosen fabric fills the screen with its name and code, and a calm line with a moving bar.
- * No percentage — the model gives no progress, so none is invented.
+ * The wait. First the photo goes out (a real percentage); then the picture is made (~15 s): a calm line with a moving
+ * bar and no percentage — the model gives no progress, so none is invented. The chosen fabric fills the screen: its
+ * small picture at once, the large one only after the photo is sent so that the two do not share a slow connection.
  */
-function Generating({ lang, t, fabric, variant, styleText }: { lang: "ml" | "en"; t: (w: readonly [string, string]) => [string, string]; fabric: Fabric; variant: string | null; styleText?: string | null }) {
+function Generating({
+  progress,
+  onStop,
+  lang,
+  t,
+  fabric,
+  variant,
+  styleText,
+}: {
+  progress: Progress;
+  onStop: () => void;
+  lang: "ml" | "en";
+  t: (w: readonly [string, string]) => [string, string];
+  fabric: Fabric;
+  variant: string | null;
+  styleText?: string | null;
+}) {
+  const making = progress.sent >= 1;
   const [s, setS] = React.useState(0);
+  const [offline, setOffline] = React.useState(false);
+  const [large, setLarge] = React.useState(false);
   React.useEffect(() => {
+    if (!making) return;
     const i = setInterval(() => setS((x) => x + 1), 1000);
-    return () => clearInterval(i);
-  }, []);
+    // is the shop still reachable from this phone? (a small fixed file; two misses in a row = no)
+    let missed = 0;
+    const p = setInterval(() => {
+      fetch("/icons/icon-192.png", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(7_000) })
+        .then(() => (missed = 0))
+        .catch(() => missed++)
+        .finally(() => setOffline(missed >= 2));
+    }, 8_000);
+    return () => (clearInterval(i), clearInterval(p));
+  }, [making]);
+  const note = !making ? (progress.stuck ? W.sendingStuck : W.sendingNote) : offline ? W.offline : s > 35 ? W.longer : W.generatingNote;
+  const pct = Math.round(progress.sent * 100);
   const v = variant ? (lang === "ml" ? (VARIANT_ML[variant.toLowerCase()] ?? variant) : variant) : null;
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" data-testid="generating" role="status" aria-live="polite">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={fabric.photo} alt="" className="absolute inset-0 size-full object-cover" />
+      <img src={fabric.thumb} alt="" className="absolute inset-0 size-full object-cover" />
+      {making && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={fabric.photo} alt="" onLoad={() => setLarge(true)} className={cn("absolute inset-0 size-full object-cover transition-opacity duration-500", large ? "opacity-100" : "opacity-0")} />
+      )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/40" />
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <p className="font-display text-sm font-semibold tracking-[0.16em] opacity-90">SUXUS HERITAGE TAILOR</p>
@@ -973,13 +1080,24 @@ function Generating({ lang, t, fabric, variant, styleText }: { lang: "ml" | "en"
             </p>
           </div>
           <div className="h-1 overflow-hidden rounded-full bg-white/25">
-            <div className="h-1 w-1/3 rounded-full bg-gold" style={{ animation: "tryon-slide 1.6s ease-in-out infinite" }} />
+            {making ? (
+              <div className="h-1 w-1/3 rounded-full bg-gold" style={{ animation: "tryon-slide 1.6s ease-in-out infinite" }} />
+            ) : (
+              <div className="h-1 rounded-full bg-gold transition-[width] duration-300" style={{ width: `${Math.max(3, pct)}%` }} data-testid="sent-bar" />
+            )}
           </div>
           <div>
-            <p className={cn("text-lg font-medium", lang === "ml" && "font-ml")}>{t(W.generating)[0]}</p>
-            <p className={cn("text-sm opacity-80", lang === "en" && "font-ml")}>
-              {t(W.generatingNote)[0]} <span className="tabular-nums opacity-70">· {s} s</span>
+            <p className={cn("text-lg font-medium", lang === "ml" && "font-ml")}>
+              {t(making ? W.generating : W.sending)[0]} {!making && <span className="font-sans tabular-nums">{pct}%</span>}
             </p>
+            <p className={cn("text-sm opacity-80", lang === "en" && "font-ml")}>
+              {t(note)[0]} {making && <span className="tabular-nums opacity-70">· {s} s</span>}
+            </p>
+            {(offline || (!making && progress.stuck)) && (
+              <button type="button" onClick={onStop} className={cn("mt-3 min-h-11 rounded-xl border border-white/50 px-5 text-sm font-medium", lang === "ml" && "font-ml")} data-testid="stop">
+                {t(W.stop)[0]}
+              </button>
+            )}
           </div>
         </div>
       </div>

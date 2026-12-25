@@ -20,7 +20,7 @@ import { ListSelect, SearchSelect } from "@/components/app/search-select";
 import { deleteFabric, saveFabric, setCollection, type FabricInput } from "@/lib/actions/fabrics";
 import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { aboveMrp, autoMrp } from "@/lib/mrp";
-import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
+import { cn, codePrefix, fmtDate, num, rupees, today } from "@/lib/utils";
 import type { FabricRow } from "@/lib/queries";
 import { PhotoPicker, photosFrom, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ColourSuggestion } from "@/lib/colour-detect";
@@ -449,6 +449,8 @@ export function FabricSheet({
 
   const set = <K extends keyof FabricInput>(k: K, val: FabricInput[K]) => setV((s) => (s ? { ...s, [k]: val } : s));
   const prefix = compositions.find((c) => c.name === v.composition)?.prefix ?? "OTH";
+  // the code says one composition, the fabric is another (a scanned bill saved lycra as LIN-028)
+  const recodeTo = v.id && row && showCost && prefix !== "OTH" && codePrefix(row.code) !== prefix ? prefix : null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -458,10 +460,11 @@ export function FabricSheet({
     start(async () => {
       const r = await saveFabric({
         ...v,
+        recode: !!recodeTo && !!v.recode,
         photos: photosEnabled ? photos.map((p) => ({ url: p.url!, thumb: p.thumb!, original: p.original ?? null, log: p.analysis ? logOf(p.analysis) : null })) : undefined,
       });
       if (!r.ok) return void toast.error(r.error);
-      toast.success(v.id ? "Fabric updated" : `Fabric ${r.data.code} added`);
+      toast.success(v.id ? (row && r.data.code !== row.code ? `Code changed: ${row.code} → ${r.data.code}` : "Fabric updated") : `Fabric ${r.data.code} added`);
       onSaved();
       onClose();
     });
@@ -532,8 +535,20 @@ export function FabricSheet({
             <Field label="Brand / Quality" ml="ബ്രാൻഡ്" required className="sm:col-span-2">
               <Input value={v.brand} onChange={(e) => set("brand", e.target.value)} autoFocus required placeholder="e.g. Raymond Linen 60s" />
             </Field>
-            <Field label="Composition" ml="ഘടന" required hint={v.id ? "Code stays the same after creation" : undefined}>
+            <Field label="Composition" ml="ഘടന" required hint={v.id && !recodeTo ? "The code stays the same" : undefined}>
               <ListSelect items={[...new Set([...compositions.map((c) => c.name), ...(v.composition ? [v.composition] : [])])]} value={v.composition} onChange={(c) => set("composition", c ?? "Other")} />
+              {recodeTo && (
+                <label className="mt-2 flex items-start gap-2 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2 text-xs">
+                  <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={!!v.recode} onChange={(e) => set("recode", e.target.checked)} data-testid="recode" />
+                  <span>
+                    <span className="block font-medium">
+                      Change the code {row!.code} to {recodeTo}-xxx
+                    </span>
+                    <span className="ml block">കോഡ് {recodeTo} ആക്കുക</span>
+                    <span className="block text-muted-foreground">Stock, bills and photos stay. Print a new label if one is already on the roll.</span>
+                  </span>
+                </label>
+              )}
             </Field>
             <Field label="Type" ml="തരം">
               <ListSelect items={lists.fabricType} value={v.type} onChange={(c) => set("type", c)} allowClear />

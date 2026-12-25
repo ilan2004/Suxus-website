@@ -13,7 +13,7 @@ import { can } from "@/lib/permissions";
 import { PATTERNS } from "@/lib/fabric-patterns";
 import { getSetting } from "@/lib/settings";
 import { autoMrp } from "@/lib/mrp";
-import { round2 } from "@/lib/utils";
+import { codePrefix, round2 } from "@/lib/utils";
 import { fail, money, ok, optDate, optId, optText, zodError, type Result } from "./util";
 import { createUploadTargets, deletePhotos, isOurPhotoUrl, storageMode, type UploadTarget } from "@/lib/storage";
 
@@ -81,6 +81,8 @@ const FabricInput = z.object({
   dominantHex: HEX.nullable().optional(),
   secondaryHexes: z.array(HEX).max(2).optional(),
   colourSources: z.array(z.enum(["auto", "hand"])).max(3).optional(),
+  /** Edit: also give it a new code that fits the composition (LIN-028 → PCL-026) */
+  recode: z.boolean().optional(),
 });
 export type FabricInput = z.input<typeof FabricInput>;
 
@@ -88,7 +90,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   const user = await requireUser();
   const parsed = FabricInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
-  const { id, photos, ...all } = parsed.data;
+  const { id, photos, recode, ...all } = parsed.data;
   if (all.unit === "piece" && !Number.isInteger(all.purchaseMtr)) return fail("Pieces are whole numbers — enter the count without decimals");
   // MRP: typed (kept as it is; a supplier's MRP stays "supplier" while unchanged), or automatic from the selling price
   const shop = await getSetting("shop");
@@ -144,9 +146,13 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
       await deletePhotos([...before.photoUrls, ...before.thumbUrls, ...before.originals.filter((u): u is string => !!u)].filter((u) => !keep.has(u)));
     }
     await audit(db, user, "update", "fabric", row.id, row.code);
+    if (recode) {
+      if (!can(user.role, "costs")) return fail("Saved, but only the owner can change the code");
+      const code = await newCodeFor(user, row);
+      if (code) row = { ...row, code };
+    }
   } else {
-    const comps = await getSetting("compositions");
-    const prefix = comps.find((c) => c.name === d.composition)?.prefix ?? "OTH";
+    const prefix = (await prefixFor(d.composition)) ?? "OTH";
     const code = `${prefix}-${pad(await nextNumber(db, `fabric:${prefix}`), 3)}`;
     [row] = await db.insert(schema.fabrics).values({ ...d, code }).returning();
     await audit(db, user, "create", "fabric", row.id, `${row.code} ${row.brand}`);
@@ -160,6 +166,37 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   revalidatePath("/capital");
   revalidatePath("/settings");
   return ok({ id: row.id, code: row.code });
+}
+
+const prefixFor = async (composition: string) => (await getSetting("compositions")).find((c) => c.name === composition)?.prefix ?? null;
+
+/**
+ * A new code for a fabric whose code does not fit its composition (a scanned bill saved lycra as LIN-028 → PCL-026).
+ * Only the code changes: bills, stock, photos and orders hang on the fabric's id. Website orders keep the code itself,
+ * so those are moved along. Returns null when the code already fits.
+ */
+async function newCodeFor(user: Awaited<ReturnType<typeof requireUser>>, f: { id: number; code: string; composition: string | null }): Promise<string | null> {
+  const prefix = f.composition ? await prefixFor(f.composition) : null;
+  if (!prefix || codePrefix(f.code) === prefix) return null;
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    // a number that is really free, also when the counter fell behind (restored backup, import)
+    let code = "";
+    do code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
+    while ((await tx.select({ id: schema.fabrics.id }).from(schema.fabrics).where(eq(schema.fabrics.code, code))).length);
+    await tx.update(schema.fabrics).set({ code }).where(eq(schema.fabrics.id, f.id));
+    const orders = await tx
+      .select({ id: schema.webOrders.id, items: schema.webOrders.items })
+      .from(schema.webOrders)
+      .where(sql`${schema.webOrders.items} @> ${JSON.stringify([{ fabricCode: f.code }])}::jsonb`);
+    for (const o of orders)
+      await tx
+        .update(schema.webOrders)
+        .set({ items: (o.items as { fabricCode?: string }[]).map((i) => (i.fabricCode === f.code ? { ...i, fabricCode: code } : i)) })
+        .where(eq(schema.webOrders.id, o.id));
+    await audit(tx, user, "update", "fabric", f.id, `Code ${f.code} → ${code}`);
+    return code;
+  });
 }
 
 /** The name as already used by other fabrics ("european pure linen" → "European Pure Linen"), so one collection never becomes two. */

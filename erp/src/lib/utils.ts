@@ -78,3 +78,6 @@ export function resolvePeriod(sp: { from?: string; to?: string }) {
   const t = today();
   return { from: ok(sp.from) ? sp.from! : monthStart(t), to: ok(sp.to) ? sp.to! : monthEnd(t) };
 }
+
+/** LIN-028 → LIN */
+export const codePrefix = (code: string) => code.replace(/-[^-]*$/, "");

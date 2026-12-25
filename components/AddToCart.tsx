@@ -6,7 +6,7 @@ import { waLink } from "@/lib/site";
 
 /**
  * How much to add: cloth in pieces by the piece; cloth by the metre starts at 1.6 m (one shirt), 3.2 m (two) or any
- * length from 1 m, in 0.1 m steps — never more than is in stock. The metres in stock are not shown (a small number
+ * length from 1 m, in 0.1 m steps — never more than is in stock. The quantity in stock is not shown (a small number
  * makes the shop look short of cloth); someone who asks for more is pointed to WhatsApp.
  */
 export function AddToCart({ code, unit, available, pieceMtr, compact }: { code: string; unit?: "metre" | "piece"; available: number; pieceMtr?: number | null; compact?: boolean }) {
@@ -28,7 +28,11 @@ export function AddToCart({ code, unit, available, pieceMtr, compact }: { code: 
           {piece ? (
             <label>
               Pieces{pieceMtr ? ` (${pieceMtr} m each)` : ""}
-              <input type="number" min={1} max={available} step={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(available, Math.round(Number(e.target.value) || 1))))} aria-label="Pieces" />
+              <input type="number" min={1} step={1} value={qty} onChange={(e) => {
+                const want = Math.round(Number(e.target.value) || 1);
+                setMore(want > available);
+                setQty(Math.max(1, Math.min(available, want)));
+              }} aria-label="Pieces" />
             </label>
           ) : (
             <>
@@ -55,10 +59,9 @@ export function AddToCart({ code, unit, available, pieceMtr, compact }: { code: 
               </label>
             </>
           )}
-          {piece && <span className="atc-left">{available} in stock</span>}
           {more && (
             <span className="atc-left" role="status">
-              Need a longer length? <a href={waLink(`SUXUS | Heritage Tailor — I need a longer length of ${code}.`)}>Ask us on WhatsApp</a>
+              {piece ? "Need more pieces?" : "Need a longer length?"} <a href={waLink(`SUXUS | Heritage Tailor — I need ${piece ? "more pieces" : "a longer length"} of ${code}.`)}>Ask us on WhatsApp</a>
             </span>
           )}
         </div>

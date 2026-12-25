@@ -71,6 +71,7 @@ export type ComboCard = {
   photo: string | null;
   bucket: Bucket;
   bucketMl: string;
+  bucketEn: string;
   reason: { ml: string; en: string };
   occasion: { ml: string; en: string };
   estimate: ReturnType<typeof setEstimate>;
@@ -98,6 +99,7 @@ export async function combosFor(fabricId: number, sleeve: "full" | "half" = "ful
     photo: f.photoUrls[0] || null,
     bucket,
     bucketMl: BUCKET_LABEL[bucket].ml,
+    bucketEn: BUCKET_LABEL[bucket].en,
     reason: { ml, en },
     occasion: OCCASION_LABEL[occasion],
     estimate: setEstimate({ shirtRate: shirt.saleRate, trouserRate: f.saleRate, shirtMtr, pantMtr: minMtr, shirtStitch, pantStitch }),

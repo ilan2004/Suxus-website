@@ -63,10 +63,10 @@ export function ComboRow({
                 <>
                   <span className="relative block aspect-square w-full overflow-hidden rounded-lg border" style={{ background: c.hex ?? "#ddd" }}>
                     {c.thumb && <img src={c.thumb} alt="" className="size-full object-cover" loading="lazy" />}
-                    <span className={cn("absolute top-1 left-1 rounded-full bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white", "font-ml")}>{c.occasion.ml}</span>
+                    <span className={cn("absolute top-1 left-1 rounded-full bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white", lang === "ml" && "font-ml")}>{c.occasion[lang]}</span>
                   </span>
                   <span className="block font-mono text-[11px] text-muted-foreground">{c.code}</span>
-                  <span className={cn("block truncate text-xs font-medium", lang === "ml" && "font-ml")}>{c.colour || c.bucketMl}</span>
+                  <span className={cn("block truncate text-xs font-medium", lang === "ml" && "font-ml")}>{c.colour || (lang === "ml" ? c.bucketMl : c.bucketEn)}</span>
                   <span className={cn("block text-[11px] leading-snug", lang === "ml" && "font-ml")}>{lang === "ml" ? c.reason.ml : c.reason.en}</span>
                 </>
               );
@@ -110,7 +110,7 @@ export function ComboDetail({ c, lang, onClose, closeWord, action }: { c: ComboC
           <p className="font-mono text-xs text-muted-foreground">{c.code}</p>
           <p className="text-lg font-semibold">{c.name}</p>
           <p className={cn("text-sm", lang === "ml" && "font-ml")}>
-            {c.colour || c.bucketMl} · <span className="font-ml">{c.occasion.ml}</span>
+            {c.colour || (lang === "ml" ? c.bucketMl : c.bucketEn)} · {c.occasion[lang]}
             {c.rate > 0 && (
               <>
                 {" "}

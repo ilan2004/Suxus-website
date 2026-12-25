@@ -7,7 +7,7 @@ import { ComboDetail, ComboRow } from "@/components/combo-row";
 import type { ComboCard } from "@/lib/combo-server";
 import { DEFAULT_STYLE, POCKETS, SLEEVES, TUCKS, sleeveOfVariantName, styleSummary, variantOfSleeve, type TryonStyle } from "@/lib/tryon-style";
 
-/* ───────────────────────── Words (Malayalam first, English second) ───────────────────────── */
+/* ───────────────────────── Words [Malayalam, English] ───────────────────────── */
 
 const W = {
   welcome: ["ഞങ്ങളുടെ തുണിയിൽ തയ്ച്ച ഷർട്ട് നിങ്ങളുടെ ഫോട്ടോയിൽ കാണാം", "See a shirt in our fabric on yourself"],
@@ -110,6 +110,9 @@ const ERR: Record<string, readonly [string, string]> = {
   ],
 };
 const isWebBlock = (code: string | null | undefined) => code === "web_limit" || code === "web_day";
+const LANG_KEY = "suxus_tryon_lang";
+/** both lines on one: "ml · en", or English alone */
+const both = (w: readonly [string, string]) => w.filter(Boolean).join(" · ");
 const CODE_KEY = "suxus_tryon_code";
 const readCode = () => {
   try {
@@ -196,9 +199,26 @@ function send(fd: FormData, onProgress: (p: Progress) => void, signal: AbortSign
 /* ───────────────────────── App ───────────────────────── */
 
 export function TryOnApp({ phone, variants }: { phone: string; variants: string[] }) {
-  const [lang, setLang] = React.useState<"ml" | "en">("ml");
-  /** [primary, secondary] in the chosen language order */
-  const t = (w: readonly [string, string]): [string, string] => (lang === "ml" ? [w[0], w[1]] : [w[1], w[0]]);
+  // English first; Malayalam is one tap away, and this phone keeps the choice
+  const [lang, setLang] = React.useState<"ml" | "en">("en");
+  React.useEffect(() => {
+    try {
+      if (localStorage.getItem(LANG_KEY) === "ml") setLang("ml");
+    } catch {
+      /* private window: English */
+    }
+  }, []);
+  const switchLang = () => {
+    const to = lang === "ml" ? "en" : "ml";
+    setLang(to);
+    try {
+      localStorage.setItem(LANG_KEY, to);
+    } catch {
+      /* private window: for this visit only */
+    }
+  };
+  /** [main line, small second line]: Malayalam with the English below it; English stands alone */
+  const t = (w: readonly [string, string]): [string, string] => (lang === "ml" ? [w[0], w[1]] : [w[1], ""]);
   const [step, setStep] = React.useState<Step>("welcome");
   const [variant, setVariant] = React.useState<string | null>(null);
   const [fabric, setFabric] = React.useState<Fabric | null>(null);
@@ -335,7 +355,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
         </>
       ) : (
         <>
-          {left.left} of {left.limit} try-ons left · <span className="font-ml">ഇന്ന് {left.limit}-ൽ {left.left} ബാക്കി</span>
+          {left.left} of {left.limit} try-ons left
         </>
       )}
     </p>
@@ -354,7 +374,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
           </div>
           <button
             type="button"
-            onClick={() => setLang((l) => (l === "ml" ? "en" : "ml"))}
+            onClick={switchLang}
             className="shrink-0 rounded-full border bg-card px-3 py-1.5 text-sm font-medium"
             aria-label="Language"
             data-testid="lang-toggle"
@@ -375,7 +395,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
                 <div className="grid gap-3">
                   <div className="rounded-2xl border bg-card p-4" data-testid="tryon-closed">
                     <p className={cn("text-lg leading-relaxed", lang === "ml" && "font-ml")}>{t(errOf(blocked))[0]}</p>
-                    <p className={cn("mt-1 text-sm text-muted-foreground", lang === "en" && "font-ml")}>{t(errOf(blocked))[1]}</p>
+                    <p className="empty:hidden mt-1 text-sm text-muted-foreground">{t(errOf(blocked))[1]}</p>
                   </div>
                   {isWebBlock(blocked) && <WebCode lang={lang} whatsapp={whatsapp} onCode={loadStatus} />}
                 </div>
@@ -482,7 +502,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
               <Title w={t(W.consentTitle)} lang={lang} />
               <div className="rounded-2xl border bg-card p-4" data-testid="consent">
                 <p className={cn("text-base leading-relaxed", lang === "ml" && "font-ml")}>{t(W.consent)[0]}</p>
-                <p className={cn("mt-2 text-sm text-muted-foreground", lang === "en" && "font-ml")}>{t(W.consent)[1]}</p>
+                <p className="empty:hidden mt-2 text-sm text-muted-foreground">{t(W.consent)[1]}</p>
               </div>
               <Big onClick={() => setStep("camera")} testid="agree">
                 <Camera className="size-5" /> <Label w={t(W.agree)} lang={lang} />
@@ -558,7 +578,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
                     </button>
                   )}
                   <button type="button" onClick={() => setStep("camera")} className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground underline">
-                    <RefreshCw className="size-3" /> {t(W.retake).join(" · ")}
+                    <RefreshCw className="size-3" /> {both(t(W.retake))}
                   </button>
                 </div>
               </div>
@@ -642,13 +662,13 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
               )}
               {resultStyle?.tuck === "tucked" && (
                 <p className={cn("rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground", lang === "ml" && "font-ml")} data-testid="tuck-note">
-                  {t(W.tuckNote)[0]} <span className={cn(lang === "ml" ? "font-sans" : "font-ml")}>· {t(W.tuckNote)[1]}</span>
+                  {both(t(W.tuckNote))}
                 </p>
               )}
               {!resultPant && <Combos fabricId={fabric.id} sleeve={resultStyle?.sleeve ?? variant} lang={lang} closeWord={t(W.close)[0]} />}
               <p className="rounded-xl bg-muted px-3 py-2 text-sm" data-testid="disclaimer">
                 <span className={cn("block", lang === "ml" && "font-ml")}>{t(W.disclaimer)[0]}</span>
-                <span className={cn("block text-xs text-muted-foreground", lang === "en" && "font-ml")}>{t(W.disclaimer)[1]}</span>
+                <span className="empty:hidden block text-xs text-muted-foreground">{t(W.disclaimer)[1]}</span>
               </p>
               <TvChoice key={result.url} lang={lang} t={t} image={result.url} />
               {want ? (
@@ -662,7 +682,7 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
                 <Big variant="outline" onClick={() => void saveImage(result.url, fabric.code)}>
                   <Download className="size-5" /> <Label w={t(W.save)} lang={lang} small />
                 </Big>
-                <Big variant="outline" onClick={() => void shareImage(result.url, fabric, phone, resultStyle, resultPant?.f ?? null)}>
+                <Big variant="outline" onClick={() => void shareImage(result.url, fabric, phone, resultStyle, resultPant?.f ?? null, lang)}>
                   <WhatsAppIcon /> <Label w={t(W.share)} lang={lang} small />
                 </Big>
               </div>
@@ -681,8 +701,8 @@ export function TryOnApp({ phone, variants }: { phone: string; variants: string[
                 <X className="size-8" />
               </div>
               <p className={cn("text-lg leading-relaxed font-medium", lang === "ml" && "font-ml")}>{t(errOf(error.code))[0]}</p>
-              <p className={cn("text-sm text-muted-foreground", lang === "en" && "font-ml")}>{t(errOf(error.code))[1]}</p>
-              {NOT_COUNTED.has(error.code) && <p className="text-xs text-muted-foreground">{t(W.notCounted).join(" · ")}</p>}
+              <p className="empty:hidden text-sm text-muted-foreground">{t(errOf(error.code))[1]}</p>
+              {NOT_COUNTED.has(error.code) && <p className="text-xs text-muted-foreground">{both(t(W.notCounted))}</p>}
               {counter}
               {!["limit", "unavailable", "off", "shop_limit", "budget", "web_limit", "web_day"].includes(error.code) && (
                 <Big
@@ -755,11 +775,11 @@ function FabricStep({
   return (
     <div className="grid gap-3">
       <Title w={t(title)} lang={lang} />
-      {!err && fabrics && fabrics.length === 0 && emptyNote && <p className={cn("py-6 text-center", lang === "ml" && "font-ml")}>{t(emptyNote).join(" · ")}</p>}
+      {!err && fabrics && fabrics.length === 0 && emptyNote && <p className={cn("py-6 text-center", lang === "ml" && "font-ml")}>{both(t(emptyNote))}</p>}
       {err ? (
         <div className="grid gap-3 py-6 text-center" data-testid="tryon-error">
           <p className={cn("text-lg font-medium", lang === "ml" && "font-ml")}>{t(errOf(err))[0]}</p>
-          <p className="text-sm text-muted-foreground">{t(errOf(err))[1]}</p>
+          <p className="empty:hidden text-sm text-muted-foreground">{t(errOf(err))[1]}</p>
           {err !== "no_fabrics" && (
             <Big onClick={onRetry}>
               <RefreshCw className="size-5" /> <Label w={t(W.retry)} lang={lang} />
@@ -774,7 +794,7 @@ function FabricStep({
         <>
           <label className="flex h-12 items-center gap-2 rounded-xl border bg-card px-3">
             <Search className="size-5 text-muted-foreground" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t(W.search).join(" · ")} className="h-full flex-1 bg-transparent text-base outline-none" aria-label="Search fabrics" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={both(t(W.search))} className="h-full flex-1 bg-transparent text-base outline-none" aria-label="Search fabrics" />
           </label>
           {(families.length > 1 || patterns.length > 1) && (
             <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
@@ -793,7 +813,7 @@ function FabricStep({
               ))}
             </div>
           )}
-          {shown.length === 0 && <p className="py-8 text-center text-muted-foreground">{t(W.noMatch).join(" · ")}</p>}
+          {shown.length === 0 && <p className="py-8 text-center text-muted-foreground">{both(t(W.noMatch))}</p>}
           <div className="grid grid-cols-2 gap-3" data-testid="fabric-grid">
             {shown.map((f) => (
               <button key={f.id} type="button" onClick={() => onPick(f)} className="overflow-hidden rounded-2xl border bg-card text-left shadow-xs active:scale-[.98]" data-testid="fabric-card">
@@ -969,7 +989,7 @@ function CameraStep({
           <SwitchCamera className="size-7" />
           <span className="flex flex-col text-left leading-tight landscape:hidden">
             <span className={cn("text-sm font-semibold", lang === "ml" && "font-ml")}>{t(front ? W.toBack : W.toFront)[0]}</span>
-            <span className={cn("text-[10px] opacity-80", lang === "en" && "font-ml")}>{t(front ? W.toBack : W.toFront)[1]}</span>
+            <span className="empty:hidden text-[10px] opacity-80">{t(front ? W.toBack : W.toFront)[1]}</span>
           </span>
         </button>
         <p className={cn("absolute inset-x-0 bottom-2 px-3 text-center text-sm text-white drop-shadow landscape:text-[11px]", lang === "ml" && "font-ml")}>{t(W.standHint)[0]}</p>
@@ -1090,7 +1110,7 @@ function Generating({
             <p className={cn("text-lg font-medium", lang === "ml" && "font-ml")}>
               {t(making ? W.generating : W.sending)[0]} {!making && <span className="font-sans tabular-nums">{pct}%</span>}
             </p>
-            <p className={cn("text-sm opacity-80", lang === "en" && "font-ml")}>
+            <p className="text-sm opacity-80">
               {t(note)[0]} {making && <span className="tabular-nums opacity-70">· {s} s</span>}
             </p>
             {(offline || (!making && progress.stuck)) && (
@@ -1135,7 +1155,7 @@ function TvChoice({ lang, t, image }: { lang: "ml" | "en"; t: (w: readonly [stri
             <Tv className="size-5 shrink-0 text-primary" />
             <span>
               <span className={cn("block font-semibold", lang === "ml" && "font-ml")}>{t(W.tvOn)[0]}</span>
-              <span className="block text-xs text-muted-foreground">{t(W.tvOn)[1]}</span>
+              <span className="empty:hidden block text-xs text-muted-foreground">{t(W.tvOn)[1]}</span>
             </span>
           </p>
           <button type="button" onClick={() => void set(false)} disabled={busy} className="min-h-11 shrink-0 rounded-xl border bg-card px-3 text-sm font-medium" data-testid="tv-remove">
@@ -1148,7 +1168,7 @@ function TvChoice({ lang, t, image }: { lang: "ml" | "en"; t: (w: readonly [stri
           <span className="min-w-0 flex-1">
             <span className={cn("block font-semibold", lang === "ml" && "font-ml")}>{t(W.tvShow)[0]}</span>
             <span className="block text-xs text-muted-foreground">
-              {t(W.tvShow)[1]} · {t(W.tvShowNote)[0]}
+              {both([t(W.tvShow)[1], t(W.tvShowNote)[0]])}
             </span>
           </span>
           <span className="h-7 w-12 shrink-0 rounded-full bg-muted p-0.5" aria-hidden>
@@ -1156,7 +1176,7 @@ function TvChoice({ lang, t, image }: { lang: "ml" | "en"; t: (w: readonly [stri
           </span>
         </button>
       )}
-      {failed && <p className="mt-1 text-xs text-destructive">{t(ERR.generic).join(" · ")}</p>}
+      {failed && <p className="mt-1 text-xs text-destructive">{both(t(ERR.generic))}</p>}
     </div>
   );
 }
@@ -1188,22 +1208,22 @@ function WantForm({ lang, t, fabric, image }: { lang: "ml" | "en"; t: (w: readon
     return (
       <div className="rounded-2xl border-2 border-gold bg-gold/15 p-4 text-center" data-testid="want-done">
         <p className={cn("text-lg font-semibold", lang === "ml" && "font-ml")}>{t(W.thanks)[0]}</p>
-        <p className="text-xs text-muted-foreground">{t(W.thanks)[1]}</p>
+        <p className="empty:hidden text-xs text-muted-foreground">{t(W.thanks)[1]}</p>
         <p className="mt-3 font-display text-3xl font-semibold">{fabric.code}</p>
         <p className="text-sm">{fabric.name}</p>
         <p className={cn("mt-2 font-semibold", lang === "ml" && "font-ml")}>{t(W.wantNote)[0]}</p>
-        <p className="text-xs text-muted-foreground">{t(W.wantNote)[1]}</p>
+        <p className="empty:hidden text-xs text-muted-foreground">{t(W.wantNote)[1]}</p>
       </div>
     );
   return (
     <div className="grid gap-2 rounded-2xl border-2 border-gold bg-gold/10 p-4" data-testid="want-form">
       <p className={cn("font-semibold", lang === "ml" && "font-ml")}>{t(W.wantAsk)[0]}</p>
-      <p className="-mt-1 text-xs text-muted-foreground">{t(W.wantAsk)[1]}</p>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t(W.name).join(" · ")} autoComplete="name" aria-label="Name" className="h-12 rounded-xl border bg-card px-3 text-base" />
-      <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t(W.phone).join(" · ")} inputMode="tel" autoComplete="tel" aria-label="Phone" className="h-12 rounded-xl border bg-card px-3 text-base tabular-nums" />
+      <p className="empty:hidden -mt-1 text-xs text-muted-foreground">{t(W.wantAsk)[1]}</p>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={both(t(W.name))} autoComplete="name" aria-label="Name" className="h-12 rounded-xl border bg-card px-3 text-base" />
+      <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={both(t(W.phone))} inputMode="tel" autoComplete="tel" aria-label="Phone" className="h-12 rounded-xl border bg-card px-3 text-base tabular-nums" />
       {err && (
         <p className="text-sm text-destructive" data-testid="want-error">
-          <span className={cn(lang === "ml" && "font-ml")}>{t(err)[0]}</span> · <span className="text-xs">{t(err)[1]}</span>
+          <span className={cn(lang === "ml" && "font-ml")}>{both(t(err))}</span>
         </p>
       )}
       <Big variant="gold" onClick={() => void send()} disabled={state === "sending"} testid="want-send">
@@ -1309,11 +1329,11 @@ function ContactStep({ lang, t, onBack, onDone }: { lang: "ml" | "en"; t: (w: re
       <Title w={t(W.contactTitle)} lang={lang} />
       <p className={cn("text-sm leading-relaxed text-muted-foreground", ml && "font-ml")}>{t(W.contactWhy)[0]}</p>
       <label className="grid gap-1">
-        <span className={cn("text-sm font-medium", ml && "font-ml")}>{t(W.contactName).join(" · ")}</span>
+        <span className={cn("text-sm font-medium", ml && "font-ml")}>{both(t(W.contactName))}</span>
         <input value={name} onChange={(e) => (setName(e.target.value), setBad(false))} autoComplete="name" maxLength={80} className="h-12 rounded-xl border bg-card px-3 text-lg" data-testid="contact-name" />
       </label>
       <label className="grid gap-1">
-        <span className={cn("text-sm font-medium", ml && "font-ml")}>{t(W.contactPhone).join(" · ")}</span>
+        <span className={cn("text-sm font-medium", ml && "font-ml")}>{both(t(W.contactPhone))}</span>
         <input
           value={phone}
           onChange={(e) => (setPhone(e.target.value), setBad(false))}
@@ -1344,7 +1364,7 @@ function WebCode({ lang, whatsapp, onCode }: { lang: "ml" | "en"; whatsapp: stri
   const [busy, setBusy] = React.useState(false);
   const [bad, setBad] = React.useState(false);
   const ml = lang === "ml";
-  const text = "SUXUS Heritage Tailor — ട്രൈ-ഓൺ കോഡ് വേണം / I would like a try-on code.";
+  const text = `SUXUS Heritage Tailor — ${ml ? "ട്രൈ-ഓൺ കോഡ് വേണം / " : ""}I would like a try-on code.`;
   return (
     <div className="grid gap-3 rounded-2xl border bg-card p-4 text-left" data-testid="web-code">
       {whatsapp && (
@@ -1371,7 +1391,7 @@ function WebCode({ lang, whatsapp, onCode }: { lang: "ml" | "en"; whatsapp: stri
         }}
       >
         <label className={cn("text-sm font-medium", ml && "font-ml")} htmlFor="tryon-code">
-          {ml ? "കോഡ് ഉണ്ടോ? · Have a code?" : "Have a code? · കോഡ് ഉണ്ടോ?"}
+          {ml ? "കോഡ് ഉണ്ടോ? · Have a code?" : "Have a code?"}
         </label>
         <div className="flex gap-2">
           <input
@@ -1391,7 +1411,7 @@ function WebCode({ lang, whatsapp, onCode }: { lang: "ml" | "en"; whatsapp: stri
         </div>
         {bad && (
           <p className={cn("text-sm text-destructive", ml && "font-ml")} data-testid="code-bad">
-            {ml ? "ഈ കോഡ് ശരിയല്ല, അല്ലെങ്കിൽ തീർന്നു. · This code is not valid or is used up." : "This code is not valid or is used up. · ഈ കോഡ് ശരിയല്ല, അല്ലെങ്കിൽ തീർന്നു."}
+            {ml ? "ഈ കോഡ് ശരിയല്ല, അല്ലെങ്കിൽ തീർന്നു. · This code is not valid or is used up." : "This code is not valid or is used up."}
           </p>
         )}
       </form>
@@ -1412,12 +1432,13 @@ function MiniFabric({ f, label, onClick }: { f: Fabric; label: string; onClick: 
   );
 }
 
-/** One single-select row of chips (Malayalam first). */
+/** One single-select row of chips . */
 function ChipRow<T extends string>({ title, lang, items, value, onChange, testid, compact = false }: { title: [string, string]; lang: "ml" | "en"; items: { v: T; ml: string; en: string }[]; value: T; onChange: (v: T) => void; testid: string; compact?: boolean }) {
   return (
     <div className={cn("grid", compact ? "gap-0.5" : "gap-1")} data-testid={testid}>
       <p className="text-xs text-muted-foreground">
-        <span className={cn(lang === "ml" && "font-ml font-medium text-foreground")}>{lang === "ml" ? title[0] : title[1]}</span> · <span className={cn(lang === "en" && "font-ml")}>{lang === "ml" ? title[1] : title[0]}</span>
+        <span className={cn(lang === "ml" && "font-ml font-medium text-foreground")}>{lang === "ml" ? title[0] : title[1]}</span>
+        {lang === "ml" && <> · {title[1]}</>}
       </p>
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={title[1]}>
         {items.map((x) => (
@@ -1442,7 +1463,7 @@ function Title({ w, lang, big }: { w: [string, string]; lang: "ml" | "en"; big?:
   return (
     <div>
       <h1 className={cn("leading-tight font-semibold", big ? "text-2xl" : "text-xl", lang === "ml" ? "font-ml" : "font-display")}>{w[0]}</h1>
-      <p className={cn("text-sm text-muted-foreground", lang === "en" && "font-ml")}>{w[1]}</p>
+      <p className="empty:hidden text-sm text-muted-foreground">{w[1]}</p>
     </div>
   );
 }
@@ -1450,7 +1471,7 @@ function Label({ w, lang, small }: { w: [string, string]; lang: "ml" | "en"; sma
   return (
     <span className="flex flex-col items-center leading-tight">
       <span className={cn(small ? "text-sm" : "text-base", "font-semibold", lang === "ml" && "font-ml")}>{w[0]}</span>
-      <span className={cn("text-[11px] font-normal opacity-75", lang === "en" && "font-ml")}>{w[1]}</span>
+      <span className="empty:hidden text-[11px] font-normal opacity-75">{w[1]}</span>
     </span>
   );
 }
@@ -1475,7 +1496,7 @@ function Big({ children, onClick, variant = "primary", disabled, testid }: { chi
 function BackLink({ onClick, w }: { onClick: () => void; w: [string, string] }) {
   return (
     <button type="button" onClick={onClick} className="mx-auto mt-2 inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
-      <ArrowLeft className="size-4" /> {w.join(" · ")}
+      <ArrowLeft className="size-4" /> {both(w)}
     </button>
   );
 }
@@ -1572,8 +1593,8 @@ async function saveImage(url: string, code: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /** The image itself goes with the share (no link to it exists — nobody else can open it). */
-async function shareImage(url: string, fabric: Fabric, phone: string, style: TryonStyle | null, pant: Fabric | null = null) {
-  const text = `SUXUS Heritage Tailor — ${fabric.name} (${fabric.code})${pant ? ` + പാന്റ് ${pant.name} (${pant.code})` : ""}${style ? ` · ${styleSummary(style, "ml")}` : ""}. ${phone.split("|")[0].replace(/\s/g, "")}`;
+async function shareImage(url: string, fabric: Fabric, phone: string, style: TryonStyle | null, pant: Fabric | null, lang: "ml" | "en") {
+  const text = `SUXUS Heritage Tailor — ${fabric.name} (${fabric.code})${pant ? ` + ${lang === "ml" ? "പാന്റ്" : "Pant"} ${pant.name} (${pant.code})` : ""}${style ? ` · ${styleSummary(style, lang)}` : ""}. ${phone.split("|")[0].replace(/\s/g, "")}`;
   const f = await imageFile(url, fabric.code).catch(() => null);
   if (f && navigator.canShare?.({ files: [f] })) {
     try {

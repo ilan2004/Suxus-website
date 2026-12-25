@@ -184,6 +184,8 @@ export type TryonFabric = {
   /** a real MRP — the supplier's or typed by hand, above the sale rate — for the website to show crossed out
    * (an automatic MRP, sale rate + %, is never shown as a discount) */
   mrp: number | null;
+  /** the collection it belongs to (the website shows each as its own section) */
+  collection: string | null;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -237,6 +239,7 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       pieceMtr: unit === "piece" && f.pieceMtr ? Number(f.pieceMtr) : null,
       available: unit === "piece" ? Math.max(0, Math.floor(f.balanceMtr ?? 0)) : Math.max(0, Math.floor((f.balanceMtr ?? 0) * 10) / 10),
       mrp: f.mrp && f.mrpSource && f.mrpSource !== "auto" && Number(f.mrp) > Number(f.saleRate) && Number(f.saleRate) > 0 ? Number(f.mrp) : null,
+      collection: f.collection,
       forPant: isPant(f),
     }));
 }

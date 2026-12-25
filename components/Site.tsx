@@ -92,7 +92,7 @@ export function Footer() {
             <ul>
               {nav.map((n) => (
                 <li key={n.href}>
-                  <Link href={n.href}>{n.label}</Link>
+                  {n.href.includes("#") ? <a href={n.href}>{n.label}</a> : <Link href={n.href}>{n.label}</Link>}
                 </li>
               ))}
             </ul>

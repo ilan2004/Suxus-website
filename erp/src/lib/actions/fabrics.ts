@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
@@ -54,6 +54,8 @@ const FabricInput = z.object({
   familyPrice: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number<number>().min(0).nullable()).optional(),
   /** cloth sold in whole pieces: metres in one piece (shown on the website, label and bill) */
   pieceMtr: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number<number>().positive("Length must be more than 0").max(100).nullable()).optional(),
+  /** named group (website section); empty = none */
+  collection: z.string().trim().max(60, "Collection name is too long").nullable().optional(),
   remarks: optText,
   active: z.boolean().default(true),
   /** Opening stock: partner who brought this fabric in (null = business purchase). */
@@ -100,6 +102,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   if (typedMrp == null) mrpSource = mrp != null ? "auto" : null;
   all.mrp = mrp;
   if (all.familyPrice !== undefined) all.familyPrice = all.familyPrice && all.familyPrice > 0 ? round2(all.familyPrice) : null;
+  if (all.collection !== undefined) all.collection = await sameCollection(all.collection);
   // a length only means something for an item counted in pieces
   if (all.pieceMtr !== undefined) all.pieceMtr = all.unit === "piece" && all.pieceMtr ? round2(all.pieceMtr) : null;
   (all as { mrpSource?: string | null }).mrpSource = mrpSource;
@@ -157,6 +160,30 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   revalidatePath("/capital");
   revalidatePath("/settings");
   return ok({ id: row.id, code: row.code });
+}
+
+/** The name as already used by other fabrics ("european pure linen" → "European Pure Linen"), so one collection never becomes two. */
+async function sameCollection(name: string | null): Promise<string | null> {
+  const want = (name ?? "").replace(/\s+/g, " ").trim();
+  if (!want) return null;
+  const [has] = await (await getDb()).select({ name: schema.fabrics.collection }).from(schema.fabrics).where(sql`lower(${schema.fabrics.collection}) = lower(${want})`).limit(1);
+  return has?.name ?? want;
+}
+
+/** Fabric Stock → tick fabrics → Collection: puts them all in one collection, or takes them out (null). Nothing else changes. */
+export async function setCollection(ids: number[], name: string | null): Promise<Result<{ changed: number; collection: string | null }>> {
+  const user = await requireUser();
+  const parsed = z.object({ ids: z.array(z.number().int().positive()).min(1, "Select the fabrics first").max(500, "Too many at once — 500 at most"), name: z.string().max(60, "Collection name is too long").nullable() }).safeParse({ ids, name });
+  if (!parsed.success) return fail(zodError(parsed.error));
+  const collection = await sameCollection(parsed.data.name);
+  const db = await getDb();
+  const changed = await db.transaction(async (tx) => {
+    const rows = await tx.update(schema.fabrics).set({ collection }).where(inArray(schema.fabrics.id, parsed.data.ids)).returning({ code: schema.fabrics.code });
+    if (rows.length) await audit(tx, user, "update", "fabric", null, `Collection ${collection ? `"${collection}"` : "removed"}: ${rows.map((r) => r.code).sort().join(", ")}`.slice(0, 1000));
+    return rows.length;
+  });
+  revalidatePath("/fabrics");
+  return ok({ changed, collection });
 }
 
 export async function deleteFabric(id: number): Promise<Result<"deleted" | "deactivated">> {

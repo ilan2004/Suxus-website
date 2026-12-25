@@ -122,6 +122,8 @@ function fabricColumns(sheet: ExcelJS.Worksheet | undefined) {
     unit: h(/^unit$/i),
     // MRP — blank = automatic from the selling price
     mrp: h(/^mrp\b/i),
+    // only in this ERP's export
+    collection: h(/^collection$/i),
   };
 }
 
@@ -512,6 +514,7 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           composition,
           colourFamily: str(cell(r, at.colourFamily)),
           unit: parseUnit(cell(r, at.unit)),
+          collection: str(cell(r, at.collection)),
           ...(() => {
             const typed = n(cell(r, at.mrp));
             const sale = n(cell(r, at.saleRate)) ?? 0;
@@ -585,9 +588,9 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
           // a re-import of the old sheet must not put the first-entry figures back
           const moved = movedFabrics.has(id);
           // …and never the unit of an existing item — its bills and stock entries are in that unit
-          // …and its MRP stays as the ERP has it
-          const { purchaseMtr, costPerMtr, unit: _unit, mrp: _mrp, mrpSource: _src, ...other } = v as Record<string, unknown>;
-          void _unit, void _mrp, void _src;
+          // …and its MRP and collection stay as the ERP has them
+          const { purchaseMtr, costPerMtr, unit: _unit, mrp: _mrp, mrpSource: _src, collection: _col, ...other } = v as Record<string, unknown>;
+          void _unit, void _mrp, void _src, void _col;
           await db
             .update(schema.fabrics)
             .set({ ...other, ...(moved ? {} : { purchaseMtr, costPerMtr }), updatedAt: new Date() } as never)

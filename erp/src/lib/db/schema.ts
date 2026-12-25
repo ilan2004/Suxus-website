@@ -154,6 +154,8 @@ export const fabricsColumns = () => ({
     mrp: money("mrp"),
     /** supplier = from the supplier's bill · hand = typed · auto = selling price + Settings % (follows the price) */
     mrpSource: text("mrp_source"),
+    /** Named group shown together, on the website as its own section (e.g. "European Pure Linen"); empty = none — migration 0054 */
+    collection: text("collection"),
     /** Family price per metre / piece: no margin, for the owner and relatives — "Family price" on the bill (migration 0049) */
     familyPrice: money("family_price"),
     /** cloth sold in whole pieces: the length of one piece in metres (website, label, bill) — migration 0052 */

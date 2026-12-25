@@ -3,7 +3,7 @@
 import { stockLevel } from "@/lib/stock-level";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Loader2, Plus, ScanBarcode, Tag, Trash2 } from "lucide-react";
+import { Camera, FolderPlus, Loader2, Plus, ScanBarcode, Tag, Trash2 } from "lucide-react";
 import { BarcodeScanner } from "@/components/app/barcode-scanner";
 import { toast } from "sonner";
 import { DataTable, type ColumnDef } from "@/components/app/data-table";
@@ -14,9 +14,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/app/field";
 import { ListSelect, SearchSelect } from "@/components/app/search-select";
-import { deleteFabric, saveFabric, type FabricInput } from "@/lib/actions/fabrics";
+import { deleteFabric, saveFabric, setCollection, type FabricInput } from "@/lib/actions/fabrics";
 import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { aboveMrp, autoMrp } from "@/lib/mrp";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
@@ -86,6 +87,8 @@ export function FabricsView({
   const [showInactive, setShowInactive] = React.useState(false);
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
   const [camera, setCamera] = React.useState(false);
+  const [grouping, setGrouping] = React.useState(false);
+  const collections = [...new Set(rows.map((r) => r.collection).filter((c): c is string => !!c))].sort();
   /** Add stock dialog — `scan` = opened from a barcode scan (offers "Save & scan next"). */
   const [adding, setAdding] = React.useState<{ id: number; scan: boolean } | null>(null);
 
@@ -183,6 +186,11 @@ export function FabricsView({
                 {row.original.pattern}
                 {hasRepeat(row.original.pattern) && row.original.patternMm != null ? ` · ${row.original.patternMm} mm` : ""}
               </span>
+            )}
+            {row.original.collection && (
+              <Badge variant="gold" className="text-[10px]" title="Collection">
+                {row.original.collection}
+              </Badge>
             )}
             {incomplete(row.original) && (
               <span className="rounded-full border border-warning/50 px-1.5 py-0.5 text-[10px] text-warning" title={`Not filled in yet: ${missing(row.original).join(", ")}`}>
@@ -283,6 +291,9 @@ export function FabricsView({
             >
               <Tag /> Print labels {selected.size > 0 && `(${selected.size})`}
             </Button>
+            <Button variant="outline" disabled={!selected.size} onClick={() => setGrouping(true)} data-testid="collection-open">
+              <FolderPlus /> Collection {selected.size > 0 && `(${selected.size})`}
+            </Button>
             <Button onClick={() => setEditing({ brand: "", composition: "Linen", purchaseDate: today(), purchaseMtr: 0, costPerMtr: 0, saleRate: 0, active: true })}>
               <Plus /> Add fabric
             </Button>
@@ -309,6 +320,18 @@ export function FabricsView({
           }
         }}
       />
+      {grouping && (
+        <CollectionDialog
+          fabrics={rows.filter((r) => selected.has(r.id))}
+          collections={collections}
+          onClose={() => setGrouping(false)}
+          onSaved={() => {
+            setGrouping(false);
+            setSelected(new Set());
+            router.refresh();
+          }}
+        />
+      )}
       <StockDialog
         mode="add"
         fabric={adding ? (rows.find((r) => r.id === adding.id) ?? null) : null}
@@ -510,7 +533,7 @@ export function FabricSheet({
               <Input value={v.brand} onChange={(e) => set("brand", e.target.value)} autoFocus required placeholder="e.g. Raymond Linen 60s" />
             </Field>
             <Field label="Composition" ml="ഘടന" required hint={v.id ? "Code stays the same after creation" : undefined}>
-              <ListSelect items={compositions.map((c) => c.name)} value={v.composition} onChange={(c) => set("composition", c ?? "Other")} />
+              <ListSelect items={[...new Set([...compositions.map((c) => c.name), ...(v.composition ? [v.composition] : [])])]} value={v.composition} onChange={(c) => set("composition", c ?? "Other")} />
             </Field>
             <Field label="Type" ml="തരം">
               <ListSelect items={lists.fabricType} value={v.type} onChange={(c) => set("type", c)} allowClear />
@@ -528,6 +551,9 @@ export function FabricSheet({
               photo={photos[0]?.status === "done" || photos[0]?.preview ? (photos[0]?.preview ?? photos[0]?.url ?? null) : null}
               onChange={(patch) => setV((cur) => (cur ? ({ ...cur, ...patch } as FabricInput) : cur))}
             />
+            <Field label="Collection" ml="കളക്ഷൻ" hint="Optional — fabrics shown together, e.g. European Pure Linen">
+              <Input value={v.collection ?? ""} onChange={(e) => set("collection", e.target.value)} maxLength={60} aria-label="Collection" />
+            </Field>
             <Field label="Barcode no." ml="ബാർകോഡ്" hint="Leave empty to use the fabric code on labels">
               <div className="flex gap-2">
                 <Input value={v.barcode ?? ""} onChange={(e) => set("barcode", e.target.value)} placeholder="Scan or type" className="flex-1" />
@@ -695,5 +721,64 @@ export function FabricSheet({
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Puts the ticked fabrics in one collection, or takes them out of theirs. Only the collection changes. */
+function CollectionDialog({ fabrics, collections, onClose, onSaved }: { fabrics: FabricRow[]; collections: string[]; onClose: () => void; onSaved: () => void }) {
+  const now = [...new Set(fabrics.map((f) => f.collection ?? ""))];
+  const [name, setName] = React.useState(now.length === 1 ? now[0] : "");
+  const [pending, start] = React.useTransition();
+  const save = (value: string | null) =>
+    start(async () => {
+      const r = await setCollection(
+        fabrics.map((f) => f.id),
+        value,
+      );
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(r.data.collection ? `${r.data.changed} fabrics are now in ${r.data.collection}` : `${r.data.changed} fabrics taken out of their collection`);
+      onSaved();
+    });
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Collection for {fabrics.length} {fabrics.length === 1 ? "fabric" : "fabrics"} <span className="ml">കളക്ഷൻ</span>
+          </DialogTitle>
+          <DialogDescription>Stock, prices and bills do not change.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) save(name);
+          }}
+        >
+          <p className="max-h-24 overflow-auto text-xs text-muted-foreground" data-testid="collection-codes">
+            {fabrics.map((f) => `${f.code}${f.collection ? ` (now ${f.collection})` : ""}`).join(", ")}
+          </p>
+          <Input list="fabric-collections" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Choose or type a new name" aria-label="Collection name" autoFocus />
+          <datalist id="fabric-collections">
+            {collections.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          <DialogFooter>
+            {fabrics.some((f) => f.collection) && (
+              <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={pending} onClick={() => save(null)}>
+                Take out of collection
+              </Button>
+            )}
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending || !name.trim()}>
+              {pending && <Loader2 className="animate-spin" />} Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

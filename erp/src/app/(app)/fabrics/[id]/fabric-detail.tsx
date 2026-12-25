@@ -149,6 +149,7 @@ export function FabricDetail({
       <div className="grid content-start gap-x-8 gap-y-3 rounded-xl border bg-card p-5 text-sm sm:grid-cols-2">
         <Info label="Composition" value={f.composition} />
         <Info label="Type" value={f.type} />
+        <Info label="Collection" value={f.collection} />
         <Info label="Colour family" value={f.colourFamily} />
         <Info label="Barcode" value={f.barcode} />
         <Info label="Supplier" value={supplier ? <Link className="hover:underline" href={`/suppliers/${supplier.id}`}>{supplier.name}</Link> : null} />

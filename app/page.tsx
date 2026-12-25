@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { FabricCount } from "@/components/FabricCount";
+import { LinenCollection } from "@/components/LinenCollection";
 import { LiveFabrics } from "@/components/LiveFabrics";
 import { WhatsAppButton } from "@/components/Site";
 import { TryOnBand } from "@/components/TryOnBand";
-import { business, fullAddress, waLink } from "@/lib/site";
+import { business, fullAddress, LINEN_COLLECTION, waLink } from "@/lib/site";
 
 const work = [
   {
@@ -97,6 +98,8 @@ export default function Home() {
         </div>
       </section>
 
+      <LinenCollection />
+
       {/* the fabric shop: newest first, Add to cart right here; sent by courier */}
       <section className="section" id="shop">
         <div className="wrap">
@@ -107,7 +110,7 @@ export default function Home() {
               <span lang="ml">ഓൺലൈനായി തുണി വാങ്ങാം, കൊറിയറിൽ അയച്ചുതരും.</span>
             </p>
           </div>
-          <LiveFabrics limit={8} filters={false} moreHref="/tailoring-fabrics/#stock" />
+          <LiveFabrics limit={8} filters={false} without={LINEN_COLLECTION} moreHref="/tailoring-fabrics/#stock" />
         </div>
       </section>
 

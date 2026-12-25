@@ -379,6 +379,20 @@
       "when": 1798133119304,
       "tag": "0053_mcp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798177179383,
+      "tag": "0054_fabric_collection",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798177276081,
+      "tag": "0055_european_pure_linen",
+      "breakpoints": true
     }
   ]
 }

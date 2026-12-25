@@ -42,11 +42,15 @@ export function waLink(text: string = WA_GREETING) {
   return `https://wa.me/${business.whatsapp}?text=${encodeURIComponent(text)}`;
 }
 
+/** the collection's name exactly as in the ERP (Fabric Stock → Collection) */
+export const LINEN_COLLECTION = "European Pure Linen";
+
 export const nav = [
   { href: "/", label: "Home" },
   { href: "/school-uniforms/", label: "School Uniforms" },
   { href: "/institutional-uniforms/", label: "Institutional & Corporate" },
   { href: "/tailoring-fabrics/", label: "Tailoring & Fabrics" },
+  { href: "/#linen", label: "Linen" },
   { href: "/order/", label: "Order Online" },
   { href: "/catalogues/", label: "Catalogues" },
   { href: "/about-contact/", label: "About & Contact" },

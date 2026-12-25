@@ -40,18 +40,31 @@ export function Header() {
           <ul>
             {nav.map((item, i) => (
               <li key={item.href}>
-                <Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
-                  <span>
-                    <span className="num">{String(i + 1).padStart(2, "0")}</span>
-                    {item.label}
-                  </span>
-                </Link>
+                {item.href.includes("#") ? (
+                  // a plain link: Next's Link does nothing when the address already ends in that #, so a second tap failed
+                  <a href={item.href} onClick={() => setOpen(false)}>
+                    <NavLabel i={i} label={item.label} />
+                  </a>
+                ) : (
+                  <Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
+                    <NavLabel i={i} label={item.label} />
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
         </nav>
       </div>
     </header>
+  );
+}
+
+function NavLabel({ i, label }: { i: number; label: string }) {
+  return (
+    <span>
+      <span className="num">{String(i + 1).padStart(2, "0")}</span>
+      {label}
+    </span>
   );
 }
 

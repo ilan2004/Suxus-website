@@ -153,7 +153,7 @@ p:last-child { margin-bottom: 0; }
 .site-nav a .num { margin-right: 14px; }
 .site-nav a[aria-current="page"] { color: var(--gold-dark); }
 
-@media (min-width: 1060px) {
+@media (min-width: 1200px) {
   .nav-toggle { display: none; }
   .site-nav { position: static; display: block; background: none; border: 0; padding: 0; }
   .site-nav ul { display: flex; gap: 28px; }
@@ -478,6 +478,9 @@ p:last-child { margin-bottom: 0; }
 .fab-card h3 { font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
 .fab-rate { margin: 2px 0 0; font: 700 1.1rem/1.2 var(--f-body); }
 .fab-rate span { font-weight: 400; font-size: .85rem; color: var(--muted); }
+.fab-left { margin: 0; font-size: .85rem; color: var(--muted); }
+/* the sticky header must not cover the heading the menu jumps to */
+#linen { scroll-margin-top: 40px; }
 .fab-card.skeleton .fab-img { aspect-ratio: 1 / 1; animation: fab-pulse 1.2s ease-in-out infinite alternate; }
 .fab-card.skeleton .fab-line { display: block; height: 12px; margin: 12px 12px 0; background: #ece7dc; }
 .fab-card.skeleton .fab-line.short { width: 40%; margin-bottom: 14px; }

@@ -29,6 +29,8 @@ type Fabric = {
   mrp?: number | null;
   /** metres / whole pieces left — the most the cart takes */
   available?: number;
+  /** the collection it belongs to in the ERP (shown as its own section) */
+  collection?: string | null;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
@@ -50,6 +52,19 @@ function Price({ f }: { f: Fabric }) {
   );
 }
 
+/** One request for all the fabric lists on a page (a collection, then the general list); asked again after a minute. */
+let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[] }> } | null = null;
+function loadFabrics() {
+  if (!asked || Date.now() - asked.at > 60_000) {
+    const mine = { at: Date.now(), answer: fetch(`${ERP_URL}/api/public/fabrics`).then((r) => r.json()) };
+    asked = mine;
+    mine.answer.catch(() => asked === mine && (asked = null));
+  }
+  return asked.answer;
+}
+
+const metres = (f: Fabric) => (f.unit === "piece" ? `${f.available} pcs` : `${f.available} m`);
+
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
 
@@ -61,7 +76,24 @@ const FILTERS = [
 
 /* Fabrics in stock right now, read live from the shop's ERP (photo, code, name, rate per metre). The ERP shows
    only active fabrics with stock and a photo, and no cost or supplier details. */
-export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: number; filters?: boolean; moreHref?: string }) {
+export function LiveFabrics({
+  limit,
+  filters = true,
+  moreHref,
+  collection,
+  without,
+  about,
+}: {
+  limit?: number;
+  filters?: boolean;
+  moreHref?: string;
+  /** only this ERP collection: titled by shade, with the metres available, and nothing that is sold out */
+  collection?: string;
+  /** leave out this collection (it has its own section on the page) */
+  without?: string;
+  /** a description for the details popup */
+  about?: string;
+}) {
   const [list, setList] = useState<Fabric[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<(typeof FILTERS)[number]["v"]>("all");
@@ -69,8 +101,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
 
   useEffect(() => {
     let live = true;
-    fetch(`${ERP_URL}/api/public/fabrics`)
-      .then((r) => r.json())
+    loadFabrics()
       // in stock first, then the sold-out ones (older ERP: no soldOut list)
       .then(
         (j) =>
@@ -97,6 +128,16 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const all = (list ?? []).filter((f) => (collection ? f.collection === collection && !f.soldOut && (f.available ?? 0) > 0 : !without || f.collection !== without));
+  if (collection) all.sort((a, b) => a.code.localeCompare(b.code));
+
+  if (collection && !failed && list && all.length === 0) {
+    return (
+      <p className="muted">
+        All shades are sold out just now. <a href={waLink(`SUXUS | Heritage Tailor — please tell me when ${collection} is back in stock.`)}>Ask on WhatsApp</a> when it is back.
+      </p>
+    );
+  }
   if (failed || (list && list.length === 0)) {
     return (
       <p className="muted">
@@ -106,7 +147,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
     );
   }
 
-  const shown = (list ?? []).filter((f) => kind === "all" || f.kind === kind);
+  const shown = all.filter((f) => kind === "all" || f.kind === kind);
   const cut = limit ? shown.slice(0, limit) : shown;
 
   return (
@@ -152,10 +193,11 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
             </button>
             <div className="fab-body">
               <span className="fab-code">{f.code}</span>
-              <h3>{f.name}</h3>
+              <h3>{collection ? (f.colour ?? f.name) : f.name}</h3>
               <p className="fab-rate">
                 <Price f={f} />
               </p>
+              {collection && <p className="fab-left">{metres(f)} available</p>}
               {f.soldOut ? (
                 <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
                   Ask for similar →
@@ -175,7 +217,7 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
         ))}
       </ul>
 
-      {list && (
+      {list && !collection && (
         <p className="muted small mt-s">
           Today&apos;s rate per metre, stitching extra. Please confirm in the shop — rates change through the year.
           {moreHref && limit && shown.length > limit && (
@@ -203,6 +245,8 @@ export function LiveFabrics({ limit, filters = true, moreHref }: { limit?: numbe
               <p className="fab-rate">
                 <Price f={open} />
               </p>
+              {collection && <p className="fab-left">{metres(open)} available</p>}
+              {about && <p className="muted small">{about}</p>}
               {open.soldOut && (
                 <p className="fab-soldout-note" data-testid="sold-out-note">
                   Sold out — this fabric has run out. Ask us on WhatsApp for it again or something similar.{" "}

@@ -113,6 +113,7 @@ export async function GET(req: NextRequest) {
     // Metre or Piece — the Mtr columns are in this unit (pieces for gift boxes …)
     { header: "Unit", key: "unitLabel" },
     { header: "MRP", key: "mrp", money: true },
+    { header: "Collection", key: "collection", width: 22 },
   ], fabrics.map((f) => ({ ...f, unitLabel: f.unit === "piece" ? "Piece" : "Metre" })));
 
   const saleLines = await db

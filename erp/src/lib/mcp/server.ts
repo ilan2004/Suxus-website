@@ -31,6 +31,9 @@ export function erpServer(user: McpUser, base: string) {
   const server = new McpServer(
     { name: "suxus-erp", title: "SUXUS ERP", version: "1.0.0" },
     {
+      // the tool list never changes while someone is connected: without this the app keeps a request open waiting
+      // for news of a change, which only ever ends in Vercel's 60 s limit, and then opens the next one
+      capabilities: { tools: { listChanged: false } },
       instructions: [
         `The ERP of SUXUS Heritage Tailor, a fabric and tailoring shop in Kerala, India. Read-only. You are reading as ${user.name} (${ROLE_LABEL[user.role]}); anything missing is not open to this role, so say that instead of guessing.`,
         `Today is ${today()} in India. Money is Indian rupees, dates are YYYY-MM-DD.`,

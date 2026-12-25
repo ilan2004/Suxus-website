@@ -59,7 +59,7 @@ export function FabricDetail({
   photosEnabled: boolean;
   shopName: string;
   /** trousers from our stock that go with this fabric (null = off / before the database update) */
-  combos?: { items: ComboCard[]; short: boolean } | null;
+  combos?: { kind: "pant" | "shirt"; items: ComboCard[]; short: boolean } | null;
   fabric: FabricRow;
   lines: Line[];
   moves: StockMove[];
@@ -165,7 +165,7 @@ export function FabricDetail({
 
       {combos && (
         <div className="rounded-xl border bg-card p-4">
-          <ComboRow items={combos.items} short={combos.short} lang="ml" hrefOf={(c) => `/fabrics/${c.id}`} />
+          <ComboRow kind={combos.kind} items={combos.items} short={combos.short} lang="ml" hrefOf={(c) => `/fabrics/${c.id}`} />
         </div>
       )}
 

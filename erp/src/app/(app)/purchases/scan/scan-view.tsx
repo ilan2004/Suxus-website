@@ -18,7 +18,7 @@ import { BILL_TOLERANCE, billDifferences, detectAmountsIncludeGst } from "@/lib/
 import { parseUnit, qty as qtyText, type StockUnit } from "@/lib/units";
 import { parseShades, shadeQuantities } from "@/lib/shade-list";
 import { aboveMrp } from "@/lib/mrp";
-import { colourName } from "@/lib/colour-name";
+import { shadesOfHex } from "@/lib/shade-name";
 import { cn, fmtDate, num, rupees, today } from "@/lib/utils";
 
 type Supplier = { id: number; name: string; gstNo: string | null; place: string | null };
@@ -193,7 +193,6 @@ export function ScanBillView({
     // a measured photo wins over one without a size; otherwise the first photo counts
     setMeasures((cur) => (cur[k]?.patternMm && !m.patternMm ? cur : { ...cur, [k]: m }));
     // a new item with no colour typed yet: its colour (and Check / Stripe) from the photo — change it if it is wrong
-    const title = (t: string) => t.replace(/\b\w/g, (c) => c.toUpperCase());
     setForm((f) =>
       f
         ? {
@@ -205,7 +204,7 @@ export function ScanBillView({
                   ? x
                   : {
                       ...x,
-                      shade: m.dominantHex ? title(colourName(m.dominantHex)) : x.shade,
+                      shade: m.dominantHex ? (shadesOfHex(m.dominantHex, 1)[0]?.shade ?? x.shade) : x.shade,
                       brand: m.pattern && !/\b(check|stripe|print|plain)\b/i.test(x.brand) ? `${x.brand.trim()} ${m.pattern}` : x.brand,
                     },
               ),

@@ -9,6 +9,8 @@ export const COMBO_WORDS = {
   title: ["ഇതിന് ചേരുന്ന പാൻറ്റ്", "Trousers that go with this"],
   short: ["സ്റ്റോക്കിൽ ഇപ്പോൾ ഇതാണ് ചേരുന്നത്.", "This is what matches from our stock right now."],
   none: ["ഇപ്പോൾ സ്റ്റോക്കിൽ ചേരുന്ന പാൻറ്റ് തുണി ഇല്ല.", "No matching trouser fabric in stock right now."],
+  shirtTitle: ["ഇതിന് ചേരുന്ന ഷർട്ട്", "Shirts that go with this"],
+  shirtNone: ["ഇപ്പോൾ സ്റ്റോക്കിൽ ചേരുന്ന ഷർട്ട് തുണി ഇല്ല.", "No matching shirt fabric in stock right now."],
   perMetre: ["/ മീ", "/ m"],
 } as const;
 
@@ -34,7 +36,10 @@ export function ComboRow({
   onPick,
   hrefOf,
   showEstimate = true,
+  kind = "pant",
 }: {
+  /** what the cards are: trousers for a shirt cloth, or shirts for a trouser cloth */
+  kind?: "pant" | "shirt";
   items: ComboCard[];
   short: boolean;
   lang: "ml" | "en";
@@ -50,10 +55,10 @@ export function ComboRow({
   const chosen = items.find((c) => c.id === selected) ?? items[0];
   return (
     <section className="grid gap-2" data-testid="combo-row">
-      <p className={cn("text-base font-semibold", lang === "ml" && "font-ml")}>{pick(COMBO_WORDS.title)}</p>
+      <p className={cn("text-base font-semibold", lang === "ml" && "font-ml")}>{pick(kind === "shirt" ? COMBO_WORDS.shirtTitle : COMBO_WORDS.title)}</p>
       {items.length === 0 ? (
         <p className={cn("text-sm text-muted-foreground", lang === "ml" && "font-ml")} data-testid="combo-none">
-          {pick(COMBO_WORDS.none)}
+          {pick(kind === "shirt" ? COMBO_WORDS.shirtNone : COMBO_WORDS.none)}
         </p>
       ) : (
         <>

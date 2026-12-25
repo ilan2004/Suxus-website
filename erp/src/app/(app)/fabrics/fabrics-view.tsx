@@ -24,6 +24,7 @@ import { cn, codePrefix, fmtDate, num, rupees, today } from "@/lib/utils";
 import type { FabricRow } from "@/lib/queries";
 import { PhotoPicker, photosFrom, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ColourSuggestion } from "@/lib/colour-detect";
+import { shadesOfHex } from "@/lib/shade-name";
 import type { FabricAnalysis } from "@/lib/fabric-analysis";
 import { PatternColourFields } from "@/components/forms/fabric-colour-fields";
 import { PATTERNS, hasRepeat } from "@/lib/fabric-patterns";
@@ -427,7 +428,8 @@ export function FabricSheet({
           next.colourFamily = fam;
           applied.push("Colour family");
         }
-        if (!cur.shade) {
+        // a split may have left only a number there ("13" metres): that is not a shade
+        if (!cur.shade || /^[\d.\s]+$/.test(cur.shade)) {
           next.shade = c.shade;
           applied.push("Shade");
         }
@@ -559,6 +561,7 @@ export function FabricSheet({
             <Field label="Colour family" ml="കളർ വിഭാഗം">
               <ListSelect items={lists.colourFamily} value={v.colourFamily} onChange={(c) => set("colourFamily", c)} allowClear />
             </Field>
+            <ShadeChoices hex={suggestion?.hex ?? v.dominantHex ?? null} shade={v.shade ?? null} pattern={v.pattern && !/^plain/i.test(v.pattern) ? v.pattern : null} onPick={(shade, family) => setV((cur) => (cur ? { ...cur, shade, colourFamily: lists.colourFamily.includes(family) ? family : cur.colourFamily } : cur))} />
             <PatternColourFields
               v={v}
               required={!v.id}
@@ -795,5 +798,38 @@ function CollectionDialog({ fabrics, collections, onClose, onSaved }: { fabrics:
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** "Which one looks like the cloth?" — the photo's colour next to the likely shades, for people who don't know colour names. */
+function ShadeChoices({ hex, shade, pattern, onPick }: { hex: string | null; shade: string | null; pattern: string | null; onPick: (shade: string, family: string) => void }) {
+  const list = hex ? shadesOfHex(hex, 4) : [];
+  if (!list.length) return null;
+  return (
+    <div className="grid gap-2 rounded-lg border border-gold/50 bg-gold/10 p-3 text-xs sm:col-span-2" data-testid="shade-choices">
+      <p className="flex items-center gap-2.5">
+        <span className="size-9 shrink-0 rounded-md border" style={{ background: hex! }} />
+        <span>
+          <span className="block font-medium">{pattern ? "Main colour in the photo" : "Colour in the photo"} — tap the name that fits the cloth</span>
+          <span className="ml block">ഫോട്ടോയിലെ നിറം ഇതാണ്. തുണിയോട് ചേരുന്ന പേരിൽ തൊടുക. ആദ്യത്തേതാണ് ഏറ്റവും സാധ്യത.</span>
+        </span>
+      </p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {list.map((s) => {
+          // "Brown check", "Brown stripe" — as the automatic name does
+          const name = pattern && /^(check|stripe|print)$/i.test(pattern) ? `${s.shade} ${pattern.toLowerCase()}` : s.shade;
+          const on = (shade ?? "").trim().toLowerCase() === name.toLowerCase();
+          return (
+            <button key={s.shade} type="button" aria-pressed={on} onClick={() => onPick(name, s.family)} className={cn("flex min-w-0 items-center gap-2 rounded-lg border bg-card p-1.5 text-left hover:border-primary/50", on && "ring-2 ring-primary")}>
+              <span className="size-8 shrink-0 rounded-md border" style={{ background: s.hex }} />
+              <span className="min-w-0 leading-tight">
+                <span className="block font-medium">{name}</span>
+                <span className="ml block">{s.ml}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

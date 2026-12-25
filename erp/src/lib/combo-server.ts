@@ -7,7 +7,7 @@ import { getSetting } from "./settings";
 import { DEFAULT_WIDTH, type FabricRequirementTables } from "./fabric-requirement";
 import { listPriceFor, type PriceRow } from "./stitching-prices";
 import { DEFAULT_VARIANTS } from "./variants";
-import { BUCKET_LABEL, OCCASION_LABEL, autoBucket, bucketOf, recommend, setEstimate, type Bucket } from "./combo";
+import { BUCKET_LABEL, OCCASION_LABEL, bucketOf, guessBucket, isPantCloth, recommend, recommendShirts, setEstimate, type Bucket, type Recommendation } from "./combo";
 
 /**
  * Trouser suggestions for a shirt fabric, read from our own stock. No AI call and no cost: colour rules on stored
@@ -16,10 +16,10 @@ import { BUCKET_LABEL, OCCASION_LABEL, autoBucket, bucketOf, recommend, setEstim
  */
 
 /** Every fabric with its stock, colour and the owner's corrections (suitable for / colour bucket). */
-export async function comboFabrics() {
+export async function comboFabrics(withPieces = false) {
   const [all, feat] = await Promise.all([fabricsWithStock(), features()]);
-  // cloth only — no pieces (gift boxes …) in shirt + trouser combinations
-  const rows = all.filter((f) => f.unit !== "piece");
+  // cloth only — no pieces (gift boxes …), except where cut shirt pieces with a known length are wanted
+  const rows = all.filter((f) => f.unit !== "piece" || (withPieces && !!f.pieceMtr));
   const extra = new Map<number, { suitableFor: string | null; colourBucket: string | null }>();
   if (feat.combo) {
     const db = await getDb();
@@ -88,7 +88,40 @@ export async function combosFor(fabricId: number, sleeve: "full" | "half" = "ful
   const shirtStitch = listPriceFor(list, "Shirt", sleeve === "half" ? DEFAULT_VARIANTS.Shirt[1] : DEFAULT_VARIANTS.Shirt[0]);
   const pantStitch = listPriceFor(list, "Pant", DEFAULT_VARIANTS.Pant[0]);
   const shirtMtr = shirtMetres(req, sleeve);
-  const items: ComboCard[] = r.items.map(({ fabric: f, bucket, ml, en, occasion }) => ({
+  const items = r.items.map((x) => ({
+    ...cardOf(x),
+    estimate: setEstimate({ shirtRate: shirt.saleRate, trouserRate: x.fabric.saleRate, shirtMtr, pantMtr: minMtr, shirtStitch, pantStitch }),
+  }));
+  return { shirtBucket: r.shirtBucket, items, short: r.short };
+}
+
+/**
+ * The fabric page: trousers for a shirt cloth, shirts for a trouser cloth (Suiting). Shirts may come from cut pieces
+ * too (one piece = one shirt, priced by the piece).
+ */
+export async function matchesFor(fabricId: number): Promise<{ kind: "pant" | "shirt"; items: ComboCard[]; short: boolean } | null> {
+  const [all, combo, req] = await Promise.all([comboFabrics(true), getSetting("combo"), getSetting("fabricRequirement")]);
+  const pant = all.find((f) => f.id === fabricId);
+  if (!pant) return null;
+  if (!isPantCloth(pant)) {
+    const r = await combosFor(fabricId);
+    return r && { kind: "pant", items: r.items, short: r.short };
+  }
+  const shirtMtr = shirtMetres(req, "full");
+  const pantMtr = pantMetres(req);
+  const piece = (f: ComboFabricRow) => f.unit === "piece";
+  const r = recommendShirts(pant, all, { enough: (f) => (piece(f) ? f.balanceMtr >= 1 && f.pieceMtr! >= shirtMtr : f.balanceMtr >= shirtMtr), preferSlow: combo.preferSlow });
+  const list = r.items.length ? await prices() : [];
+  const shirtStitch = listPriceFor(list, "Shirt", DEFAULT_VARIANTS.Shirt[0]);
+  const pantStitch = listPriceFor(list, "Pant", DEFAULT_VARIANTS.Pant[0]);
+  const items = r.items.map((x) => ({
+    ...cardOf(x),
+    estimate: setEstimate({ shirtRate: x.fabric.saleRate, trouserRate: pant.saleRate, shirtMtr: piece(x.fabric) ? x.fabric.pieceMtr! : shirtMtr, pantMtr, shirtStitch, pantStitch, shirtPiece: piece(x.fabric) }),
+  }));
+  return { kind: "shirt", items, short: r.short };
+}
+
+const cardOf = ({ fabric: f, bucket, ml, en, occasion }: Recommendation<ComboFabricRow>): Omit<ComboCard, "estimate"> => ({
     id: f.id,
     code: f.code,
     name: [f.brand, f.shade].filter(Boolean).join(" · "),
@@ -102,10 +135,7 @@ export async function combosFor(fabricId: number, sleeve: "full" | "half" = "ful
     bucketEn: BUCKET_LABEL[bucket].en,
     reason: { ml, en },
     occasion: OCCASION_LABEL[occasion],
-    estimate: setEstimate({ shirtRate: shirt.saleRate, trouserRate: f.saleRate, shirtMtr, pantMtr: minMtr, shirtStitch, pantStitch }),
-  }));
-  return { shirtBucket: r.shirtBucket, items, short: r.short };
-}
+});
 
 /** Settings → Combinations: every active fabric with its automatic bucket next to the owner's choice. */
 export async function comboSettingsRows() {
@@ -121,7 +151,7 @@ export async function comboSettingsRows() {
       hex: f.dominantHex,
       thumb: f.thumbUrls[0] || f.photoUrls[0] || null,
       balanceMtr: f.balanceMtr,
-      auto: autoBucket(f.dominantHex),
+      auto: guessBucket(f.dominantHex, f.colourFamily),
       override: f.bucketOverride,
       bucket: bucketOf(f),
       suitableFor: f.suitableFor,

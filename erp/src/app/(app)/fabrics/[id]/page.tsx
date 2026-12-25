@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 import { fabricsWithStock, withoutFabricCosts } from "@/lib/queries";
 import { FabricDetail } from "./fabric-detail";
 import { storageMode } from "@/lib/storage";
-import { combosFor } from "@/lib/combo-server";
+import { matchesFor } from "@/lib/combo-server";
 
 export default async function FabricPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireUser();
@@ -63,8 +63,8 @@ export default async function FabricPage({ params }: { params: Promise<{ id: str
       .leftJoin(s.suppliers, eq(s.suppliers.id, s.fabricStockMoves.supplierId))
       .where(eq(s.fabricStockMoves.fabricId, id))
       .orderBy(asc(s.fabricStockMoves.id)),
-    // trousers from our stock that go with this fabric (colour rules only — no AI, no cost); staff always see them
-    combo ? combosFor(id).catch(() => null) : Promise.resolve(null),
+    // trousers for a shirt cloth, shirts for a trouser cloth, from our stock (colour rules only — no AI, no cost); staff always see them
+    combo ? matchesFor(id).catch(() => null) : Promise.resolve(null),
   ]);
   const seesCost = can(session.role, "costs");
   const supplier = suppliers.find((x) => x.id === fabric.supplierId) ?? null;

@@ -104,8 +104,18 @@ export function autoBucket(hex: string | null | undefined): Bucket | null {
 }
 
 /** The owner's choice wins; never overwritten by the automatic guess. */
-export const bucketOf = (f: { hex: string | null; bucketOverride?: string | null }): Bucket | null =>
-  isBucket(f.bucketOverride) ? f.bucketOverride : autoBucket(f.hex);
+export const bucketOf = (f: { hex: string | null; bucketOverride?: string | null; colourFamily?: string | null }): Bucket | null =>
+  isBucket(f.bucketOverride) ? f.bucketOverride : guessBucket(f.hex, f.colourFamily);
+
+/**
+ * The hex alone calls a dull brown "grey" and a very dark navy "black". There the Colour family entered on the fabric
+ * says what a person sees, so it decides; anywhere else the hex does.
+ */
+const FAMILY_BUCKET: Record<string, Bucket> = { Brown: "BROWN", "Navy Blue": "NAVY", Maroon: "MAROON", Green: "GREEN_OLIVE" };
+export function guessBucket(hex: string | null | undefined, family?: string | null): Bucket | null {
+  const b = autoBucket(hex);
+  return (b === "GREY" || b === "DARK_NEUTRAL") && family ? (FAMILY_BUCKET[family] ?? b) : b;
+}
 
 /* ───────────────────────── Step 2: the pairing table, with fixed reasons ───────────────────────── */
 
@@ -192,6 +202,7 @@ export type ComboFabric = {
   id: number;
   hex: string | null;
   bucketOverride?: string | null;
+  colourFamily?: string | null;
   suitableFor?: string | null;
   pattern: string | null;
   balanceMtr: number;
@@ -256,6 +267,45 @@ export function recommend<T extends ComboFabric>(
   return { shirtBucket, items, short: items.length < 2 };
 }
 
+/* ───────────────────────── The other way round: shirts for a trouser cloth ───────────────────────── */
+
+/** Shirt cloth: marked "shirting" in Settings → Combinations, or left on "As per Type" with a shirting Type. */
+export const isShirtCloth = (f: { suitableFor?: string | null; type?: string | null }) => {
+  const sf = isSuitable(f.suitableFor) ? f.suitableFor : "both";
+  return sf === "shirting" || (sf !== "suiting" && /shirting|^linen$/i.test((f.type ?? "").trim()));
+};
+/** Light shirts first: they are what most people wear with a trouser. */
+const LIGHT: Bucket[] = ["NEUTRAL_LIGHT", "CREAM_BEIGE", "PASTEL"];
+
+/**
+ * Shirt cloth from our stock for a trouser cloth: the same pairing table read backwards, with its reasons. A white
+ * shirt goes with every trouser, also with colours the table has no trouser for. `enough` says whether a fabric has
+ * cloth for one shirt (metres, or a whole piece).
+ */
+export function recommendShirts<T extends ComboFabric>(pant: ComboFabric, all: T[], opts: { enough: (f: T) => boolean; preferSlow?: boolean; max?: number }) {
+  const pantBucket = bucketOf(pant);
+  if (!pantBucket) return { items: [] as Recommendation<T>[], short: true };
+  const max = opts.max ?? 3;
+  const patterned = shirtIsPatterned(pant.pattern);
+  const pairs = BUCKETS.flatMap((shirt) => {
+    const at = PAIRS[shirt].findIndex((x) => x.to === pantBucket);
+    if (at >= 0 && (shirt !== pantBucket || shirt === "DARK_NEUTRAL")) return [{ shirt, rank: at + (LIGHT.includes(shirt) ? 0 : 10), pair: PAIRS[shirt][at] }];
+    if (shirt === "NEUTRAL_LIGHT" && pantBucket !== shirt) return [{ shirt, rank: 5, pair: p(pantBucket, "office", "വൈറ്റ് ഷർട്ട് ഏത് പാൻറ്റിനും ചേരും.", "A white shirt goes with any trouser.") }];
+    return [];
+  }).sort((a, b) => a.rank - b.rank);
+  const groups = pairs
+    .map(({ shirt, pair }) =>
+      all
+        .filter((f) => f.id !== pant.id && f.active && isShirtCloth(f) && opts.enough(f) && (!patterned || isPlain(f.pattern)) && bucketOf(f) === shirt)
+        .sort((a, b) => (opts.preferSlow ? (a.since || "9999").localeCompare(b.since || "9999") : 0) || b.balanceMtr - a.balanceMtr || a.id - b.id)
+        .map((fabric) => ({ fabric, bucket: shirt, ml: pair.ml, en: pair.en, occasion: pair.occasion })),
+    )
+    .filter((g) => g.length);
+  const items: Recommendation<T>[] = [];
+  for (let round = 0; items.length < max && groups.some((g) => g.length > round); round++) for (const g of groups) if (g[round] && items.length < max) items.push(g[round]);
+  return { items, short: items.length < 2 };
+}
+
 /* ───────────────────────── Step 5: the set estimate ───────────────────────── */
 
 /**
@@ -270,10 +320,12 @@ export function setEstimate(o: {
   pantMtr: number;
   shirtStitch: number | null;
   pantStitch: number | null;
+  /** shirt cloth sold in whole pieces: the rate is for the piece, whatever its length */
+  shirtPiece?: boolean;
 }) {
   // a fabric without a sale rate gives no honest total
   if (!(o.shirtRate > 0 && o.trouserRate > 0)) return null;
-  const fabric = Math.round(o.shirtRate * o.shirtMtr + o.trouserRate * o.pantMtr);
+  const fabric = Math.round((o.shirtPiece ? o.shirtRate : o.shirtRate * o.shirtMtr) + o.trouserRate * o.pantMtr);
   const stitch = o.shirtStitch != null && o.pantStitch != null ? Math.round(o.shirtStitch + o.pantStitch) : null;
   return { shirtMtr: o.shirtMtr, pantMtr: o.pantMtr, fabric, stitch, total: fabric + (stitch ?? 0) };
 }

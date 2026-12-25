@@ -478,7 +478,6 @@ p:last-child { margin-bottom: 0; }
 .fab-card h3 { font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
 .fab-rate { margin: 2px 0 0; font: 700 1.1rem/1.2 var(--f-body); }
 .fab-rate span { font-weight: 400; font-size: .85rem; color: var(--muted); }
-.fab-left { margin: 0; font-size: .85rem; color: var(--muted); }
 /* the sticky header must not cover the heading the menu jumps to */
 #linen { scroll-margin-top: 40px; }
 .fab-card.skeleton .fab-img { aspect-ratio: 1 / 1; animation: fab-pulse 1.2s ease-in-out infinite alternate; }

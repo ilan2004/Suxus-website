@@ -63,8 +63,6 @@ function loadFabrics() {
   return asked.answer;
 }
 
-const metres = (f: Fabric) => (f.unit === "piece" ? `${f.available} pcs` : `${f.available} m`);
-
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
 
@@ -87,7 +85,7 @@ export function LiveFabrics({
   limit?: number;
   filters?: boolean;
   moreHref?: string;
-  /** only this ERP collection: titled by shade, with the metres available, and nothing that is sold out */
+  /** only this ERP collection: titled by shade, and nothing that is sold out */
   collection?: string;
   /** leave out this collection (it has its own section on the page) */
   without?: string;
@@ -197,7 +195,6 @@ export function LiveFabrics({
               <p className="fab-rate">
                 <Price f={f} />
               </p>
-              {collection && <p className="fab-left">{metres(f)} available</p>}
               {f.soldOut ? (
                 <a className="fab-order" href={waLink(`SUXUS | Heritage Tailor — fabric ${f.code} (${f.name}) is sold out. Do you have it again, or something similar?`)} target="_blank" rel="noopener">
                   Ask for similar →
@@ -245,7 +242,6 @@ export function LiveFabrics({
               <p className="fab-rate">
                 <Price f={open} />
               </p>
-              {collection && <p className="fab-left">{metres(open)} available</p>}
               {about && <p className="muted small">{about}</p>}
               {open.soldOut && (
                 <p className="fab-soldout-note" data-testid="sold-out-note">

@@ -18,8 +18,9 @@ import { cn, fmtDate, num, round2, rupees } from "@/lib/utils";
 import { isPiece, perUnit, qty } from "@/lib/units";
 import { StockDialog, mtr } from "@/components/forms/stock-dialogs";
 import { stockMoveToOpening, undoStockMove } from "@/lib/actions/fabric-stock";
-import { ComboRow } from "@/components/combo-row";
+import { ComboRow, ShirtTiers } from "@/components/combo-row";
 import type { ComboCard } from "@/lib/combo-server";
+import type { Tier } from "@/lib/combo";
 
 export type StockMove = {
   id: number;
@@ -59,7 +60,7 @@ export function FabricDetail({
   photosEnabled: boolean;
   shopName: string;
   /** trousers from our stock that go with this fabric (null = off / before the database update) */
-  combos?: { kind: "pant" | "shirt"; items: ComboCard[]; short: boolean } | null;
+  combos?: { kind: "pant" | "shirt"; items: ComboCard[]; short: boolean; tier?: Tier | null } | null;
   fabric: FabricRow;
   lines: Line[];
   moves: StockMove[];
@@ -165,7 +166,11 @@ export function FabricDetail({
 
       {combos && (
         <div className="rounded-xl border bg-card p-4">
-          <ComboRow kind={combos.kind} items={combos.items} short={combos.short} lang="ml" hrefOf={(c) => `/fabrics/${c.id}`} />
+          {combos.kind === "shirt" && combos.items.length > 0 ? (
+            <ShirtTiers items={combos.items} own={combos.tier ?? null} hrefOf={(c) => `/fabrics/${c.id}`} />
+          ) : (
+            <ComboRow kind={combos.kind} items={combos.items} short={combos.short} lang="ml" hrefOf={(c) => `/fabrics/${c.id}`} />
+          )}
         </div>
       )}
 

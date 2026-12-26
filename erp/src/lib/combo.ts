@@ -274,37 +274,127 @@ export const isShirtCloth = (f: { suitableFor?: string | null; type?: string | n
   const sf = isSuitable(f.suitableFor) ? f.suitableFor : "both";
   return sf === "shirting" || (sf !== "suiting" && /shirting|^linen$/i.test((f.type ?? "").trim()));
 };
-/** Light shirts first: they are what most people wear with a trouser. */
-const LIGHT: Bucket[] = ["NEUTRAL_LIGHT", "CREAM_BEIGE", "PASTEL"];
 
 /**
- * Shirt cloth from our stock for a trouser cloth: the same pairing table read backwards, with its reasons. A white
- * shirt goes with every trouser, also with colours the table has no trouser for. `enough` says whether a fabric has
- * cloth for one shirt (metres, or a whole piece).
+ * Shirt colours as a person names them. The buckets above are too coarse here: they put sky blue, pink and mint in one
+ * "pastel", and lemon yellow with cream.
+ */
+type Tone = "WHITE" | "CREAM" | "YELLOW" | "BEIGE" | "SKY" | "PINK" | "MINT" | "LAVENDER" | "LIGHT_GREY" | "NAVY" | "BLACK" | "MAROON" | "OLIVE" | "BROWN";
+const TONES: Record<Tone, { ml: string; en: string; occasion: Occasion; buckets: Bucket[] }> = {
+  WHITE: { ml: "വെള്ള", en: "white", occasion: "office", buckets: ["NEUTRAL_LIGHT"] },
+  CREAM: { ml: "ക്രീം", en: "cream", occasion: "wedding", buckets: ["CREAM_BEIGE"] },
+  YELLOW: { ml: "ഇളം മഞ്ഞ", en: "light yellow", occasion: "casual", buckets: [] },
+  BEIGE: { ml: "ബീജ്", en: "beige", occasion: "casual", buckets: ["KHAKI_BEIGE"] },
+  SKY: { ml: "ഇളം നീല", en: "light blue", occasion: "office", buckets: ["PASTEL", "MID_BLUE"] },
+  PINK: { ml: "ഇളം പിങ്ക്", en: "light pink", occasion: "office", buckets: ["PASTEL"] },
+  MINT: { ml: "ഇളം പച്ച", en: "light green", occasion: "casual", buckets: ["PASTEL", "GREEN_OLIVE"] },
+  LAVENDER: { ml: "ലാവെൻഡർ", en: "lavender", occasion: "office", buckets: ["PASTEL"] },
+  LIGHT_GREY: { ml: "ഇളം ഗ്രേ", en: "light grey", occasion: "office", buckets: ["GREY"] },
+  NAVY: { ml: "നേവി", en: "navy", occasion: "office", buckets: ["NAVY"] },
+  BLACK: { ml: "ബ്ലാക്ക്", en: "black", occasion: "wedding", buckets: ["DARK_NEUTRAL"] },
+  MAROON: { ml: "മറൂൺ", en: "maroon", occasion: "wedding", buckets: ["MAROON"] },
+  OLIVE: { ml: "ഒലിവ് പച്ച", en: "olive green", occasion: "casual", buckets: ["GREEN_OLIVE"] },
+  BROWN: { ml: "ബ്രൗൺ", en: "brown", occasion: "casual", buckets: ["BROWN"] },
+};
+
+/** The shirt's colour name, or null when it is none of them clearly (then it is not suggested). */
+export function shirtTone(f: { hex: string | null; bucketOverride?: string | null; colourFamily?: string | null }): Tone | null {
+  const t = toneOf(f.hex, f.colourFamily);
+  // the owner's choice in Settings wins
+  const own = isBucket(f.bucketOverride) ? f.bucketOverride : null;
+  if (!own || (t && TONES[t].buckets.includes(own))) return t;
+  return (Object.keys(TONES) as Tone[]).find((k) => TONES[k].buckets[0] === own) ?? null;
+}
+function toneOf(hex: string | null, family?: string | null): Tone | null {
+  const c = hex ? hsl(hex) : null;
+  if (!c) return null;
+  const { h, s, l } = c;
+  if (l <= 0.27) {
+    // nearly black in a photo: the colour family tells maroon, navy, brown and green apart from black
+    if (family === "Maroon") return "MAROON";
+    if (family === "Navy Blue") return "NAVY";
+    if (family === "Brown") return "BROWN";
+    if (family === "Green") return null;
+    if (s < 0.15) return "BLACK";
+  }
+  // a charcoal has a faint hue of its own: entered as black or grey, it is not navy or maroon
+  if (l <= 0.4 && (family === "Black" || family === "Grey")) return l <= 0.27 ? "BLACK" : null;
+  if (l >= 0.86 && s <= 0.2) return "WHITE";
+  if (l >= 0.78 && s <= 0.12) return family === "White" ? "WHITE" : "LIGHT_GREY";
+  if (s < 0.13) return l >= 0.62 ? "LIGHT_GREY" : null;
+  if (l >= 0.6) {
+    if (h >= 46 && h < 70) return s >= 0.5 ? "YELLOW" : "CREAM";
+    if (h >= 20 && h < 46) return l >= 0.86 || (l >= 0.72 && s <= 0.3) ? "CREAM" : "BEIGE";
+    if (h >= 70 && h < 180) return "MINT";
+    if (h >= 180 && h < 235) return "SKY";
+    if (h >= 235 && h < 300) return "LAVENDER";
+    return "PINK";
+  }
+  if (l <= 0.38 && h >= 200 && h < 250) return "NAVY";
+  if (l <= 0.4 && (h >= 335 || h <= 10)) return "MAROON";
+  if (h >= 60 && h < 160) return "OLIVE";
+  if (h > 10 && h <= 45 && l <= 0.45) return "BROWN";
+  return null;
+}
+
+/** Trouser bucket → shirt colours, best first. A colour that is not in the line is not suggested for that trouser. */
+const SHIRTS_FOR: Record<Bucket, Tone[]> = {
+  BROWN: ["SKY", "WHITE", "CREAM", "PINK", "MINT", "OLIVE", "BEIGE"],
+  NAVY: ["WHITE", "SKY", "PINK", "CREAM", "LIGHT_GREY", "LAVENDER", "YELLOW", "MINT"],
+  DARK_NEUTRAL: ["WHITE", "SKY", "PINK", "LIGHT_GREY", "MAROON", "LAVENDER", "MINT", "CREAM", "BLACK"],
+  GREY: ["WHITE", "SKY", "PINK", "NAVY", "BLACK", "MAROON", "LAVENDER", "MINT", "YELLOW"],
+  KHAKI_BEIGE: ["WHITE", "SKY", "NAVY", "OLIVE", "BLACK", "MAROON"],
+  CREAM_BEIGE: ["NAVY", "SKY", "BLACK", "MAROON", "OLIVE", "BROWN", "WHITE"],
+  NEUTRAL_LIGHT: ["NAVY", "SKY", "BLACK", "MAROON", "PINK", "OLIVE"],
+  GREEN_OLIVE: ["WHITE", "CREAM", "BEIGE", "SKY", "BLACK"],
+  MID_BLUE: ["WHITE", "PINK", "LIGHT_GREY", "CREAM", "LAVENDER"],
+  MAROON: ["WHITE", "CREAM", "LIGHT_GREY", "SKY", "BLACK"],
+  PASTEL: ["WHITE", "NAVY", "BLACK"],
+  BRIGHT: ["WHITE", "BLACK"],
+};
+/** Powder blue is the classic light blue shirt; aqua comes after it. */
+const classic = (tone: Tone, f: ComboFabric) => Number(tone === "SKY" && (hsl(f.hex ?? "")?.h ?? 0) >= 200);
+const TONE_BUCKET = (t: Tone): Bucket => TONES[t].buckets[0] ?? "CREAM_BEIGE";
+
+/**
+ * Shirt cloth from our stock for a trouser cloth, best colour first and one of each colour (plain cloth before
+ * patterned). `enough` says whether a fabric has cloth for one shirt (metres, or a whole piece).
  */
 export function recommendShirts<T extends ComboFabric>(pant: ComboFabric, all: T[], opts: { enough: (f: T) => boolean; preferSlow?: boolean; max?: number }) {
   const pantBucket = bucketOf(pant);
   if (!pantBucket) return { items: [] as Recommendation<T>[], short: true };
-  const max = opts.max ?? 3;
+  const max = opts.max ?? 6;
   const patterned = shirtIsPatterned(pant.pattern);
-  const pairs = BUCKETS.flatMap((shirt) => {
-    const at = PAIRS[shirt].findIndex((x) => x.to === pantBucket);
-    if (at >= 0 && (shirt !== pantBucket || shirt === "DARK_NEUTRAL")) return [{ shirt, rank: at + (LIGHT.includes(shirt) ? 0 : 10), pair: PAIRS[shirt][at] }];
-    if (shirt === "NEUTRAL_LIGHT" && pantBucket !== shirt) return [{ shirt, rank: 5, pair: p(pantBucket, "office", "വൈറ്റ് ഷർട്ട് ഏത് പാൻറ്റിനും ചേരും.", "A white shirt goes with any trouser.") }];
-    return [];
-  }).sort((a, b) => a.rank - b.rank);
-  const groups = pairs
-    .map(({ shirt, pair }) =>
-      all
-        .filter((f) => f.id !== pant.id && f.active && isShirtCloth(f) && opts.enough(f) && (!patterned || isPlain(f.pattern)) && bucketOf(f) === shirt)
-        .sort((a, b) => (opts.preferSlow ? (a.since || "9999").localeCompare(b.since || "9999") : 0) || b.balanceMtr - a.balanceMtr || a.id - b.id)
-        .map((fabric) => ({ fabric, bucket: shirt, ml: pair.ml, en: pair.en, occasion: pair.occasion })),
-    )
-    .filter((g) => g.length);
+  const cloth = all.filter((f) => f.id !== pant.id && f.active && isShirtCloth(f) && opts.enough(f) && (!patterned || isPlain(f.pattern)));
   const items: Recommendation<T>[] = [];
-  for (let round = 0; items.length < max && groups.some((g) => g.length > round); round++) for (const g of groups) if (g[round] && items.length < max) items.push(g[round]);
+  SHIRTS_FOR[pantBucket].forEach((tone, n) => {
+    const best = cloth
+      .filter((f) => shirtTone(f) === tone)
+      .sort((a, b) => Number(isPlain(b.pattern)) - Number(isPlain(a.pattern)) || classic(tone, b) - classic(tone, a) || (opts.preferSlow ? (a.since || "9999").localeCompare(b.since || "9999") : 0) || b.balanceMtr - a.balanceMtr || a.id - b.id)[0];
+    if (!best || items.length >= max) return;
+    const t = TONES[tone];
+    items.push({
+      fabric: best,
+      bucket: TONE_BUCKET(tone),
+      ml: `${t.ml} — ${n < 3 ? "ഏറ്റവും ചേരും" : "നന്നായി ചേരും"}`,
+      en: `${t.en[0].toUpperCase()}${t.en.slice(1)} — ${n < 3 ? "one of the best matches" : "goes well"}`,
+      occasion: t.occasion,
+    });
+  });
   return { items, short: items.length < 2 };
 }
+
+/**
+ * What the cloth for one garment costs decides its price level, so an everyday trouser gets everyday shirts first and a
+ * costly one gets the rich ones first; the other levels are still shown to choose from.
+ */
+export const TIERS = [
+  { key: "everyday", upTo: 700, ml: "സാധാരണ ബജറ്റ്", en: "Everyday budget" },
+  { key: "standard", upTo: 1200, ml: "സ്റ്റാൻഡേർഡ്", en: "Standard" },
+  { key: "rich", upTo: Infinity, ml: "റിച്ച് ലുക്ക്", en: "Rich look" },
+] as const;
+export type Tier = (typeof TIERS)[number]["key"];
+export const tierOf = (clothCost: number): Tier | null => (clothCost > 0 ? TIERS.find((t) => clothCost <= t.upTo)!.key : null);
 
 /* ───────────────────────── Step 5: the set estimate ───────────────────────── */
 

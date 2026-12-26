@@ -7,7 +7,7 @@ import { getSetting } from "./settings";
 import { DEFAULT_WIDTH, type FabricRequirementTables } from "./fabric-requirement";
 import { listPriceFor, type PriceRow } from "./stitching-prices";
 import { DEFAULT_VARIANTS } from "./variants";
-import { BUCKET_LABEL, OCCASION_LABEL, bucketOf, guessBucket, isPantCloth, recommend, recommendShirts, setEstimate, type Bucket, type Recommendation } from "./combo";
+import { BUCKET_LABEL, OCCASION_LABEL, bucketOf, guessBucket, isPantCloth, recommend, recommendShirts, setEstimate, tierOf, TIERS, type Bucket, type Recommendation, type Tier } from "./combo";
 
 /**
  * Trouser suggestions for a shirt fabric, read from our own stock. No AI call and no cost: colour rules on stored
@@ -75,6 +75,9 @@ export type ComboCard = {
   reason: { ml: string; en: string };
   occasion: { ml: string; en: string };
   estimate: ReturnType<typeof setEstimate>;
+  /** shirts for a trouser: the price level, and what the cloth for one shirt costs */
+  tier?: Tier;
+  clothCost?: number;
 };
 
 /** Public fields only (no cost, no supplier, no stock figures) — the try-on page shows these to customers. */
@@ -99,7 +102,7 @@ export async function combosFor(fabricId: number, sleeve: "full" | "half" = "ful
  * The fabric page: trousers for a shirt cloth, shirts for a trouser cloth (Suiting). Shirts may come from cut pieces
  * too (one piece = one shirt, priced by the piece).
  */
-export async function matchesFor(fabricId: number): Promise<{ kind: "pant" | "shirt"; items: ComboCard[]; short: boolean } | null> {
+export async function matchesFor(fabricId: number): Promise<{ kind: "pant" | "shirt"; items: ComboCard[]; short: boolean; /** the price level nearest the trouser's own */ tier?: Tier | null } | null> {
   const [all, combo, req] = await Promise.all([comboFabrics(true), getSetting("combo"), getSetting("fabricRequirement")]);
   const pant = all.find((f) => f.id === fabricId);
   if (!pant) return null;
@@ -110,15 +113,23 @@ export async function matchesFor(fabricId: number): Promise<{ kind: "pant" | "sh
   const shirtMtr = shirtMetres(req, "full");
   const pantMtr = pantMetres(req);
   const piece = (f: ComboFabricRow) => f.unit === "piece";
-  const r = recommendShirts(pant, all, { enough: (f) => (piece(f) ? f.balanceMtr >= 1 && f.pieceMtr! >= shirtMtr : f.balanceMtr >= shirtMtr), preferSlow: combo.preferSlow });
-  const list = r.items.length ? await prices() : [];
+  const enough = (f: ComboFabricRow) => (piece(f) ? f.balanceMtr >= 1 && f.pieceMtr! >= shirtMtr : f.balanceMtr >= shirtMtr);
+  const clothCost = (f: ComboFabricRow) => Math.round(piece(f) ? f.saleRate : f.saleRate * shirtMtr);
+  const own = tierOf(pant.saleRate * pantMtr);
+  // up to six colours at each price level, the trouser's own level first
+  const found = TIERS.map((t) => t.key)
+    .sort((a, b) => Number(b === own) - Number(a === own))
+    .flatMap((tier) => recommendShirts(pant, all, { enough: (f) => enough(f) && tierOf(clothCost(f)) === tier, preferSlow: combo.preferSlow }).items.map((x) => ({ ...x, tier })));
+  const list = found.length ? await prices() : [];
   const shirtStitch = listPriceFor(list, "Shirt", DEFAULT_VARIANTS.Shirt[0]);
   const pantStitch = listPriceFor(list, "Pant", DEFAULT_VARIANTS.Pant[0]);
-  const items = r.items.map((x) => ({
+  const items = found.map((x) => ({
     ...cardOf(x),
+    tier: x.tier,
+    clothCost: clothCost(x.fabric),
     estimate: setEstimate({ shirtRate: x.fabric.saleRate, trouserRate: pant.saleRate, shirtMtr: piece(x.fabric) ? x.fabric.pieceMtr! : shirtMtr, pantMtr, shirtStitch, pantStitch, shirtPiece: piece(x.fabric) }),
   }));
-  return { kind: "shirt", items, short: r.short };
+  return { kind: "shirt", items, short: items.length < 2, tier: own };
 }
 
 const cardOf = ({ fabric: f, bucket, ml, en, occasion }: Recommendation<ComboFabricRow>): Omit<ComboCard, "estimate"> => ({

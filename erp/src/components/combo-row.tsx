@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { TIERS, type Tier } from "@/lib/combo";
 import type { ComboCard } from "@/lib/combo-server";
 
 /** "ഇതിന് ചേരുന്ന പാൻറ്റ്" — 2-3 trouser fabrics from our stock, with a fixed reason and an occasion tag. */
@@ -99,6 +100,51 @@ export function ComboRow({
           )}
         </>
       )}
+    </section>
+  );
+}
+
+/** Fabric page of a trouser cloth: shirts by price level (the trouser's own first), up to six colours in each. */
+export function ShirtTiers({ items, own, hrefOf }: { items: ComboCard[]; own: Tier | null; hrefOf: (c: ComboCard) => string }) {
+  const tiers = [...new Set(items.map((c) => c.tier))];
+  return (
+    <section className="grid gap-5" data-testid="shirt-tiers">
+      <p className="font-ml text-base font-semibold">{COMBO_WORDS.shirtTitle[0]}</p>
+      {tiers.map((key) => {
+        const t = TIERS.find((x) => x.key === key);
+        const cards = items.filter((c) => c.tier === key);
+        const first = cards[0];
+        return (
+          <div key={key} className="grid gap-2" data-testid={`tier-${key}`}>
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <b className="font-ml">{t?.ml}</b>
+              <span className="text-xs text-muted-foreground">{t?.en}</span>
+              {key === own && <span className="rounded-full bg-success/15 px-2 py-0.5 font-ml text-[11px]">ഈ പാൻറ്റിന്റെ വിലയ്ക്ക് ഒത്തത്</span>}
+            </p>
+            <div className="grid max-w-xl grid-cols-3 gap-2">
+              {cards.map((c) => (
+                <a key={c.id} href={hrefOf(c)} className="grid min-w-0 content-start gap-1 rounded-xl border bg-card p-1.5 hover:bg-accent" data-testid={`combo-${c.code}`}>
+                  <span className="relative block aspect-square w-full overflow-hidden rounded-lg border" style={{ background: c.hex ?? "#ddd" }}>
+                    {c.thumb && <img src={c.thumb} alt="" className="size-full object-cover" loading="lazy" />}
+                    <span className="absolute top-1 left-1 rounded-full bg-black/65 px-1.5 py-0.5 font-ml text-[10px] font-medium text-white">{c.occasion.ml}</span>
+                  </span>
+                  <span className="block font-mono text-[11px] text-muted-foreground">{c.code}</span>
+                  <span className="block truncate text-xs font-medium">{c.colour || c.bucketMl}</span>
+                  <span className="block text-xs font-semibold tabular-nums">
+                    {inr(c.clothCost ?? 0)} <span className="font-ml text-[10px] font-normal text-muted-foreground">/ ഷർട്ട്</span>
+                  </span>
+                  <span className="block font-ml text-[11px] leading-snug">{c.reason.ml}</span>
+                </a>
+              ))}
+            </div>
+            {first?.estimate && (
+              <p className="rounded-lg bg-muted/60 px-3 py-2 font-ml text-xs" data-testid="combo-estimate">
+                <b className="font-mono">{first.code}</b> · {estimateText(first.estimate, "ml")}
+              </p>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

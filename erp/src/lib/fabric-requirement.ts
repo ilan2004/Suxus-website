@@ -10,7 +10,7 @@
  * from the order item's variant (തരം) — never guessed from the measurements.
  * Pant / trouser: Regular or Loose model — the order item's variant.
  */
-import { filledFirst } from "./measurements";
+import { filledFirst, hasFigures } from "./measurements";
 import { kindOf, pantModelOfVariant, sleeveOfVariant } from "./variants";
 
 export type BandRow = { width: number; upTo: number | null; full: number; half: number };
@@ -178,12 +178,24 @@ export function garmentTypesFor(item: string, garments: string[]) {
   return garments.filter((g) => words(g).some((w) => it.includes(w)) || words(item).some((w) => g.toLowerCase().includes(w)));
 }
 
-export type ReqMeasure = { wearerId: number | null; garmentType: string; values: Record<string, number | null>; fit: string | null; date: string };
+export type ReqMeasure = { id: number; remarks: string | null; wearerId: number | null; garmentType: string; values: Record<string, number | null>; fit: string | null; date: string };
 
-/** The measurement an order item is cut to: same person, matching garment, the latest. */
-export function measureFor(measures: ReqMeasure[], item: string, wearerId: number | null, selfId: number | null) {
+/**
+ * The person's records an order item can be cut to, newest first (empty ones last). A garment measured as two types
+ * (churidar top + bottom) returns both.
+ */
+export function measuresFor(measures: ReqMeasure[], item: string, wearerId: number | null, selfId: number | null) {
   const mine = measures.filter((m) => (m.wearerId ?? selfId) === (wearerId ?? selfId));
   const types = garmentTypesFor(item, [...new Set(mine.map((m) => m.garmentType))]);
-  return filledFirst(mine.filter((m) => types.includes(m.garmentType)).sort((a, b) => b.date.localeCompare(a.date)))[0] ?? null;
+  return filledFirst(mine.filter((m) => types.includes(m.garmentType)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id));
 }
-
+/** The record it is cut to: the one chosen on the order, else the newest. */
+export const measureFor = (measures: ReqMeasure[], item: string, wearerId: number | null, selfId: number | null, chosenId?: number | null) => {
+  const list = measuresFor(measures, item, wearerId, selfId);
+  return list.find((m) => m.id === chosenId) ?? list[0] ?? null;
+};
+/** The records to choose from on the order (none when there is nothing to choose, or the garment has two parts). */
+export function measureChoices(measures: ReqMeasure[], item: string, wearerId: number | null, selfId: number | null) {
+  const list = measuresFor(measures, item, wearerId, selfId).filter((m) => hasFigures(m.values));
+  return list.length > 1 && new Set(list.map((m) => m.garmentType)).size === 1 ? list : [];
+}

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getSetting } from "@/lib/settings";
 import { getDb, schema, type Tx } from "@/lib/db";
@@ -37,7 +37,7 @@ const OrderInput = z.object({
   remarks: optText,
   items: z
     // Each item has its own tailor (piece-rate wages follow the item); empty = not given out yet
-    .array(z.object({ id: optId, item: z.string().min(1), qty: z.coerce.number<number>().int().positive(), rate: z.coerce.number<number>().min(0), tailorId: optId, wearerId: optId, fabricId: optId, variant: optText }))
+    .array(z.object({ id: optId, item: z.string().min(1), qty: z.coerce.number<number>().int().positive(), rate: z.coerce.number<number>().min(0), tailorId: optId, wearerId: optId, fabricId: optId, variant: optText, measurementId: optId }))
     .min(1, "Add at least one item"),
   advance: money,
   advanceMode: z.string().default("Cash"),
@@ -179,6 +179,14 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
         await tx.delete(schema.orderItemFabrics).where(inArray(schema.orderItemFabrics.orderItemId, savedIds));
         const pairs = savedIds.map((itemId, n) => ({ orderItemId: itemId, fabricId: d.items[n].fabricId ?? null })).filter((x): x is { orderItemId: number; fabricId: number } => !!x.fabricId);
         if (pairs.length) await tx.insert(schema.orderItemFabrics).values(pairs);
+      }
+      // Which of the person's measurement records it is cut to, when chosen by hand (must be this customer's)
+      if (feat.itemMeasure) {
+        await tx.delete(schema.orderItemMeasurements).where(inArray(schema.orderItemMeasurements.orderItemId, savedIds));
+        const wanted = [...new Set(d.items.map((i) => i.measurementId).filter((x): x is number => !!x))];
+        const own = d.customerId && wanted.length ? new Set((await tx.select({ id: schema.measurements.id }).from(schema.measurements).where(and(inArray(schema.measurements.id, wanted), eq(schema.measurements.customerId, d.customerId)))).map((r) => r.id)) : new Set<number>();
+        const picks = savedIds.map((orderItemId, n) => ({ orderItemId, measurementId: d.items[n].measurementId ?? 0 })).filter((x) => own.has(x.measurementId));
+        if (picks.length) await tx.insert(schema.orderItemMeasurements).values(picks);
       }
       const gone = existing.filter((x) => !keep.has(x));
       if (gone.length) await tx.delete(schema.orderItems).where(inArray(schema.orderItems.id, gone));

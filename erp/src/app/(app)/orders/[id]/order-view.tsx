@@ -756,8 +756,8 @@ function SlipRecord({ log }: { log: { id: number; action: string; via: string; s
 
 /** Under a garment on the order: its own fabric (swatch, code, name), the metres needed, and a warning if short. */
 function ItemFabricReq({ plan, qty, totals }: { plan: OrderFabricPlan["items"][number]; qty: number; totals: OrderFabricPlan["totals"] }) {
-  const { req, fabric } = plan;
-  if (!req && !fabric) return null;
+  const { req, fabric, measure } = plan;
+  if (!req && !fabric && !measure) return null;
   const total = fabric ? totals.find((t) => t.fabric.id === fabric.id) : undefined;
   return (
     <div className="mb-2 grid gap-1 text-sm" data-testid="fabric-req">
@@ -781,6 +781,15 @@ function ItemFabricReq({ plan, qty, totals }: { plan: OrderFabricPlan["items"][n
             <b className="font-ml text-warning">· {req.missing}</b>
           ))}
       </p>
+      {measure && (
+        <p className="text-xs" data-testid="item-measure">
+          <span className="font-ml">അളവ്</span>: <b>{measure.fit ?? "—"} · {fmtDate(measure.date)}</b>
+          {measure.remarks ? ` · ${measure.remarks}` : ""}{" "}
+          <span className="font-ml text-muted-foreground">
+            {measure.chosen ? (measure.newer ? "(തിരഞ്ഞെടുത്തത് — ഇതിലും പുതിയ അളവുണ്ട്)" : "(തിരഞ്ഞെടുത്തത്)") : "(തിരഞ്ഞെടുത്തിട്ടില്ല — ഏറ്റവും പുതിയത്. മാറ്റാൻ Edit)"}
+          </span>
+        </p>
+      )}
       {total?.short && <p className="w-fit rounded-md bg-warning/15 px-2 py-1 font-ml font-semibold">⚠ {shortText(total.available, total.need)}</p>}
     </div>
   );

@@ -126,8 +126,8 @@ export function MeasurementsView({
   const garmentList = (g: Group, list: Row[], who: string) =>
     list
       .slice()
-      .sort((a, b) => a.garmentType.localeCompare(b.garmentType) || b.date.localeCompare(a.date))
-      .map((m, i, all) => <GarmentRow key={m.id} m={m} earlier={i > 0 && all[i - 1].garmentType === m.garmentType} onEdit={() => setDialog(m)} onDelete={() => remove(m, who)} />);
+      .sort((a, b) => a.garmentType.localeCompare(b.garmentType) || (a.fit ?? "").localeCompare(b.fit ?? "") || b.date.localeCompare(a.date))
+      .map((m, i, all) => <GarmentRow key={m.id} m={m} earlier={i > 0 && all[i - 1].garmentType === m.garmentType && (all[i - 1].fit ?? "") === (m.fit ?? "")} onEdit={() => setDialog(m)} onDelete={() => remove(m, who)} />);
 
   return (
     <div className="grid gap-3">

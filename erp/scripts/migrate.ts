@@ -39,6 +39,7 @@ const REQUIRED: [string, string][] = [
   ["job_slip_links", "token"],
   ["job_slip_events", "id"],
   ["order_item_fabrics", "fabric_id"],
+  ["order_item_measurements", "measurement_id"],
   ["order_items", "variant"],
   ["stitching_prices", "id"],
   ["order_items", "list_rate"],

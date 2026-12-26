@@ -288,6 +288,7 @@ export function SimpleEntry({
           onSave={finish}
           onBack={() => go(totalSteps - 1)}
           onRemarks={(remarks) => setS((x) => ({ ...x, remarks }))}
+          onFit={(fit) => setS((x) => ({ ...x, fit }))}
           pocket={withPocket ? { value: s.pocket ?? null, step: total } : null}
           pantStyle={withPant ? { value: s.pantStyle ?? null, step: total } : null}
         />
@@ -423,6 +424,7 @@ function Summary({
   onBack,
   saving,
   onRemarks,
+  onFit,
   pocket,
   pantStyle,
 }: {
@@ -437,6 +439,7 @@ function Summary({
   onBack: () => void;
   saving: boolean;
   onRemarks: (r: string | null) => void;
+  onFit: (fit: string) => void;
 }) {
   const filled = fields.filter((f) => s.values[f.key] != null).length;
   return (
@@ -474,11 +477,30 @@ function Summary({
             <span className="block font-ml text-sm text-muted-foreground">{pantStyle.value ? pantStyleWords(pantStyle.value)!.map((l) => l.ml).join(" · ") : "Not recorded · രേഖപ്പെടുത്തിയിട്ടില്ല"}</span>
           </button>
         )}
+        <div className="mt-3 grid gap-2 rounded-2xl border p-3" data-testid="fit-choice">
+          <p className="text-base font-medium">
+            Fit <span className="font-ml text-sm text-muted-foreground">ഫിറ്റ് — ഒരാൾക്ക് രണ്ട് അളവുണ്ടെങ്കിൽ ഇത് നോക്കി തിരിച്ചറിയാം</span>
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ["Slim", "ടൈറ്റ്"],
+                ["Regular", "സാധാരണ"],
+                ["Loose", "ലൂസ്"],
+              ] as const
+            ).map(([fit, ml]) => (
+              <button key={fit} type="button" aria-pressed={(s.fit ?? "Regular") === fit} onClick={() => onFit(fit)} className={cn("min-h-14 rounded-xl border-2 text-base font-semibold", (s.fit ?? "Regular") === fit && "border-primary bg-primary text-primary-foreground")}>
+                <span className="block font-ml">{ml}</span>
+                <span className="block text-xs font-normal">{fit}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <details className="mt-3 rounded-2xl border p-3">
           <summary className="flex min-h-14 cursor-pointer items-center gap-1 text-base font-medium">
             Note <span className="font-ml text-sm text-muted-foreground">കുറിപ്പ്</span> {s.remarks ? `· ${s.remarks}` : "(optional)"}
           </summary>
-          <textarea defaultValue={s.remarks ?? ""} onBlur={(e) => onRemarks(e.target.value || null)} rows={2} className="mt-2 w-full rounded-xl border bg-card p-2 text-base" placeholder="Pocket, collar…" />
+          <textarea defaultValue={s.remarks ?? ""} onBlur={(e) => onRemarks(e.target.value || null)} rows={2} className="mt-2 w-full rounded-xl border bg-card p-2 text-base" placeholder="Formal, linen, collar…" />
         </details>
       </div>
       <div className="grid grid-cols-[1fr_2fr] gap-2 border-t p-3">

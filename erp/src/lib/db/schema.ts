@@ -302,6 +302,20 @@ export const orderItemFabrics = pgTable("order_item_fabrics", {
 });
 
 /**
+ * Which of the person's measurement records an order item is cut to, when one was chosen by hand (a tight formal
+ * shirt and a loose linen one are two records). No row = the newest record, as always. Its own table, like the one
+ * above; deleting the record goes back to the newest.
+ */
+export const orderItemMeasurements = pgTable("order_item_measurements", {
+  orderItemId: integer("order_item_id")
+    .primaryKey()
+    .references(() => orderItems.id, { onDelete: "cascade" }),
+  measurementId: integer("measurement_id")
+    .notNull()
+    .references(() => measurements.id, { onDelete: "cascade" }),
+});
+
+/**
  * Job slip PDF links: one long random token per order item (its own page) or per order (all pages). Opening
  * /j/<token> returns that job slip PDF only — no login, nothing else reachable from it.
  */

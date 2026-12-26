@@ -286,10 +286,14 @@ export async function getOrderFull(id: number) {
       .from(schema.orderItemFabrics)
       .where(inArray(schema.orderItemFabrics.orderItemId, items.map((i) => i.id))))
       fabricOf.set(r.itemId, r.fabricId);
+  // The measurement record chosen for a garment (none = the newest)
+  const measureOf = new Map<number, number>();
+  if (items.length && (await features()).itemMeasure)
+    for (const r of await db.select().from(schema.orderItemMeasurements).where(inArray(schema.orderItemMeasurements.orderItemId, items.map((i) => i.id)))) measureOf.set(r.orderItemId, r.measurementId);
   const itemsWithTailor = items.map((i) => {
     const w = itemWearers.find((x) => x.id === i.wearerId) ?? null;
     // wearerName: whose garment, as printed for the tailor (Self = the customer's own name)
-    return { ...i, fabricId: fabricOf.get(i.id) ?? null, tailor: itemPeople.find((p) => p.id === i.tailorId)?.name ?? null, wearer: w, wearerName: w ? (w.isSelf ? (order.customerName ?? "Self") : w.name) : null };
+    return { ...i, fabricId: fabricOf.get(i.id) ?? null, measurementId: measureOf.get(i.id) ?? null, tailor: itemPeople.find((p) => p.id === i.tailorId)?.name ?? null, wearer: w, wearerName: w ? (w.isSelf ? (order.customerName ?? "Self") : w.name) : null };
   });
   const ids = [order.tailorId, order.broughtById].filter(Boolean) as number[];
   const people = ids.length ? await db.select({ id: staff.id, name: staff.name }).from(staff).where(inArray(staff.id, ids)) : [];

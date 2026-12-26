@@ -24,12 +24,13 @@ import { getDb } from "./index";
  *   pantStyle 0035 Pant style on a pant record         measurements.pant_style
  *   pantDraft 0036 Pant style in simple-mode drafts     measurement_drafts.pant_style
  *   corporate 0040 Corporate orders (company bill, staff collect)  corporate_orders, corporate_staff, embroidered_pieces
+ *   itemMeasure 0056 Chosen measurement per order item   order_item_measurements
  *   coOrder  0041  A staff member's stitching order billed to the company  corporate_staff.order_id
  *   accounting 0044 Accounts: added accounts + manual journal entries   accounts, journal_entries, journal_lines
  *   journalStatus 0044 Draft / posted / voided journal vouchers   journal_entries.status
  *   banking 0044 Bank accounts, contra entries, reconciliation   bank_accounts, bank_reconciliations, journal_entries.voucher_type
  */
-export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean; accounting: boolean; journalStatus: boolean; banking: boolean; coOrder: boolean };
+export type Features = { stock: boolean; wearers: boolean; simple: boolean; jobSlip: boolean; itemFabric: boolean; variant: boolean; prices: boolean; pocket: boolean; tryon: boolean; tryonLeads: boolean; tryonTv: boolean; tryonStyle: boolean; combo: boolean; tryonPant: boolean; tryonWeb: boolean; webOrders: boolean; pantStyle: boolean; pantDraft: boolean; webOrderLink: boolean; catalogue: boolean; procurement: boolean; corporate: boolean; accounting: boolean; journalStatus: boolean; banking: boolean; coOrder: boolean; itemMeasure: boolean };
 
 const NEEDS: Record<keyof Features, string[]> = {
   stock: ["fabrics.opening_mtr", "fabrics.opening_cost_per_mtr", "fabric_stock_moves.id"],
@@ -37,6 +38,7 @@ const NEEDS: Record<keyof Features, string[]> = {
   simple: ["staff.simple_mode", "measurement_drafts.id"],
   jobSlip: ["job_slip_links.token", "job_slip_events.id"],
   itemFabric: ["order_item_fabrics.order_item_id", "order_item_fabrics.fabric_id"],
+  itemMeasure: ["order_item_measurements.order_item_id", "order_item_measurements.measurement_id"],
   variant: ["order_items.variant"],
   prices: ["stitching_prices.id", "order_items.list_rate", "order_items.rate_changed_by", "bulk_order_items.variant", "bulk_order_items.list_rate", "bulk_order_items.rate_changed_by"],
   pocket: ["measurements.pocket", "measurement_drafts.pocket"],
@@ -66,11 +68,11 @@ export async function features(): Promise<Features> {
   const c = g.__suxusFeatures;
   const all = c && Object.values(c.f).every(Boolean);
   if (c && (all || Date.now() - c.at < 60_000)) return c.f;
-  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false, accounting: false, journalStatus: false, banking: false, coOrder: false };
+  let f: Features = { stock: false, wearers: false, simple: false, jobSlip: false, itemFabric: false, variant: false, prices: false, pocket: false, tryon: false, tryonLeads: false, tryonTv: false, tryonStyle: false, combo: false, tryonPant: false, tryonWeb: false, webOrders: false, pantStyle: false, pantDraft: false, webOrderLink: false, catalogue: false, procurement: false, corporate: false, accounting: false, journalStatus: false, banking: false, coOrder: false, itemMeasure: false };
   try {
     const db = await getDb();
     const res = await db.execute(sql`select table_name || '.' || column_name as k from information_schema.columns where table_schema = current_schema()
-      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'corporate_orders', 'corporate_staff', 'embroidered_pieces', 'corporate_payments', 'accounts', 'journal_entries', 'journal_lines', 'bank_accounts', 'bank_reconciliations')`);
+      and table_name in ('fabrics', 'fabric_stock_moves', 'wearers', 'measurements', 'order_items', 'staff', 'measurement_drafts', 'job_slip_links', 'job_slip_events', 'order_item_fabrics', 'order_item_measurements', 'stitching_prices', 'bulk_order_items', 'tryon_images', 'tryon_generations', 'tryon_enquiries', 'web_orders', 'orders', 'catalogue_versions', 'catalogue_items', 'catalogue_source_pending', 'procurement_requests', 'procurement_responses', 'procurement_pos', 'procurement_po_lines', 'corporate_orders', 'corporate_staff', 'embroidered_pieces', 'corporate_payments', 'accounts', 'journal_entries', 'journal_lines', 'bank_accounts', 'bank_reconciliations')`);
     const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { k: string }[];
     const have = new Set(rows.map((r) => r.k));
     f = Object.fromEntries(Object.entries(NEEDS).map(([k, cols]) => [k, cols.every((x) => have.has(x))])) as Features;

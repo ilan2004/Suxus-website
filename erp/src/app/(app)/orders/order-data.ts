@@ -61,6 +61,7 @@ export async function loadOrderFormData(saleId?: number | null) {
     variants: feat.variant ? settings.variants : null,
     // Stitching price list (null until the database has it): fills the charge when a garment is added
     prices: feat.prices ? prices : null,
+    measureOn: feat.itemMeasure,
     days: { normal: settings.shop.normalDays, express: settings.shop.expressDays },
     // Fabric requirement: the tables, the fabrics to choose from (with balance), and whether a garment can have a fabric
     fabricReq: {

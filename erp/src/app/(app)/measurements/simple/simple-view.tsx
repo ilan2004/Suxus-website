@@ -98,7 +98,7 @@ export function SimpleMeasurements({
   const [q, setQ] = React.useState("");
   const [scan, setScan] = React.useState(false);
   const [entry, setEntry] = React.useState<{ state: EntryState; who: string } | null>(null);
-  const [start, setStart] = React.useState<{ garment: string } | null>(null);
+  const [start, setStart] = React.useState<{ garment: string; /** "measure again" on one of several fits */ fit?: string | null } | null>(null);
   const [pickGarment, setPickGarment] = React.useState(false);
   const [newCustomer, setNewCustomer] = React.useState(false);
   const [addPerson, setAddPerson] = React.useState(false);
@@ -157,7 +157,7 @@ export function SimpleMeasurements({
     const wearerId = wId ?? selfOf(cId)?.id ?? null;
     const last = filledFirst(
       rowsOf(cId, wearerId)
-        .filter((r) => r.garmentType === garment)
+        .filter((r) => r.garmentType === garment && (start?.fit === undefined || r.fit === start.fit))
         .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
     )[0];
     const values = how === "last" && last ? { ...last.values } : how === "chart" && chartIndex != null ? fromSizeChart(garment, sizeChart, chartIndex) : {};
@@ -371,7 +371,7 @@ export function SimpleMeasurements({
   } else {
     // One person's garments
     const mine = filledFirst(rowsOf(cId!, wearer.id));
-    const latest = mine.filter((r, i) => mine.findIndex((x) => x.garmentType === r.garmentType) === i);
+    const latest = mine.filter((r, i) => mine.findIndex((x) => x.garmentType === r.garmentType && (x.fit ?? "") === (r.fit ?? "")) === i);
     const title = wearer.isSelf ? customer.name : wearer.name;
     screen = (
       <div className="grid gap-3">
@@ -398,7 +398,7 @@ export function SimpleMeasurements({
         {latest.length === 0 && <p className="rounded-2xl border-2 border-dashed p-6 text-center text-lg text-muted-foreground">No measurements yet · അളവുകൾ ഇല്ല</p>}
         {latest.map((r) => {
           const tailor = tailors.find((t) => t.wearerId === (r.wearerId ?? selfOf(cId!)?.id) && itemMatches(r.garmentType, t.item));
-          const earlier = mine.filter((x) => x.garmentType === r.garmentType && x.id !== r.id).length;
+          const earlier = mine.filter((x) => x.garmentType === r.garmentType && (x.fit ?? "") === (r.fit ?? "") && x.id !== r.id).length;
           return (
             <BigCard
               key={r.id}
@@ -407,7 +407,7 @@ export function SimpleMeasurements({
               order={order}
               tailor={tailor ? `${tailor.tailor} · ${tailor.orderNo}` : null}
               earlier={earlier}
-              onAgain={() => setStart({ garment: r.garmentType })}
+              onAgain={() => setStart({ garment: r.garmentType, fit: r.fit })}
               onEdit={() => edit(r)}
             />
           );
@@ -432,11 +432,11 @@ export function SimpleMeasurements({
     );
   }
 
-  const lastOf = (garment: string) =>
+  const lastOf = (garment: string, fit?: string | null) =>
     cId
       ? filledFirst(
           rowsOf(cId, wId ?? selfOf(cId)?.id ?? null)
-            .filter((r) => r.garmentType === garment)
+            .filter((r) => r.garmentType === garment && (fit === undefined || r.fit === fit))
             .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
         )[0]
       : undefined;
@@ -471,7 +471,7 @@ export function SimpleMeasurements({
       {start && (
         <StartChoice
           garment={start.garment}
-          last={lastOf(start.garment)}
+          last={lastOf(start.garment, start.fit)}
           chart={fromSizeChart(start.garment, sizeChart, 0) && Object.keys(fromSizeChart(start.garment, sizeChart, 0)).length >= 2 ? sizeChart : null}
           onClose={() => setStart(null)}
           onPick={(how, i) => begin(start.garment, how, i)}
@@ -574,6 +574,7 @@ function BigCard({
           <p className="text-base text-muted-foreground">
             {r.garmentType} · {fmtDate(r.date)}
             {r.size ? ` · Size ${r.size}` : ""}
+            {r.fit ? ` · ${r.fit}` : ""}
           </p>
           <p className="text-base">
             <span className="font-ml">തയ്യൽക്കാരൻ</span> <span className="text-muted-foreground">Tailor:</span> <b>{tailor ?? "—"}</b>

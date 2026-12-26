@@ -89,7 +89,8 @@ export async function jobSlipPages(orderId: number, itemId?: number | null): Pro
   const plan = await orderFabricPlan(order);
   return items.map((i, n) => {
     const who = i.wearerId ?? selfId;
-    const mine = filledFirst(all as (Measure & { wearerId: number | null })[]).filter((m) => (m.wearerId ?? selfId) === who);
+    // the record chosen for this garment on the order goes first; otherwise the newest with figures
+    const mine = filledFirst(all as (Measure & { wearerId: number | null })[]).sort((a, b) => Number(b.id === i.measurementId) - Number(a.id === i.measurementId)).filter((m) => (m.wearerId ?? selfId) === who);
     const latest = mine.filter((m, k) => mine.findIndex((x) => x.garmentType === m.garmentType) === k);
     const match = garmentsFor(i.item, latest.map((m) => m.garmentType));
     const measures = match.length ? latest.filter((m) => match.includes(m.garmentType)) : latest;

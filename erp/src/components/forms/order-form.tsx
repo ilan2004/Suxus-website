@@ -13,7 +13,7 @@ import { ListSelect, SearchSelect } from "@/components/app/search-select";
 import { CustomerPicker } from "./customer-picker";
 import { AddPersonForm, WearerSelect, useWearers } from "./wearer-picker";
 import { measurementsForRequirement } from "@/lib/actions/fabric-req";
-import { fabricRequirement, itemWidth, measureFor, metres, requirementText, shortText, type FabricRequirementTables, type ReqMeasure, type Requirement } from "@/lib/fabric-requirement";
+import { fabricRequirement, itemWidth, measureChoices, measureFor, metres, requirementText, shortText, type FabricRequirementTables, type ReqMeasure, type Requirement } from "@/lib/fabric-requirement";
 import type { CustomerLite } from "./customer-dialog";
 import { GARMENTS, hasFigures } from "@/lib/measurements";
 import { saveOrder, type OrderInput } from "@/lib/actions/orders";
@@ -22,9 +22,9 @@ import { variantMl, variantRequired, variantsFor, type VariantLists } from "@/li
 import { listPriceFor, rateChanged, type PriceRow } from "@/lib/stitching-prices";
 import { addDays, cn, fmtDate, num, round2, rupees, today } from "@/lib/utils";
 
-type Item = { key: string; /** existing order item (kept on save, so its bundle label stays valid) */ id?: number; item: string; qty: string; rate: string; tailorId: number | null; /** whose garment (null = Self) */ wearerId: number | null; /** fabric it is cut from (fabric requirement) */ fabricId?: number | null; /** തരം: Full sleeve / Half sleeve … (null = not chosen) */ variant: string | null; /** stitching list price this charge was filled from (stored on the order); null = none */ listRate?: number | null; rateChangedBy?: string | null };
+type Item = { key: string; /** existing order item (kept on save, so its bundle label stays valid) */ id?: number; item: string; qty: string; rate: string; tailorId: number | null; /** whose garment (null = Self) */ wearerId: number | null; /** fabric it is cut from (fabric requirement) */ fabricId?: number | null; /** measurement record chosen by hand (null = the newest) */ measurementId?: number | null; /** തരം: Full sleeve / Half sleeve … (null = not chosen) */ variant: string | null; /** stitching list price this charge was filled from (stored on the order); null = none */ listRate?: number | null; rateChangedBy?: string | null };
 export type LinkedSale = { id: number; billNo: string; date: string; net: number; items: string; customerId: number | null; customerName: string | null; phone: string | null; /** fabric + metres on the bill */ fabrics?: { fabricId: number | null; metres: number }[] };
-export type OrderInitial = Omit<Partial<OrderInput>, "items"> & { id?: number; orderNo?: string; items?: { id?: number; item: string; qty: number; rate: number; tailorId?: number | null; wearerId?: number | null; fabricId?: number | null; variant?: string | null; listRate?: number | null; rateChangedBy?: string | null }[] };
+export type OrderInitial = Omit<Partial<OrderInput>, "items"> & { id?: number; orderNo?: string; items?: { id?: number; item: string; qty: number; rate: number; tailorId?: number | null; wearerId?: number | null; fabricId?: number | null; measurementId?: number | null; variant?: string | null; listRate?: number | null; rateChangedBy?: string | null }[] };
 
 /** The one shop fabric on a bill (null when it has none or several — then each garment's fabric is chosen by hand). */
 const onlyFabricOf = (sale: LinkedSale | null | undefined) => {
@@ -45,7 +45,10 @@ export function OrderForm({
   variants,
   prices,
   webOrder,
+  measureOn = false,
 }: {
+  /** a garment can have its own measurement record (the database has it) */
+  measureOn?: boolean;
   /** "Create stitching order" from this website order: the form is filled from it, and saving links the two */
   webOrder?: { id: number; customerName: string } | null;
   initial?: OrderInitial;
@@ -84,7 +87,7 @@ export function OrderForm({
   const [remarks, setRemarks] = React.useState(initial?.remarks ?? "");
   const [items, setItems] = React.useState<Item[]>(
     initial?.items?.length
-      ? initial.items.map((i) => ({ key: crypto.randomUUID(), id: i.id, fabricId: i.fabricId ?? null, item: i.item, qty: String(i.qty), rate: String(i.rate), tailorId: i.tailorId ?? null, wearerId: i.wearerId ?? null, variant: i.variant ?? null, listRate: i.listRate ?? null, rateChangedBy: i.rateChangedBy ?? null }))
+      ? initial.items.map((i) => ({ key: crypto.randomUUID(), id: i.id, fabricId: i.fabricId ?? null, measurementId: i.measurementId ?? null, item: i.item, qty: String(i.qty), rate: String(i.rate), tailorId: i.tailorId ?? null, wearerId: i.wearerId ?? null, variant: i.variant ?? null, listRate: i.listRate ?? null, rateChangedBy: i.rateChangedBy ?? null }))
       : [withPrice({ key: crypto.randomUUID(), item: workType === "Alteration" ? "Alteration - Other" : "Shirt", qty: "1", rate: "", tailorId: null, wearerId: null, variant: null, fabricId: fabricReq?.enabled ? onlyFabricOf(sale) : null }, prices)],
   );
   // People measured under this customer: the "whose garment" picker appears once there is more than Self
@@ -97,7 +100,7 @@ export function OrderForm({
   React.useEffect(() => {
     if (prevCustomer.current === customer?.id) return;
     prevCustomer.current = customer?.id;
-    setItems((is) => is.map((i) => ({ ...i, wearerId: null })));
+    setItems((is) => is.map((i) => ({ ...i, wearerId: null, measurementId: null })));
     setAddingPerson(false);
   }, [customer?.id]);
   const [pending, start] = React.useTransition();
@@ -156,7 +159,7 @@ export function OrderForm({
     const per = new Map<string, { req: Requirement | null; fabricId: number | null; measure: ReqMeasure | null }>();
     const sums = new Map<number, number>();
     for (const i of items) {
-      const m = measureFor(reqData.measures, i.item, customer ? (i.wearerId ?? reqData.selfId) : null, reqData.selfId);
+      const m = measureFor(reqData.measures, i.item, customer ? (i.wearerId ?? reqData.selfId) : null, reqData.selfId, i.measurementId);
       const req = fabricRequirement(fabricReq.tables, i.item, Number(i.qty) || 1, m, i.variant, itemWidth(widthOfId(i.fabricId), billWidths));
       // this garment's own fabric only
       const fabricId = i.fabricId ?? null;
@@ -179,6 +182,8 @@ export function OrderForm({
       is.map((i) => {
         if (i.key !== key) return i;
         const next = { ...i, ...patch };
+        // another garment or person: the chosen measurement no longer applies
+        if (next.item !== i.item || next.wearerId !== i.wearerId) next.measurementId = null;
         // A different garment or person: the variant follows (kept if still valid, else that person's previous one)
         if (variants && ("item" in patch || "wearerId" in patch) && !("variant" in patch)) {
           const allowed = variantsFor(next.item, variants);
@@ -232,7 +237,7 @@ export function OrderForm({
         saleId: linked?.id ?? null,
         discount: Number(discount) || 0,
         remarks: remarks || null,
-        items: items.map((i) => ({ id: i.id, fabricId: fabricReq?.enabled ? (i.fabricId ?? null) : null, item: i.item, qty: Number(i.qty), rate: Number(i.rate) || 0, tailorId: i.tailorId, wearerId: customer ? whoOf(i) : null, variant: variants ? i.variant : null })),
+        items: items.map((i) => ({ id: i.id, fabricId: fabricReq?.enabled ? (i.fabricId ?? null) : null, measurementId: measureOn && customer ? (i.measurementId ?? null) : null, item: i.item, qty: Number(i.qty), rate: Number(i.rate) || 0, tailorId: i.tailorId, wearerId: customer ? whoOf(i) : null, variant: variants ? i.variant : null })),
         advance: editing ? 0 : adv,
         advanceMode,
         webOrderId: !editing && webOrder ? webOrder.id : null,
@@ -393,7 +398,14 @@ export function OrderForm({
               </Button>
               {prices && <RateNote item={i} noRate={noRate(i)} />}
               {variants && <VariantPicker item={i.item} options={variantsFor(i.item, variants)} value={i.variant} missing={missingVariant(i)} wasOld={!!i.id && !i.variant && variantRequired(i.item)} onChange={(v) => updateItem(i.key, { variant: v })} />}
-              {customer && <MeasureLine m={fabricPlan?.per.get(i.key)?.measure ?? null} />}
+              {customer && (
+                <MeasureLine
+                  m={fabricPlan?.per.get(i.key)?.measure ?? null}
+                  choices={measureOn ? measureChoices(reqData.measures, i.item, i.wearerId ?? reqData.selfId, reqData.selfId) : []}
+                  chosen={i.measurementId ?? null}
+                  onChoose={(id) => updateItem(i.key, { measurementId: id })}
+                />
+              )}
               {fabricReq && fabricPlan && (
                 <FabricReqLine
                   plan={fabricPlan.per.get(i.key)}
@@ -623,18 +635,53 @@ function VariantPicker({ item, options, value, missing, wasOld, onChange }: { it
  * Under a garment: "തുണി വേണ്ടത്: 1.70 മീറ്റർ" with the rule that decided it, the fabric it is cut from, and a warning
  * (never a block) when that fabric is short.
  */
-/** The customer's saved measurements this garment will be cut to, so it is clear on the order that they are there. */
-function MeasureLine({ m }: { m: ReqMeasure | null }) {
+/**
+ * The saved measurements this garment will be cut to. With two or more records (tight formal, loose linen) each is a
+ * card to tap; until one is tapped the newest is used.
+ */
+function MeasureLine({ m, choices, chosen, onChoose }: { m: ReqMeasure | null; choices: ReqMeasure[]; chosen: number | null; onChoose: (id: number) => void }) {
   if (!m || !hasFigures(m.values)) return null;
   const order = (GARMENTS[m.garmentType] ?? []).map((f) => f.key);
-  const list = Object.entries(m.values).filter(([, v]) => v != null).sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const figures = (x: ReqMeasure) =>
+    Object.entries(x.values)
+      .filter(([, v]) => v != null)
+      .sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99))
+      .map(([k, v]) => `${k} ${v}`)
+      .join(" · ");
+  if (!choices.length)
+    return (
+      <p className="col-span-3 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs sm:col-span-6" data-testid="measure-line">
+        <span className="font-medium">
+          Saved measurements <span className="ml">സേവ് ചെയ്ത അളവ്</span> · {fmtDate(m.date)}{m.fit ? ` · ${m.fit}` : ""}:
+        </span>{" "}
+        {figures(m)}
+      </p>
+    );
+  const picked = choices.some((c) => c.id === chosen);
   return (
-    <p className="col-span-3 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs sm:col-span-6" data-testid="measure-line">
-      <span className="font-medium">
-        Saved measurements <span className="ml">സേവ് ചെയ്ത അളവ്</span> · {fmtDate(m.date)}:
-      </span>{" "}
-      {list.map(([k, v]) => `${k} ${v}`).join(" · ")}
-    </p>
+    <div className="col-span-3 grid gap-2 rounded-lg border border-success/30 bg-success/10 p-2.5 text-xs sm:col-span-6" data-testid="measure-line">
+      <p className="font-medium">
+        Which measurement? <span className="ml">ഏത് അളവിൽ തയ്ക്കണം? തൊടുക.</span>
+        {!picked && <span className="ml mt-0.5 block !text-warning">തിരഞ്ഞെടുത്തിട്ടില്ല — ഏറ്റവും പുതിയ അളവ് എടുക്കും.</span>}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {choices.map((c, n) => (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={c.id === m.id}
+            onClick={() => onChoose(c.id)}
+            className={cn("rounded-lg border bg-card p-2 text-left hover:border-primary/50", c.id === m.id && (picked ? "ring-2 ring-primary" : "border-dashed border-primary"))}
+          >
+            <span className="block text-sm font-semibold">
+              {c.fit ?? "Fit not set"} <span className="text-xs font-normal text-muted-foreground">· {fmtDate(c.date)}{n === 0 ? " · newest" : ""}</span>
+            </span>
+            {c.remarks && <span className="block font-medium">{c.remarks}</span>}
+            <span className="block text-muted-foreground">{figures(c)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

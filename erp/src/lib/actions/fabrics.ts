@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type DB } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -13,6 +13,7 @@ import { can } from "@/lib/permissions";
 import { PATTERNS } from "@/lib/fabric-patterns";
 import { getSetting } from "@/lib/settings";
 import { autoMrp } from "@/lib/mrp";
+import { DESCRIPTION_MAX, cleanDescription, qualityKey } from "@/lib/item-description";
 import { codePrefix, round2 } from "@/lib/utils";
 import { fail, money, ok, optDate, optId, optText, zodError, type Result } from "./util";
 import { createUploadTargets, deletePhotos, isOurPhotoUrl, storageMode, type UploadTarget } from "@/lib/storage";
@@ -57,6 +58,15 @@ const FabricInput = z.object({
   /** named group (website section); empty = none */
   collection: z.string().trim().max(60, "Collection name is too long").nullable().optional(),
   remarks: optText,
+  /** "Item description" for customers. Undefined = nothing about it changes. */
+  description: z
+    .object({
+      /** quality = the text of every fabric with this Brand / Quality · fabric = this fabric only */
+      scope: z.enum(["quality", "fabric"]),
+      /** undefined = the quality's text stays as it is (only the scope is set) */
+      text: z.string().max(DESCRIPTION_MAX, `Item description is too long — ${DESCRIPTION_MAX} letters at most`).nullable().optional(),
+    })
+    .optional(),
   active: z.boolean().default(true),
   /** Opening stock: partner who brought this fabric in (null = business purchase). */
   broughtInBy: optText,
@@ -90,7 +100,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   const user = await requireUser();
   const parsed = FabricInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
-  const { id, photos, recode, ...all } = parsed.data;
+  const { id, photos, recode, description, ...all } = parsed.data;
   if (all.unit === "piece" && !Number.isInteger(all.purchaseMtr)) return fail("Pieces are whole numbers — enter the count without decimals");
   // MRP: typed (kept as it is; a supplier's MRP stays "supplier" while unchanged), or automatic from the selling price
   const shop = await getSetting("shop");
@@ -118,8 +128,11 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   // Pattern size only belongs to checks and stripes
   if (rest.pattern && rest.pattern !== "Check" && rest.pattern !== "Stripe") (rest.patternMm = null), (rest.patternMmSource = null);
   if (rest.patternMm == null) rest.patternMmSource = null;
+  // the fabric's own text; with "all of this quality" it has none and shows the quality's text
+  const ownText = description?.scope === "fabric" ? cleanDescription(description.text) : null;
   const d = {
     ...rest,
+    ...(description ? { itemDescription: ownText } : {}),
     ...(photos
       ? { photoUrls: photos.map((p) => p.url), thumbUrls: photos.map((p) => p.thumb), photoOriginalUrls: photos.map((p) => p.original ?? null), thumbnailUrl: photos[0]?.thumb ?? null }
       : {}),
@@ -157,6 +170,7 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
     [row] = await db.insert(schema.fabrics).values({ ...d, code }).returning();
     await audit(db, user, "create", "fabric", row.id, `${row.code} ${row.brand}`);
   }
+  if (description?.scope === "quality" && description.text !== undefined) await saveQualityText(db, user, row.brand, cleanDescription(description.text));
   // Measurement log: one row per newly analysed photo (card size, repeat, mm, colours)
   const logs = (photos ?? []).filter((p) => p.log);
   if (logs.length)
@@ -166,6 +180,17 @@ export async function saveFabric(input: FabricInput): Promise<Result<{ id: numbe
   revalidatePath("/capital");
   revalidatePath("/settings");
   return ok({ id: row.id, code: row.code });
+}
+
+/** Item description of a Brand / Quality (null = take it away). Nothing on the fabrics themselves changes. */
+async function saveQualityText(db: DB, user: Awaited<ReturnType<typeof requireUser>>, brand: string, text: string | null) {
+  const t = schema.fabricDescriptions;
+  const key = qualityKey(brand);
+  const [was] = await db.select({ description: t.description }).from(t).where(eq(t.key, key));
+  if ((was?.description ?? null) === text) return;
+  if (text) await db.insert(t).values({ key, brand, description: text }).onConflictDoUpdate({ target: t.key, set: { description: text, updatedAt: new Date() } });
+  else await db.delete(t).where(eq(t.key, key));
+  await audit(db, user, "update", "fabric", null, `Item description ${text ? "saved" : "removed"} for all "${brand}"`);
 }
 
 const prefixFor = async (composition: string) => (await getSetting("compositions")).find((c) => c.name === composition)?.prefix ?? null;

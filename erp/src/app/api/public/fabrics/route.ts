@@ -14,8 +14,8 @@ const HEADERS = {
 
 /**
  * Fabrics for the shop website: active, in stock (balance > 0) and with a photo — the same list customers see on the
- * try-on page. Code, name, colour, pattern, Shirting / Suiting and the sale rate per metre. No cost, supplier or stock
- * figures.
+ * try-on page. Code, name, colour, pattern, Shirting / Suiting, the sale rate and the item description. Never cost, family
+ * price, supplier, bill number or remarks.
  */
 export async function GET(req: Request) {
   try {
@@ -38,6 +38,7 @@ export async function GET(req: Request) {
       pieceMtr: f.pieceMtr,
       available: f.available,
       collection: f.collection,
+      description: f.description,
       // real MRP only (supplier's / typed), above today's rate: shown crossed out
       mrp: f.mrp,
       // came in during the last 14 days: "New" on the website, shown first

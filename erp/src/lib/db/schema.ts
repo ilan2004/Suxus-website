@@ -160,7 +160,10 @@ export const fabricsColumns = () => ({
     familyPrice: money("family_price"),
     /** cloth sold in whole pieces: the length of one piece in metres (website, label, bill) — migration 0052 */
     pieceMtr: numeric("piece_mtr", { precision: 6, scale: 2, mode: "number" }),
+    /** Internal note — never shown to customers (the website shows itemDescription / the quality's text) */
     remarks: text("remarks"),
+    /** Customer-facing text of this one fabric; empty = the text of its Brand / Quality (fabric_descriptions) — migration 0057 */
+    itemDescription: text("item_description"),
     active: boolean("active").notNull().default(true),
     /** Opening stock: the partner who brought this fabric into the business. Empty = bought by the business. */
     broughtInBy: text("brought_in_by"),
@@ -188,6 +191,15 @@ export const fabricsColumns = () => ({
 });
 export const fabricsIndexes = (t: { barcode: AnyPgColumn }) => [index("fabrics_barcode_idx").on(t.barcode)];
 export const fabrics = pgTable("fabrics", fabricsColumns(), fabricsIndexes);
+
+/** "Item description" for customers, written once per Brand / Quality: every shade and piece of it shows this text. */
+export const fabricDescriptions = pgTable("fabric_descriptions", {
+  /** the brand in small letters with single spaces (qualityKey), so "ROYAL  Cotton" and "Royal Cotton" are one quality */
+  key: text("key").primaryKey(),
+  brand: text("brand").notNull(),
+  description: text("description").notNull(),
+  updatedAt: updated(),
+});
 
 /* ───────────────────────── Fabric sales (bills) ───────────────────────── */
 

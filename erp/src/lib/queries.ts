@@ -5,6 +5,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from "drizzle-o
 import { getDb, schema } from "./db";
 import { col, when } from "./db/ext";
 import { features } from "./db/features";
+import type { QualityTexts } from "./item-description";
 
 const { staff, customers, fabrics, saleItems, sales, orders, orderItems, payments } = schema;
 
@@ -77,6 +78,8 @@ export async function fabricsWithStock() {
       collection: fabrics.collection,
       pieceMtr: fabrics.pieceMtr,
       remarks: fabrics.remarks,
+      /** its own text for customers; null = the text of its quality (qualityTexts) */
+      itemDescription: fabrics.itemDescription,
       active: fabrics.active,
       broughtInBy: fabrics.broughtInBy,
       photoUrls: fabrics.photoUrls,
@@ -97,6 +100,12 @@ export async function fabricsWithStock() {
     const balance = Math.round((r.purchaseMtr - r.soldMtr) * 100) / 100;
     return { ...r, balanceMtr: balance, stockValue: Math.round(balance * r.costPerMtr), totalCost: Math.round(r.purchaseMtr * r.costPerMtr) };
   });
+}
+
+/** The Item description of every Brand / Quality that has one. */
+export async function qualityTexts(): Promise<QualityTexts> {
+  const rows = await (await getDb()).select().from(schema.fabricDescriptions);
+  return Object.fromEntries(rows.map((r) => [r.key, r.description]));
 }
 
 /** For people without the "costs" permission: cost price, stock value and capital source never leave the server. */

@@ -114,7 +114,13 @@ export async function GET(req: NextRequest) {
     { header: "Unit", key: "unitLabel" },
     { header: "MRP", key: "mrp", money: true },
     { header: "Collection", key: "collection", width: 22 },
+    // only where one fabric has its own text — the texts of the qualities are in the next sheet
+    { header: "Own Item Description", key: "itemDescription", width: 40 },
   ], fabrics.map((f) => ({ ...f, unitLabel: f.unit === "piece" ? "Piece" : "Metre" })));
+
+  sheet(wb, "Item Descriptions", "ITEM DESCRIPTIONS (shown to customers on the website, one per Brand / Quality)", [
+    { header: "Brand / Quality", key: "brand", width: 34 }, { header: "Item Description", key: "description", width: 110 },
+  ], await db.select().from(s.fabricDescriptions).orderBy(asc(s.fabricDescriptions.brand)));
 
   const saleLines = await db
     .select({ date: s.sales.date, billNo: s.sales.billNo, customer: s.sales.customerName, phone: s.sales.phone, fabricCode: s.fabrics.code, fabric: s.saleItems.description, metres: s.saleItems.metres, rate: s.saleItems.rate, amount: s.saleItems.amount, discount: s.sales.discount, net: s.sales.net, mode: s.sales.paymentMode, stitchingHere: s.sales.stitchingHere, cancelled: s.sales.cancelled, soldBy: s.staff.name })

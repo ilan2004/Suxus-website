@@ -22,6 +22,7 @@ import { isPiece, perUnit, qty, unitOf } from "@/lib/units";
 import { aboveMrp, autoMrp } from "@/lib/mrp";
 import { cn, codePrefix, fmtDate, num, rupees, today } from "@/lib/utils";
 import type { FabricRow } from "@/lib/queries";
+import { DESCRIPTION_MAX, qualityKey, type QualityTexts } from "@/lib/item-description";
 import { PhotoPicker, photosFrom, type PhotoItem } from "@/components/forms/photo-picker";
 import type { ColourSuggestion } from "@/lib/colour-detect";
 import { shadesOfHex } from "@/lib/shade-name";
@@ -72,7 +73,10 @@ export function FabricsView({
   showCost,
   photosEnabled,
   stockEnabled = false,
+  texts,
 }: {
+  /** Item description of each Brand / Quality */
+  texts: QualityTexts;
   photosEnabled: boolean;
   /** Add stock (the database has it): "+ Stock" on each row, Scan opens Add stock */
   stockEnabled?: boolean;
@@ -89,6 +93,7 @@ export function FabricsView({
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
   const [camera, setCamera] = React.useState(false);
   const [grouping, setGrouping] = React.useState(false);
+  const qualities = React.useMemo(() => ({ texts, counts: qualityCounts(rows) }), [texts, rows]);
   const collections = [...new Set(rows.map((r) => r.collection).filter((c): c is string => !!c))].sort();
   /** Add stock dialog — `scan` = opened from a barcode scan (offers "Save & scan next"). */
   const [adding, setAdding] = React.useState<{ id: number; scan: boolean } | null>(null);
@@ -352,8 +357,60 @@ export function FabricsView({
         onSaved={() => router.refresh()}
         row={editing && "id" in editing ? rows.find((r) => r.id === editing.id) : undefined}
         stockEnabled={stockEnabled}
+        qualities={qualities}
       />
     </>
+  );
+}
+
+export type Qualities = { texts: QualityTexts; counts: Record<string, number> };
+/** How many active fabrics each Brand / Quality has. */
+export function qualityCounts(rows: { brand: string; active: boolean }[]) {
+  const n: Record<string, number> = {};
+  for (const r of rows) if (r.active) n[qualityKey(r.brand)] = (n[qualityKey(r.brand)] ?? 0) + 1;
+  return n;
+}
+
+/** Item description: the text customers read on the website — for the whole quality, or for this fabric only. */
+function DescriptionField({ brand, scope, onScope, text, onText, count, newQuality }: { brand: string; scope: "quality" | "fabric"; onScope: (s: "quality" | "fabric") => void; text: string; onText: (t: string | null) => void; count: number; newQuality: boolean }) {
+  const name = brand.trim() || "this Brand / Quality";
+  return (
+    <Field
+      label="Item description"
+      ml="വെബ്‌സൈറ്റിൽ കാണിക്കുന്ന വിവരണം"
+      htmlFor="item-description"
+      className="sm:col-span-2"
+      hint={
+        newQuality && text
+          ? `New name: this text will be saved for “${name}” too. Clear it if it does not fit.`
+          : scope === "quality"
+            ? `Customers see this on suxus.shop, on every shade and piece of “${name}”${count > 1 ? ` (${count} fabrics)` : ""}.`
+            : "Customers see this on suxus.shop for this fabric only. Empty = the text of its quality."
+      }
+    >
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Item description for">
+        {(["quality", "fabric"] as const).map((s) => (
+          <Button
+            key={s}
+            type="button"
+            role="radio"
+            aria-checked={scope === s}
+            variant={scope === s ? "default" : "outline"}
+            className="h-auto min-h-11 flex-col gap-0 whitespace-normal py-1.5 leading-tight"
+            onClick={() => {
+              if (s === scope) return;
+              onScope(s);
+              onText(null); // each choice shows its own saved text
+            }}
+          >
+            {s === "quality" ? "All of this quality" : "Only this fabric"}
+            <span className={cn("ml text-xs", scope === s && "text-primary-foreground/80!")}>{s === "quality" ? "ഈ ഇനം മുഴുവൻ" : "ഈ തുണി മാത്രം"}</span>
+          </Button>
+        ))}
+      </div>
+      {/* 16 px on phones, so the page does not zoom in when typing starts */}
+      <Textarea id="item-description" value={text} onChange={(e) => onText(e.target.value)} rows={7} maxLength={DESCRIPTION_MAX} className="min-h-44 text-base leading-relaxed sm:text-sm" placeholder="What the cloth is, how it feels, what it suits, how it is sold" />
+    </Field>
   );
 }
 
@@ -368,8 +425,11 @@ export function FabricSheet({
   row,
   stockEnabled = false,
   photosEnabled,
+  qualities,
 }: {
   photosEnabled: boolean;
+  /** Item descriptions per Brand / Quality, and how many fabrics each quality has */
+  qualities: Qualities;
   value: FabricInput | null;
   onClose: () => void;
   suppliers: { id: number; name: string }[];
@@ -386,6 +446,9 @@ export function FabricSheet({
   const [scanBarcode, setScanBarcode] = React.useState(false);
   const [suggestion, setSuggestion] = React.useState<(ColourSuggestion & { applied: string[] }) | null>(null);
   const [cardStatus, setCardStatus] = React.useState<"found" | "not-found" | null>(null);
+  /** Item description as typed (null = untouched: shows what is saved), and whom it is for */
+  const [descTyped, setDescText] = React.useState<string | null>(null);
+  const [descScope, setDescScope] = React.useState<"quality" | "fabric">("quality");
   const [pending, start] = React.useTransition();
   const photosRef = React.useRef(photos);
   photosRef.current = photos;
@@ -444,6 +507,8 @@ export function FabricSheet({
     setPhotos(value?.id && row ? photosFrom(row.photoUrls ?? [], row.thumbUrls ?? [], row.photoOriginalUrls ?? []) : []);
     setSuggestion(null);
     setCardStatus(null);
+    setDescText(null);
+    setDescScope(value?.id && row?.itemDescription ? "fabric" : "quality");
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!v) return <Sheet open={false} />;
   const busy = photos.some((p) => p.status === "processing" || p.status === "uploading");
@@ -454,6 +519,12 @@ export function FabricSheet({
   // the code says one composition, the fabric is another (a scanned bill saved lycra as LIN-028)
   const recodeTo = v.id && row && showCost && prefix !== "OTH" && codePrefix(row.code) !== prefix ? prefix : null;
 
+  // The text belongs to the Brand / Quality. When a fabric is renamed to a quality without a text, the one it had stays
+  // in the box, so correcting a spelling does not lose it.
+  const qualityText = qualities.texts[qualityKey(v.brand)] ?? "";
+  const before = row && v.id ? (qualities.texts[qualityKey(row.brand)] ?? "") : "";
+  const descText = descTyped ?? ((descScope === "fabric" ? row?.itemDescription : null) || qualityText || before);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return void toast.info("Photos are still uploading — one moment");
@@ -463,6 +534,11 @@ export function FabricSheet({
       const r = await saveFabric({
         ...v,
         recode: !!recodeTo && !!v.recode,
+        // the same text as the quality's is not an "only this fabric" text; an unchanged text is not sent
+        description:
+          descScope === "fabric" && descText.trim() && descText.trim() !== qualityText
+            ? { scope: "fabric", text: descText }
+            : { scope: "quality", text: descScope === "quality" && descText.trim() !== qualityText ? descText : undefined },
         photos: photosEnabled ? photos.map((p) => ({ url: p.url!, thumb: p.thumb!, original: p.original ?? null, log: p.analysis ? logOf(p.analysis) : null })) : undefined,
       });
       if (!r.ok) return void toast.error(r.error);
@@ -686,7 +762,16 @@ export function FabricSheet({
                 </div>
               </Field>
             )}
-            <Field label="Remarks" ml="കുറിപ്പ്" className="sm:col-span-2">
+            <DescriptionField
+              brand={v.brand}
+              scope={descScope}
+              onScope={setDescScope}
+              text={descText}
+              onText={setDescText}
+              count={qualities.counts[qualityKey(v.brand)] ?? 0}
+              newQuality={!!v.id && !!row && qualityKey(v.brand) !== qualityKey(row.brand) && !qualityText}
+            />
+            <Field label="Remarks" ml="കുറിപ്പ്" hint="Only for the shop — never shown on the website" className="sm:col-span-2">
               <Textarea value={v.remarks ?? ""} onChange={(e) => set("remarks", e.target.value)} rows={2} />
             </Field>
             {row && (

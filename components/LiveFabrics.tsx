@@ -31,6 +31,8 @@ type Fabric = {
   available?: number;
   /** the collection it belongs to in the ERP (shown as its own section) */
   collection?: string | null;
+  /** "Item description" from the ERP: the text of its quality, or its own */
+  description?: string | null;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
@@ -80,7 +82,6 @@ export function LiveFabrics({
   moreHref,
   collection,
   without,
-  about,
 }: {
   limit?: number;
   filters?: boolean;
@@ -89,8 +90,6 @@ export function LiveFabrics({
   collection?: string;
   /** leave out this collection (it has its own section on the page) */
   without?: string;
-  /** a description for the details popup */
-  about?: string;
 }) {
   const [list, setList] = useState<Fabric[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -242,7 +241,11 @@ export function LiveFabrics({
               <p className="fab-rate">
                 <Price f={open} />
               </p>
-              {about && <p className="muted small">{about}</p>}
+              {open.description && (
+                <p className="fab-about" data-testid="item-description">
+                  {open.description}
+                </p>
+              )}
               {open.soldOut && (
                 <p className="fab-soldout-note" data-testid="sold-out-note">
                   Sold out — this fabric has run out. Ask us on WhatsApp for it again or something similar.{" "}

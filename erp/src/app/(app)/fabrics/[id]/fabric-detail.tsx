@@ -14,6 +14,7 @@ import { StatCard } from "@/components/app/stat-card";
 import { fabricToInput, FabricSheet } from "../fabrics-view";
 import type { FabricInput } from "@/lib/actions/fabrics";
 import type { FabricRow } from "@/lib/queries";
+import { descriptionOf, qualityKey, type QualityTexts } from "@/lib/item-description";
 import { cn, fmtDate, num, round2, rupees } from "@/lib/utils";
 import { isPiece, perUnit, qty } from "@/lib/units";
 import { StockDialog, mtr } from "@/components/forms/stock-dialogs";
@@ -56,7 +57,13 @@ export function FabricDetail({
   photosEnabled,
   shopName,
   combos = null,
+  texts,
+  qualityCount,
 }: {
+  /** Item description of each Brand / Quality */
+  texts: QualityTexts;
+  /** active fabrics of this fabric's quality */
+  qualityCount: number;
   photosEnabled: boolean;
   shopName: string;
   /** trousers from our stock that go with this fabric (null = off / before the database update) */
@@ -161,6 +168,12 @@ export function FabricDetail({
           />
         )}
         <Info label="Remarks" value={f.remarks} />
+        <div className="sm:col-span-2">
+          <Info
+            label={`Item description — on the website${f.itemDescription ? ", only this fabric" : ""}`}
+            value={descriptionOf(f, texts) ? <p className="whitespace-pre-line font-normal leading-relaxed" data-testid="item-description">{descriptionOf(f, texts)}</p> : null}
+          />
+        </div>
       </div>
       </div>
 
@@ -236,7 +249,7 @@ export function FabricDetail({
       </div>
 
       {stock && <StockDialog mode={stock} fabric={f} onClose={() => setStock(null)} suppliers={suppliers} showCost={showCost} />}
-      <FabricSheet value={edit} onClose={() => setEdit(null)} suppliers={suppliers} lists={lists} compositions={compositions} showCost={showCost} photosEnabled={photosEnabled} onSaved={() => router.refresh()} row={f} stockEnabled={stockEnabled} />
+      <FabricSheet value={edit} onClose={() => setEdit(null)} suppliers={suppliers} lists={lists} compositions={compositions} showCost={showCost} photosEnabled={photosEnabled} onSaved={() => router.refresh()} row={f} stockEnabled={stockEnabled} qualities={{ texts, counts: { [qualityKey(f.brand)]: qualityCount } }} />
     </div>
   );
 }

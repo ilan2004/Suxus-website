@@ -2,12 +2,13 @@ import "server-only";
 import { parseUnit } from "./units";
 import { autoMrp } from "./mrp";
 import ExcelJS from "exceljs";
-import { eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "./db";
 import { fabricsExt } from "./db/ext";
 import { features } from "./db/features";
 import { counters } from "./db/schema";
 import { nextNumber } from "./numbering";
+import { cleanDescription, qualityKey } from "./item-description";
 import { intlOrAsTyped } from "./phone";
 import { getSettings, saveSetting } from "./settings";
 import type { Lists } from "./defaults";
@@ -124,6 +125,7 @@ function fabricColumns(sheet: ExcelJS.Worksheet | undefined) {
     mrp: h(/^mrp\b/i),
     // only in this ERP's export
     collection: h(/^collection$/i),
+    ownDescription: h(/^own\s*item\s*description/i),
   };
 }
 
@@ -532,7 +534,8 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
       }
       for (const [p, v] of Object.entries(per)) await bumpCounter(db, `fabric:${p}`, v);
     };
-    if (await isEmpty(db, schema.fabrics)) {
+    const wasEmpty = await isEmpty(db, schema.fabrics);
+    if (wasEmpty) {
       const perPrefix: Record<string, number> = {};
       for (const x of parsed) {
         const m = x.code?.match(/^([A-Z]+)-(\d+)$/);
@@ -599,6 +602,33 @@ export async function importWorkbook(buffer: ArrayBuffer, mode: ImportMode = "fi
       });
       report["Fabric Stock"] = statLine(stats);
     } else report["Fabric Stock"] = "skipped (already has data — use Merge mode)";
+
+    // Item descriptions (website): the texts in the file are put back. A blank cell, or an older backup without them,
+    // never takes a text away.
+    if (wasEmpty || mode === "merge") {
+      const t = schema.fabricDescriptions;
+      const have = new Map((await db.select().from(t)).map((r) => [r.key, r.description]));
+      let saved = 0;
+      for (const r of rows(ws("Item Descriptions"), [1, 2])) {
+        const brand = str(r.getCell(1).value)!;
+        const description = cleanDescription(str(r.getCell(2).value))!;
+        const key = qualityKey(brand);
+        if (have.get(key) === description) continue;
+        await db.insert(t).values({ key, brand, description }).onConflictDoUpdate({ target: t.key, set: { description, updatedAt: new Date() } });
+        have.set(key, description);
+        saved++;
+      }
+      for (const r of at.ownDescription ? rows(fs, [at.code ?? 1, at.ownDescription]) : []) {
+        const text = cleanDescription(str(cell(r, at.ownDescription)))!;
+        const done = await db
+          .update(schema.fabrics)
+          .set({ itemDescription: text })
+          .where(and(eq(schema.fabrics.code, str(cell(r, at.code))!), sql`${schema.fabrics.itemDescription} is distinct from ${text}`))
+          .returning({ id: schema.fabrics.id });
+        saved += done.length;
+      }
+      if (ws("Item Descriptions")) report["Item Descriptions"] = `${saved} saved`;
+    }
   }
 
   /* ── Cash book (manual entries) ── */

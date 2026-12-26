@@ -3,7 +3,8 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { can, type Perm, type Role } from "@/lib/permissions";
-import { bulkList, cashBookRows, fabricsWithStock, getBulkFull, getOrderFull, getSaleFull, ordersWithBalance, purchasePaymentStatus, purchasesList, salesList, suppliersWithBalance } from "@/lib/queries";
+import { bulkList, cashBookRows, fabricsWithStock, getBulkFull, getOrderFull, getSaleFull, ordersWithBalance, purchasePaymentStatus, purchasesList, qualityTexts, salesList, suppliersWithBalance } from "@/lib/queries";
+import { descriptionOf } from "@/lib/item-description";
 import { capitalAccount, incentiveFor, summary } from "@/lib/reports";
 import { corporateList, corporateOrder, embroideryBatches } from "@/lib/corporate-queries";
 import { poFull, poList, requestFull, requestList } from "@/lib/procurement";
@@ -65,8 +66,8 @@ async function purchaseRows(c: Ctx) {
   });
 }
 async function fabricRows(c: Ctx) {
-  const rows = await fabricsWithStock();
-  return rows.map((f) => without({ ...f, photo: f.photoUrls[0] ?? null, photos: f.photoUrls.length }, can(c.role, "costs") ? FABRIC_INTERNAL : [...FABRIC_INTERNAL, ...FABRIC_COST]));
+  const [rows, texts] = await Promise.all([fabricsWithStock(), qualityTexts()]);
+  return rows.map((f) => without({ ...f, itemDescription: descriptionOf(f, texts), photo: f.photoUrls[0] ?? null, photos: f.photoUrls.length }, can(c.role, "costs") ? FABRIC_INTERNAL : [...FABRIC_INTERNAL, ...FABRIC_COST]));
 }
 async function stockMoves(c: Ctx, fabricId?: number) {
   const m = S.fabricStockMoves;

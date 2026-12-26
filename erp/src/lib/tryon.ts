@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
-import { fabricsWithStock } from "./queries";
+import { fabricsWithStock, qualityTexts } from "./queries";
+import { descriptionOf } from "./item-description";
 import { LOCAL_DIR, ourPath, readFile as readStored } from "./storage";
 import { col } from "./db/ext";
 import { features } from "./db/features";
@@ -186,6 +187,8 @@ export type TryonFabric = {
   mrp: number | null;
   /** the collection it belongs to (the website shows each as its own section) */
   collection: string | null;
+  /** "Item description" written for customers: the fabric's own, else its quality's (never the internal remarks) */
+  description: string | null;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -211,6 +214,7 @@ const isClothComposition = (c: string | null | undefined) => !!c && c !== "Other
 async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise<TryonFabric[]> {
   // metre cloth; or cloth counted in pieces (never gift boxes or ready-made — and never for try-on)
   const rows = (await fabricsWithStock()).filter((f) => (unit === "metre" ? f.unit !== "piece" : f.unit === "piece" && isClothComposition(f.composition)));
+  const texts = await qualityTexts();
   // Settings > Combinations "suitable for" (shirting / suiting / both), when the database has it
   const suitable = new Map<number, string>();
   if ((await features()).combo) {
@@ -240,6 +244,7 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       available: unit === "piece" ? Math.max(0, Math.floor(f.balanceMtr ?? 0)) : Math.max(0, Math.floor((f.balanceMtr ?? 0) * 10) / 10),
       mrp: f.mrp && f.mrpSource && f.mrpSource !== "auto" && Number(f.mrp) > Number(f.saleRate) && Number(f.saleRate) > 0 ? Number(f.mrp) : null,
       collection: f.collection,
+      description: descriptionOf(f, texts),
       forPant: isPant(f),
     }));
 }

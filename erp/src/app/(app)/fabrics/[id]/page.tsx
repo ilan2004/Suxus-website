@@ -5,8 +5,9 @@ import { getDb, schema } from "@/lib/db";
 import { features } from "@/lib/db/features";
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
-import { fabricsWithStock, withoutFabricCosts } from "@/lib/queries";
+import { fabricsWithStock, qualityTexts, withoutFabricCosts } from "@/lib/queries";
 import { FabricDetail } from "./fabric-detail";
+import { qualityKey } from "@/lib/item-description";
 import { storageMode } from "@/lib/storage";
 import { matchesFor } from "@/lib/combo-server";
 
@@ -20,7 +21,7 @@ export default async function FabricPage({ params }: { params: Promise<{ id: str
   const s = schema;
   // Add stock / Adjust stock and the stock history appear once the database has them
   const { stock, combo } = await features();
-  const [lines, settings, suppliers, moves, combos] = await Promise.all([
+  const [lines, settings, suppliers, moves, combos, texts] = await Promise.all([
     db
       .select({
         saleId: s.sales.id,
@@ -65,12 +66,15 @@ export default async function FabricPage({ params }: { params: Promise<{ id: str
       .orderBy(asc(s.fabricStockMoves.id)),
     // trousers for a shirt cloth, shirts for a trouser cloth, from our stock (colour rules only — no AI, no cost); staff always see them
     combo ? matchesFor(id).catch(() => null) : Promise.resolve(null),
+    qualityTexts(),
   ]);
   const seesCost = can(session.role, "costs");
   const supplier = suppliers.find((x) => x.id === fabric.supplierId) ?? null;
   return (
     <FabricDetail
       fabric={fabric}
+      texts={texts}
+      qualityCount={all.filter((f) => f.active && qualityKey(f.brand) === qualityKey(fabric.brand)).length}
       lines={lines}
       moves={seesCost ? moves : moves.map((m) => ({ ...m, rate: null, rateBefore: null, rateAfter: null }))}
       canAdjust={can(session.role, "delete")}

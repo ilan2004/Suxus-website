@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { LEGACY_GARMENTS } from "@/lib/measurements";
+import { LEGACY_GARMENTS, hasFigures } from "@/lib/measurements";
 import { wearerFor } from "@/lib/wearer-db";
 import { measurementsExt, measurementsPantStyle, measurementsPocket } from "@/lib/db/ext";
 import { cleanPantStyle, hasPantStyle } from "@/lib/pant-style";
@@ -65,6 +65,11 @@ export async function saveMeasurement(input: MeasurementInput): Promise<Result<{
   if (legacy && values.Sleeve != null) {
     const { Sleeve, ...others } = values;
     values = { ...others, [legacy.sleeve]: Sleeve };
+  }
+  // An empty record would be taken as the person's latest measurements. (One that is already empty can still be edited.)
+  if (!hasFigures(values) && !rest.size && !rest.remarks) {
+    const [old] = id ? await db.select({ values: schema.measurements.values }).from(schema.measurements).where(eq(schema.measurements.id, id)) : [];
+    if (!old || hasFigures(old.values)) return fail("Enter at least one measurement · ഒരു അളവെങ്കിലും ചേർക്കുക");
   }
   const { wearerId: wantedWearer, pocket, pantStyle, ...base } = rest;
   const d = { ...base, garmentType: legacy?.to ?? rest.garmentType };

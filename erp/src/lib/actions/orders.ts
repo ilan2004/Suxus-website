@@ -90,6 +90,8 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
     }
   }
 
+  // read before the transaction: a second connection inside it could wait on the first
+  const prices = feat.prices ? await loadPrices() : [];
   try {
     const res = await db.transaction(async (tx) => {
       let customerName = d.customerName;
@@ -162,7 +164,6 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
       // changes) and never looked up again — a later price change leaves this order alone. A charge different from
       // that list price is marked "rate changed" with who changed it.
       if (feat.prices) {
-        const prices = await loadPrices();
         for (const [n, itemId] of savedIds.entries()) {
           const i = d.items[n];
           const was = prevPrice.get(itemId);

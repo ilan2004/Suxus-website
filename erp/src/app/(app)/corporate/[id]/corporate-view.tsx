@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { filledFirst } from "@/lib/measurements";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -96,7 +97,7 @@ export function CorporateView({
 
   const openMeasure = (wearerId: number | null, customerId: number | null) => {
     if (!wearerId || !customerId) return toast.error("Save the staff member first");
-    const mine = measurements.filter((m) => m.wearerId === wearerId);
+    const mine = filledFirst(measurements.filter((m) => m.wearerId === wearerId));
     setHistory(mine);
     // His latest shirt record is opened to check / change; otherwise a new record under the company
     const last = mine.find((m) => m.garmentType === "Shirt") ?? mine[0];

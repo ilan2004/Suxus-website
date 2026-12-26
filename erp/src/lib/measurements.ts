@@ -141,3 +141,11 @@ export const enOf = (f: GarmentField) => (f.part ? f.key : f.en);
 
 /** Malayalam for the derived whole of a part-of-whole field ("shirt round"). */
 export const WHOLE_ML: Record<string, string> = { "shirt round": "ഷർട്ട് ചുറ്റളവ്" };
+
+/** At least one figure was entered. */
+export const hasFigures = (values: Record<string, number | null> | null | undefined) => Object.values(values ?? {}).some((v) => v != null);
+/**
+ * Records with figures before empty ones, otherwise in the given order. A record saved empty by mistake must never
+ * hide the person's real measurements from the order form or the tailor's slip.
+ */
+export const filledFirst = <T extends { values: Record<string, number | null> }>(rows: T[]) => [...rows.filter((r) => hasFigures(r.values)), ...rows.filter((r) => !hasFigures(r.values))];

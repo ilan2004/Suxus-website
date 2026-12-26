@@ -15,6 +15,7 @@ import { AddPersonForm, WearerSelect, useWearers } from "./wearer-picker";
 import { measurementsForRequirement } from "@/lib/actions/fabric-req";
 import { fabricRequirement, itemWidth, measureFor, metres, requirementText, shortText, type FabricRequirementTables, type ReqMeasure, type Requirement } from "@/lib/fabric-requirement";
 import type { CustomerLite } from "./customer-dialog";
+import { GARMENTS, hasFigures } from "@/lib/measurements";
 import { saveOrder, type OrderInput } from "@/lib/actions/orders";
 import { previousVariants, type PreviousVariant } from "@/lib/actions/order-help";
 import { variantMl, variantRequired, variantsFor, type VariantLists } from "@/lib/variants";
@@ -152,14 +153,14 @@ export function OrderForm({
     for (const f of linked?.fabrics ?? []) if (f.fabricId) billed.set(f.fabricId, (billed.get(f.fabricId) ?? 0) + Number(f.metres));
     const widthOfId = (id: number | null | undefined) => (id ? (fabricReq.fabrics.find((x) => x.id === id)?.width ?? null) : null);
     const billWidths = [...billed.keys()].map(widthOfId).filter((w): w is number => w != null);
-    const per = new Map<string, { req: Requirement | null; fabricId: number | null }>();
+    const per = new Map<string, { req: Requirement | null; fabricId: number | null; measure: ReqMeasure | null }>();
     const sums = new Map<number, number>();
     for (const i of items) {
       const m = measureFor(reqData.measures, i.item, customer ? (i.wearerId ?? reqData.selfId) : null, reqData.selfId);
       const req = fabricRequirement(fabricReq.tables, i.item, Number(i.qty) || 1, m, i.variant, itemWidth(widthOfId(i.fabricId), billWidths));
       // this garment's own fabric only
       const fabricId = i.fabricId ?? null;
-      per.set(i.key, { req, fabricId });
+      per.set(i.key, { req, fabricId, measure: m });
       if (fabricId && req?.ok) sums.set(fabricId, (sums.get(fabricId) ?? 0) + req.total);
     }
     const totals = [...sums.entries()].map(([id, need]) => {
@@ -392,6 +393,7 @@ export function OrderForm({
               </Button>
               {prices && <RateNote item={i} noRate={noRate(i)} />}
               {variants && <VariantPicker item={i.item} options={variantsFor(i.item, variants)} value={i.variant} missing={missingVariant(i)} wasOld={!!i.id && !i.variant && variantRequired(i.item)} onChange={(v) => updateItem(i.key, { variant: v })} />}
+              {customer && <MeasureLine m={fabricPlan?.per.get(i.key)?.measure ?? null} />}
               {fabricReq && fabricPlan && (
                 <FabricReqLine
                   plan={fabricPlan.per.get(i.key)}
@@ -621,6 +623,21 @@ function VariantPicker({ item, options, value, missing, wasOld, onChange }: { it
  * Under a garment: "തുണി വേണ്ടത്: 1.70 മീറ്റർ" with the rule that decided it, the fabric it is cut from, and a warning
  * (never a block) when that fabric is short.
  */
+/** The customer's saved measurements this garment will be cut to, so it is clear on the order that they are there. */
+function MeasureLine({ m }: { m: ReqMeasure | null }) {
+  if (!m || !hasFigures(m.values)) return null;
+  const order = (GARMENTS[m.garmentType] ?? []).map((f) => f.key);
+  const list = Object.entries(m.values).filter(([, v]) => v != null).sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  return (
+    <p className="col-span-3 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs sm:col-span-6" data-testid="measure-line">
+      <span className="font-medium">
+        Saved measurements <span className="ml">സേവ് ചെയ്ത അളവ്</span> · {fmtDate(m.date)}:
+      </span>{" "}
+      {list.map(([k, v]) => `${k} ${v}`).join(" · ")}
+    </p>
+  );
+}
+
 function FabricReqLine({
   plan,
   totals,

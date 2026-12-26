@@ -5,6 +5,7 @@ import { col, when } from "./db/ext";
 import { features } from "./db/features";
 import { getSetting } from "./settings";
 import { fabricsWithStock } from "./queries";
+import { filledFirst } from "./measurements";
 import { fabricRequirement, itemWidth, measureFor, widthOf, type ReqMeasure, type Requirement } from "./fabric-requirement";
 export type { ReqMeasure } from "./fabric-requirement";
 
@@ -23,7 +24,7 @@ export async function latestMeasurements(customerId: number): Promise<{ measures
     : null;
   const seen = new Set<string>();
   const measures: ReqMeasure[] = [];
-  for (const r of rows) {
+  for (const r of filledFirst(rows)) {
     const k = `${r.wearerId ?? selfId}|${r.garmentType}`;
     if (seen.has(k)) continue;
     seen.add(k);

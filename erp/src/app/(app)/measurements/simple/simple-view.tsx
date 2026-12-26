@@ -11,7 +11,7 @@ import { deleteDraft, lookupCode, type Draft } from "@/lib/actions/drafts";
 import { jobSlipByCode } from "@/lib/actions/job-slip";
 import { parseItemCode } from "@/lib/job-slip-code";
 import { setSimpleMode } from "@/lib/actions/profile";
-import { GARMENT_TYPES, fromSizeChart, measuringOrder, wholeOf } from "@/lib/measurements";
+import { GARMENT_TYPES, filledFirst, fromSizeChart, measuringOrder, wholeOf } from "@/lib/measurements";
 import { formatPhone } from "@/lib/phone";
 import { wearerTitle, RELATION_ML, type WearerLite } from "@/lib/wearers";
 import { cn, fmtDate } from "@/lib/utils";
@@ -155,9 +155,11 @@ export function SimpleMeasurements({
   const begin = (garment: string, how: "last" | "chart" | "empty", chartIndex?: number) => {
     if (!cId) return;
     const wearerId = wId ?? selfOf(cId)?.id ?? null;
-    const last = rowsOf(cId, wearerId)
-      .filter((r) => r.garmentType === garment)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+    const last = filledFirst(
+      rowsOf(cId, wearerId)
+        .filter((r) => r.garmentType === garment)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
+    )[0];
     const values = how === "last" && last ? { ...last.values } : how === "chart" && chartIndex != null ? fromSizeChart(garment, sizeChart, chartIndex) : {};
     setStart(null);
     setPickGarment(false);
@@ -368,7 +370,7 @@ export function SimpleMeasurements({
     );
   } else {
     // One person's garments
-    const mine = rowsOf(cId!, wearer.id);
+    const mine = filledFirst(rowsOf(cId!, wearer.id));
     const latest = mine.filter((r, i) => mine.findIndex((x) => x.garmentType === r.garmentType) === i);
     const title = wearer.isSelf ? customer.name : wearer.name;
     screen = (
@@ -432,9 +434,11 @@ export function SimpleMeasurements({
 
   const lastOf = (garment: string) =>
     cId
-      ? rowsOf(cId, wId ?? selfOf(cId)?.id ?? null)
-          .filter((r) => r.garmentType === garment)
-          .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0]
+      ? filledFirst(
+          rowsOf(cId, wId ?? selfOf(cId)?.id ?? null)
+            .filter((r) => r.garmentType === garment)
+            .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
+        )[0]
       : undefined;
 
   return (

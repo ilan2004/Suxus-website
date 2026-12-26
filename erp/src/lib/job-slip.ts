@@ -9,7 +9,7 @@ import { features } from "./db/features";
 import { orderFabricPlan } from "./order-fabric";
 import { requirementText } from "./fabric-requirement";
 import { getOrderFull } from "./queries";
-import { GARMENTS, WHOLE_ML, fieldsFor, mlOf, enOf, wholeOf, type GarmentField } from "./measurements";
+import { GARMENTS, WHOLE_ML, fieldsFor, filledFirst, mlOf, enOf, wholeOf, type GarmentField } from "./measurements";
 import { formatPhone } from "./phone";
 import { fmtDate } from "./utils";
 import { variantMl, variantRequired } from "./variants";
@@ -89,7 +89,7 @@ export async function jobSlipPages(orderId: number, itemId?: number | null): Pro
   const plan = await orderFabricPlan(order);
   return items.map((i, n) => {
     const who = i.wearerId ?? selfId;
-    const mine = (all as (Measure & { wearerId: number | null })[]).filter((m) => (m.wearerId ?? selfId) === who);
+    const mine = filledFirst(all as (Measure & { wearerId: number | null })[]).filter((m) => (m.wearerId ?? selfId) === who);
     const latest = mine.filter((m, k) => mine.findIndex((x) => x.garmentType === m.garmentType) === k);
     const match = garmentsFor(i.item, latest.map((m) => m.garmentType));
     const measures = match.length ? latest.filter((m) => match.includes(m.garmentType)) : latest;

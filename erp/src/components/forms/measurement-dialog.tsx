@@ -12,7 +12,7 @@ import { ListSelect } from "@/components/app/search-select";
 import { CustomerPicker } from "./customer-picker";
 import { WearerField, useWearers } from "./wearer-picker";
 import type { CustomerLite } from "./customer-dialog";
-import { GARMENTS, GARMENT_TYPES, fieldsFor, wholeOf } from "@/lib/measurements";
+import { GARMENTS, GARMENT_TYPES, fieldsFor, filledFirst, wholeOf } from "@/lib/measurements";
 import { saveMeasurement, type MeasurementInput } from "@/lib/actions/measurements";
 import { today } from "@/lib/utils";
 import { wearerTitle } from "@/lib/wearers";
@@ -81,7 +81,7 @@ export function MeasurementDialog({
   const fields = GARMENTS[v.garmentType] ?? GARMENTS.Other;
   // "Copy last" only from the same person's earlier record of this garment
   const sameWearer = (h: MeasurementRow) => (h.wearerId ?? null) === (wearerId ?? null) || (!h.wearerId && wearerId === people.self?.id);
-  const previous = history.find((h) => h.garmentType === v.garmentType && h.customerId === v.customerId && h.id !== v.id && sameWearer(h));
+  const previous = filledFirst(history).find((h) => h.garmentType === v.garmentType && h.customerId === v.customerId && h.id !== v.id && sameWearer(h));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();

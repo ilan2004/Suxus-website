@@ -10,6 +10,7 @@
  * from the order item's variant (തരം) — never guessed from the measurements.
  * Pant / trouser: Regular or Loose model — the order item's variant.
  */
+import { filledFirst } from "./measurements";
 import { kindOf, pantModelOfVariant, sleeveOfVariant } from "./variants";
 
 export type BandRow = { width: number; upTo: number | null; full: number; half: number };
@@ -183,6 +184,6 @@ export type ReqMeasure = { wearerId: number | null; garmentType: string; values:
 export function measureFor(measures: ReqMeasure[], item: string, wearerId: number | null, selfId: number | null) {
   const mine = measures.filter((m) => (m.wearerId ?? selfId) === (wearerId ?? selfId));
   const types = garmentTypesFor(item, [...new Set(mine.map((m) => m.garmentType))]);
-  return mine.filter((m) => types.includes(m.garmentType)).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+  return filledFirst(mine.filter((m) => types.includes(m.garmentType)).sort((a, b) => b.date.localeCompare(a.date)))[0] ?? null;
 }
 

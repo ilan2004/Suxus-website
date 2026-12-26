@@ -79,6 +79,11 @@ export function PatternColourFields({
                 {v.patternMmSource === "hand" && v.patternMm != null && <span className="text-xs text-muted-foreground">(set by hand)</span>}
               </div>
               {cardStatus === "not-found" && v.patternMmSource !== "hand" && <span className="text-xs text-warning">scale card not found - size not measured</span>}
+              {cardStatus === "found" && v.patternMm == null && (
+                <span className="text-xs text-warning">
+                  No full repeat seen in the scan — measure one check / stripe set with a ruler and type it. <span className="ml">സ്കാനിൽ മുഴുവൻ ഡിസൈൻ കണ്ടില്ല; സ്കെയിൽ വെച്ച് അളന്ന് എഴുതുക</span>
+                </span>
+              )}
             </div>
           )}
         </Field>

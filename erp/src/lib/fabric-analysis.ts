@@ -34,6 +34,8 @@ export type PatternResult = {
   strength: number;
   /** Only with a scale card. */
   mm: number | null;
+  /** From findLargeRepeat: fewer than two repeats were visible. */
+  large?: boolean;
 };
 
 export type ColourResult = { hex: string; share: number };
@@ -219,6 +221,79 @@ export function findRepeat(px: Pixels, region: Rect, mmPerPx: number | null): Pa
   const periodPx = periodLocal / s; // back in analysed-image pixels
   const mm = mmPerPx ? Math.round(periodPx * mmPerPx * 2) / 2 : null;
   return { periodPx: Math.round(periodPx * 100) / 100, axis, repeatCount: Math.round((length / periodLocal) * 10) / 10, strength: Math.round(strength * 100) / 100, mm };
+}
+
+/**
+ * Large checks / stripes on a scan: findRepeat needs two whole repeats inside its area, so a 9 cm check on an A4 scan is
+ * never found. Here one repeat and a bit is enough (up to 62 % of the area), looked for in narrow bands that are then
+ * averaged: cloth lying a little slanted does not blur, and a selvedge along one side is only one band of many.
+ * Used only when findRepeat found nothing.
+ */
+export function findLargeRepeat(px: Pixels, region: Rect, mmPerPx: number): PatternResult | null {
+  const { g, w, h, s } = grey(px, region);
+  const a = largePeriod(w, h, (along, over) => g[over * w + along]);
+  const d = largePeriod(h, w, (along, over) => g[along * w + over]);
+  if (!a && !d) return null;
+  const both = !!a && !!d && Math.abs(a.lag - d.lag) / Math.max(a.lag, d.lag) < 0.15;
+  const one = a && (!d || a.strength >= d.strength) ? a : d!;
+  const lag = both ? (a!.lag + d!.lag) / 2 : one.lag;
+  const strength = both ? Math.min(a!.strength, d!.strength) : one.strength;
+  const length = both ? (w + h) / 2 : one === a ? w : h;
+  const periodPx = lag / s;
+  return {
+    periodPx: Math.round(periodPx * 100) / 100,
+    axis: both ? "both" : one === a ? "across" : "down",
+    repeatCount: Math.round((length / lag) * 10) / 10,
+    strength: Math.round(strength * 100) / 100,
+    mm: Math.round(periodPx * mmPerPx * 2) / 2,
+    large: true,
+  };
+}
+
+/** Bands of 1/8 of the width: the average correlation of their profiles, and its clearest peak between 25 % and 62 % of the length. */
+function largePeriod(n: number, across: number, at: (along: number, over: number) => number) {
+  const BANDS = 8;
+  const maxLag = Math.floor(n * 0.62);
+  const r = new Float32Array(maxLag + 1);
+  let used = 0;
+  for (let b = 0; b < BANDS; b++) {
+    const from = Math.floor((b * across) / BANDS), to = Math.floor(((b + 1) * across) / BANDS);
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) for (let o = from; o < to; o++) raw[i] += at(i, o) / (to - from);
+    // smooth the weave away (about 1 % of the length)
+    const k = Math.max(1, Math.round(n * 0.005));
+    const f = raw.map((_, i) => {
+      let t = 0, c = 0;
+      for (let j = Math.max(0, i - k); j <= Math.min(n - 1, i + k); j++) (t += raw[j]), c++;
+      return t / c;
+    });
+    let any = false;
+    for (let lag = 0; lag <= maxLag; lag++) {
+      // true correlation of the two overlapping parts, each around its own mean (light falling off does not count)
+      const m = n - lag;
+      let ma = 0, mb = 0;
+      for (let i = 0; i < m; i++) (ma += f[i]), (mb += f[i + lag]);
+      ma /= m;
+      mb /= m;
+      let ab = 0, aa = 0, bb = 0;
+      for (let i = 0; i < m; i++) {
+        const x = f[i] - ma, y = f[i + lag] - mb;
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+      }
+      // nearly flat = no pattern in this band (less than ~2 grey levels)
+      if (aa / m < 4 || bb / m < 4) continue;
+      r[lag] += ab / Math.sqrt(aa * bb);
+      any = true;
+    }
+    if (any) used++;
+  }
+  if (used < BANDS / 2) return null;
+  for (let i = 0; i <= maxLag; i++) r[i] /= BANDS;
+  let best: { lag: number; strength: number } | null = null;
+  for (let k = Math.ceil(n * 0.25); k < maxLag; k++) if (r[k] > r[k - 1] && r[k] >= r[k + 1] && r[k] >= 0.6 && (!best || r[k] > best.strength)) best = { lag: k, strength: r[k] };
+  return best;
 }
 
 /* ───────────── 4. Colours ───────────── */

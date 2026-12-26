@@ -469,7 +469,7 @@ export function FabricSheet({
         next.patternMmSource = next.patternMm != null ? "card" : null;
       }
       // a scan shows the whole repeat clearly: stripes (one direction) or checks (both) fill an empty Pattern
-      if (a.scanDpi && !cur.pattern && a.pattern && a.pattern.strength >= 0.6 && a.pattern.mm) next.pattern = a.pattern.axis === "both" ? "Check" : "Stripe";
+      if (a.scanDpi && !cur.pattern && a.pattern && !a.pattern.large && a.pattern.strength >= 0.6 && a.pattern.mm) next.pattern = a.pattern.axis === "both" ? "Check" : "Stripe";
       const src = cur.colourSources ?? [];
       const now = [cur.dominantHex ?? null, cur.secondaryHexes?.[0] ?? null, cur.secondaryHexes?.[1] ?? null];
       const hex = now.map((h, i) => (src[i] === "hand" ? h : (a.colours[i]?.hex ?? null)));

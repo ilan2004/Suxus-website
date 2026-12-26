@@ -5,7 +5,7 @@
  * Falls back to JPEG where the browser cannot encode WebP (older Safari).
  */
 import { detectColour, type ColourSuggestion } from "./colour-detect";
-import { analyseFabric, findRepeat, topColours, type FabricAnalysis } from "./fabric-analysis";
+import { analyseFabric, findLargeRepeat, findRepeat, topColours, type FabricAnalysis } from "./fabric-analysis";
 
 const MAX_SIDE = 1500;
 const THUMB = 300;
@@ -263,7 +263,9 @@ export async function processScan(file: File, dpi: number): Promise<ProcessedSca
     const whole = { x: 0, y: 0, w: px.width, h: px.height };
     // measured in the middle 60 %: the selvedge's printed name repeats too and would be taken for the pattern
     const mid60 = { x: Math.round(px.width * 0.2), y: Math.round(px.height * 0.2), w: Math.round(px.width * 0.6), h: Math.round(px.height * 0.6) };
-    analysis = { width: px.width, height: px.height, card: null, mmPerPx: Math.round(mmPerPx * 10000) / 10000, crop: whole, pattern: findRepeat(px, mid60, mmPerPx), colours: topColours(px, mid60), scanDpi: dpi };
+    // a check too large to repeat inside that middle part: looked for over nearly the whole scan
+    const mid94 = { x: Math.round(px.width * 0.03), y: Math.round(px.height * 0.03), w: Math.round(px.width * 0.94), h: Math.round(px.height * 0.94) };
+    analysis = { width: px.width, height: px.height, card: null, mmPerPx: Math.round(mmPerPx * 10000) / 10000, crop: whole, pattern: findRepeat(px, mid60, mmPerPx) ?? findLargeRepeat(px, mid94, mmPerPx), colours: topColours(px, mid60), scanDpi: dpi };
   } catch (e) {
     console.warn("scan analysis failed", e);
   }

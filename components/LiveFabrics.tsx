@@ -33,6 +33,8 @@ type Fabric = {
   collection?: string | null;
   /** "Item description" from the ERP: the text of its quality, or its own */
   description?: string | null;
+  /** linen yarn count, e.g. "60" (older ERP: missing) */
+  lea?: string | null;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
@@ -126,7 +128,8 @@ export function LiveFabrics({
   }, [open]);
 
   const all = (list ?? []).filter((f) => (collection ? f.collection === collection && !f.soldOut && (f.available ?? 0) > 0 : !without || f.collection !== without));
-  if (collection) all.sort((a, b) => a.code.localeCompare(b.code));
+  // a collection: shirting first, then suiting, each by code
+  if (collection) all.sort((a, b) => Number(a.kind === "Suiting") - Number(b.kind === "Suiting") || a.code.localeCompare(b.code));
 
   if (collection && !failed && list && all.length === 0) {
     return (
@@ -176,7 +179,7 @@ export function LiveFabrics({
             <button type="button" className="fab-open" onClick={() => setOpen(f)} aria-label={`${f.name} ${f.code} — details${f.soldOut ? " (sold out)" : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="fab-img" src={f.thumb ?? f.photo ?? ""} alt={`${f.name} fabric`} loading="lazy" />
-              <span className="fab-kind">{f.kind}</span>
+              {!collection && <span className="fab-kind">{f.kind}</span>}
               {f.isNew && !f.soldOut && (
                 <span className="fab-new">
                   New <span lang="ml">പുതിയത്</span>
@@ -191,6 +194,13 @@ export function LiveFabrics({
             <div className="fab-body">
               <span className="fab-code">{f.code}</span>
               <h3>{collection ? (f.colour ?? f.name) : f.name}</h3>
+              {/* a collection mixes shirting and suiting: said on each card */}
+              {collection && (
+                <p className="fab-type" data-testid="fab-type">
+                  {f.kind}
+                  {f.lea ? ` · ${f.lea} lea` : ""}
+                </p>
+              )}
               <p className="fab-rate">
                 <Price f={f} />
               </p>

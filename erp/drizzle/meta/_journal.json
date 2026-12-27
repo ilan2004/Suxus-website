@@ -407,6 +407,13 @@
       "when": 1798302583812,
       "tag": "0057_item_description",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798389928736,
+      "tag": "0058_linen_suiting_description",
+      "breakpoints": true
     }
   ]
 }

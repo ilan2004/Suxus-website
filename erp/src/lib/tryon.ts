@@ -5,7 +5,7 @@ import path from "node:path";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { fabricsWithStock, qualityTexts } from "./queries";
-import { descriptionOf } from "./item-description";
+import { descriptionOf, leaOf } from "./item-description";
 import { LOCAL_DIR, ourPath, readFile as readStored } from "./storage";
 import { col } from "./db/ext";
 import { features } from "./db/features";
@@ -189,6 +189,8 @@ export type TryonFabric = {
   collection: string | null;
   /** "Item description" written for customers: the fabric's own, else its quality's (never the internal remarks) */
   description: string | null;
+  /** linen yarn count ("60"), when the name or the composition says it */
+  lea: string | null;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
   forPant: boolean;
 };
@@ -245,6 +247,7 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       mrp: f.mrp && f.mrpSource && f.mrpSource !== "auto" && Number(f.mrp) > Number(f.saleRate) && Number(f.saleRate) > 0 ? Number(f.mrp) : null,
       collection: f.collection,
       description: descriptionOf(f, texts),
+      lea: leaOf(f.brand, f.composition),
       forPant: isPant(f),
     }));
 }

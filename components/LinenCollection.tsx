@@ -8,7 +8,7 @@ export function LinenCollection() {
       <div className="wrap">
         <div className="sechead2">
           <h2>{LINEN_COLLECTION}</h2>
-          <p className="muted">100% pure linen, 60 × 60 lea. Plain shirting shades, by the metre or stitched to measure.</p>
+          <p className="muted">100% pure linen for shirts and trousers. By the metre, or stitched to your measure.</p>
         </div>
         <LiveFabrics collection={LINEN_COLLECTION} filters={false} />
       </div>

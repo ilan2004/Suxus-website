@@ -50,11 +50,11 @@ export async function webOrder(id: number) {
   const codes = [...new Set(items.map((i) => i.fabricCode))];
   const fabrics = codes.length
     ? await db
-        .select({ id: schema.fabrics.id, code: schema.fabrics.code, brand: schema.fabrics.brand, shade: schema.fabrics.shade, saleRate: schema.fabrics.saleRate, thumbUrls: schema.fabrics.thumbUrls, photoUrls: schema.fabrics.photoUrls })
+        .select({ id: schema.fabrics.id, code: schema.fabrics.code, brand: schema.fabrics.brand, shade: schema.fabrics.shade, saleRate: schema.fabrics.saleRate, unit: schema.fabrics.unit, thumbUrls: schema.fabrics.thumbUrls, photoUrls: schema.fabrics.photoUrls })
         .from(schema.fabrics)
         .where(inArray(schema.fabrics.code, codes))
     : [];
-  const byCode = Object.fromEntries(fabrics.map((f) => [f.code, { id: f.id, name: [f.brand, f.shade].filter(Boolean).join(" · "), rate: Number(f.saleRate ?? 0), thumb: (f.thumbUrls as string[] | null)?.[0] ?? (f.photoUrls as string[] | null)?.[0] ?? null }]));
+  const byCode = Object.fromEntries(fabrics.map((f) => [f.code, { id: f.id, name: [f.brand, f.shade].filter(Boolean).join(" · "), rate: Number(f.saleRate ?? 0), unit: f.unit, thumb: (f.thumbUrls as string[] | null)?.[0] ?? (f.photoUrls as string[] | null)?.[0] ?? null }]));
   const customer = o.customerId ? (await db.select({ id: schema.customers.id, code: schema.customers.code, name: schema.customers.name }).from(schema.customers).where(eq(schema.customers.id, o.customerId)))[0] ?? null : null;
   const stitchingOrder = (await stitchingOrdersFor([o.id])).get(o.id) ?? null;
   const country = await countryOfWebOrder(o.id, o.phone);

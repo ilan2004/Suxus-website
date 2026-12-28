@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     const f = list.get(it.code);
     if (!f || seen.has(it.code)) return json({ ok: false, error: "fabric", item: i }, 400);
     seen.add(it.code);
-    if (f.unit === "piece" ? !Number.isInteger(it.qty) : it.qty < 1 || Math.round(it.qty * 10) !== it.qty * 10) return json({ ok: false, error: "qty", item: i }, 400);
+    if (f.unit === "piece" ? !Number.isInteger(it.qty) : it.qty < 1 || Math.abs(Math.round(it.qty * 10) - it.qty * 10) > 1e-6) return json({ ok: false, error: "qty", item: i }, 400);
   }
 
   const db = await getDb();

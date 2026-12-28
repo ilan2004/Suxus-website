@@ -19,10 +19,13 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 const PER_IP_PER_DAY = 5;
 
 const num = z.number().finite().positive();
+/** cloth for all of this item together, in 0.1 m steps (cloth by the metre; pages opened before this: missing) */
+const Metres = num.max(100).refine((m) => Math.abs(Math.round(m * 10) - m * 10) < 1e-6);
 const Shirt = z.object({
   garment: z.literal("Shirt"),
   fabricCode: z.string().trim().min(1).max(40),
   qty: z.number().int().min(1).max(10),
+  metres: Metres.optional(),
   sleeve: z.enum(["full", "half"]),
   pocket: z.enum(["none", "one", "two"]),
   hem: z.enum(["curved", "straight"]).optional(),
@@ -32,6 +35,7 @@ const Pant = z.object({
   garment: z.literal("Pant"),
   fabricCode: z.string().trim().min(1).max(40),
   qty: z.number().int().min(1).max(10),
+  metres: Metres.optional(),
   model: z.enum(["Regular", "Slim", "Loose"]),
   style: z
     .object({
@@ -87,6 +91,8 @@ export async function POST(req: Request) {
   for (const [i, it] of o.items.entries()) {
     const f = stock.get(it.fabricCode);
     if (!f || (it.garment === "Pant") !== f.forPant) return json({ ok: false, error: "fabric", item: i }, 400);
+    if (it.metres && f.unit === "piece") return json({ ok: false, error: "invalid", item: i }, 400);
+    if (it.metres && it.metres > f.available + 0.001) return json({ ok: false, error: "stock", item: i, left: f.available }, 409);
     const need = it.garment === "Shirt" ? [...shirtKeysFor(it.sleeve), ...OPTIONAL_KEYS] : [...PANT_KEYS];
     for (const k of need as (keyof typeof RANGE)[]) {
       const v = (it.m as Record<string, number | undefined>)[k];

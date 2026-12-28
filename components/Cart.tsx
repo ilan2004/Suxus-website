@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ERP_URL, waLink } from "@/lib/site";
 import { deliveryFor, onCartChange, readCart, writeCart, type CartLine, type Delivery } from "@/lib/cart";
+import { amount, DEFAULT_LENGTHS, lengthNote, type Lengths } from "@/lib/length";
+import { LengthInput } from "./LengthInput";
 
-type Fab = { code: string; name: string; rate: number; unit?: "metre" | "piece"; pieceMtr?: number | null; available?: number; thumb: string | null; mrp?: number | null };
+type Fab = { code: string; name: string; rate: number; unit?: "metre" | "piece"; pieceMtr?: number | null; available?: number; thumb: string | null; mrp?: number | null; kind?: "Shirting" | "Suiting"; cut?: "shirt" | "trouser" | null };
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const ERRORS: Record<string, string> = {
@@ -21,10 +23,11 @@ export function Cart() {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [fabs, setFabs] = useState<Map<string, Fab> | null>(null);
   const [delivery, setDelivery] = useState<Delivery>({ kerala: 60, other: 100, freeKerala: 999, freeOther: 1499 });
+  const [lengths, setLengths] = useState<Lengths>(DEFAULT_LENGTHS);
   const [form, setForm] = useState({ name: "", phone: "", address: "", pincode: "", note: "", website: "" });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ billNo: string; net: number; delivery: number; phone: string; upi: string | null; upiLink: string | null; qr: string | null } | null>(null);
+  const [done, setDone] = useState<{ billNo: string; net: number; delivery: number; phone: string; what: string; upi: string | null; upiLink: string | null; qr: string | null } | null>(null);
 
   useEffect(() => {
     setLines(readCart());
@@ -37,6 +40,7 @@ export function Cart() {
         if (!j.ok) return setFabs(new Map());
         setFabs(new Map([...(j.fabrics ?? []), ...(j.pieces ?? []).map((f: Fab) => ({ ...f, unit: "piece" as const }))].map((f: Fab) => [f.code, f])));
         if (j.delivery) setDelivery(j.delivery);
+        if (j.lengths) setLengths(j.lengths);
       })
       .catch(() => setFabs(new Map()));
   }, []);
@@ -64,7 +68,7 @@ export function Cart() {
       });
       const j = await r.json();
       if (j.ok) {
-        setDone({ billNo: j.billNo, net: j.net, delivery: j.delivery, phone: form.phone.replace(/\s/g, ""), upi: j.upi ?? null, upiLink: j.upiLink ?? null, qr: j.qr ?? null });
+        setDone({ what: ok.map((x) => `${x.l.code} ${amount(x.f!, Math.min(x.l.qty, x.f!.available!))}`).join(", "), billNo: j.billNo, net: j.net, delivery: j.delivery, phone: form.phone.replace(/\s/g, ""), upi: j.upi ?? null, upiLink: j.upiLink ?? null, qr: j.qr ?? null });
         writeCart([]);
       } else if (j.error === "stock") {
         const item = ok[j.item];
@@ -107,24 +111,13 @@ export function Cart() {
                     {inr(f.rate)} {piece ? (f.pieceMtr ? `for a ${f.pieceMtr} m piece` : "a piece") : "a metre"}
                   </span>
                 )}
+                {f && !gone && !piece && <span className="muted small">{lengthNote(f, lengths, Math.min(l.qty, f.available!))}</span>}
                 {gone && <span className="cart-gone">Sold out — please remove</span>}
               </div>
               {f && !gone && (
-                <label className="cart-qty">
-                  <input
-                    type="number"
-                    min={1}
-                    max={f.available}
-                    step={piece ? 1 : 0.1}
-                    value={l.qty}
-                    onChange={(e) => {
-                      const v = Number(e.target.value) || 1;
-                      setQty(l.code, Math.max(1, Math.min(f.available!, piece ? Math.round(v) : Math.round(v * 10) / 10)));
-                    }}
-                    aria-label={`${piece ? "Pieces" : "Metres"} of ${l.code}`}
-                  />
-                  {piece ? "pc" : "m"}
-                </label>
+                <span className="cart-qty">
+                  <LengthInput value={Math.min(l.qty, f.available!)} max={f.available!} piece={piece} label={`${piece ? "Pieces" : "Metres"} of ${l.code}`} onChange={(q) => setQty(l.code, q)} />
+                </span>
               )}
               <span className="cart-amt">{f && !gone ? inr(Math.round(Math.min(l.qty, f.available!) * f.rate * 100) / 100) : ""}</span>
               <button type="button" className="cart-x" onClick={() => remove(l.code)} aria-label={`Remove ${l.code}`}>
@@ -198,7 +191,7 @@ export function Cart() {
  * Straight after the order: pay now by UPI — a button that opens the UPI app (phones), the QR code to scan (computers,
  * or a screenshot), and the UPI ID. Then "I have paid" tells the shop to check; it is marked paid only by the shop.
  */
-function PayNow({ done }: { done: { billNo: string; net: number; delivery: number; phone: string; upi: string | null; upiLink: string | null; qr: string | null } }) {
+function PayNow({ done }: { done: { billNo: string; net: number; delivery: number; phone: string; what: string; upi: string | null; upiLink: string | null; qr: string | null } }) {
   const [ref, setRef] = useState("");
   const [told, setTold] = useState<"no" | "sending" | "yes" | "error">("no");
   const [copied, setCopied] = useState(false);
@@ -239,7 +232,7 @@ function PayNow({ done }: { done: { billNo: string; net: number; delivery: numbe
           {total}. We will confirm on WhatsApp and send the UPI details; we pack and send it as soon as the payment comes.{" "}
           <span lang="ml">WhatsApp-ൽ ഞങ്ങൾ ബന്ധപ്പെടും.</span>
         </p>
-        <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — I placed order ${done.billNo} on the website (${inr(done.net)}).`)} target="_blank" rel="noopener">
+        <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — I placed order ${done.billNo} on the website: ${done.what} (${inr(done.net)}).`)} target="_blank" rel="noopener">
           Message us on WhatsApp
         </a>
       </div>
@@ -298,7 +291,7 @@ function PayNow({ done }: { done: { billNo: string; net: number; delivery: numbe
           {told === "error" && <p className="cart-error">Could not send — please WhatsApp us the payment screenshot.</p>}
         </div>
       )}
-      <a className="atc-go" href={waLink(`SUXUS | Heritage Tailor — order ${done.billNo} (${inr(done.net)}).`)} target="_blank" rel="noopener">
+      <a className="atc-go" href={waLink(`SUXUS | Heritage Tailor — order ${done.billNo}: ${done.what} (${inr(done.net)}).`)} target="_blank" rel="noopener">
         Questions? WhatsApp us →
       </a>
     </div>

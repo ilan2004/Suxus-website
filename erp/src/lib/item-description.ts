@@ -13,11 +13,13 @@ export const cleanDescription = (s: string | null | undefined) => (s ?? "").repl
 /** Quality key → its text. */
 export type QualityTexts = Record<string, string>;
 
-/** Yarn count of linen from the name, else the composition: "25 Lea × 25 Lea" → "25", "60 × 60 Lea" → "60", "40 × 60 Lea" → "40 × 60". */
+/** Yarn count of linen, warp × weft, from the name or the composition: "25 Lea × 25 Lea" → "25 × 25". Only "60 Lea" written anywhere → "60". */
 export function leaOf(...texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     const two = t?.match(/(\d{2,3})\s*(?:lea)?\s*[x×*]\s*(\d{2,3})\s*lea\b/i);
-    if (two) return two[1] === two[2] ? two[1] : `${two[1]} × ${two[2]}`;
+    if (two) return `${two[1]} × ${two[2]}`;
+  }
+  for (const t of texts) {
     const one = t?.match(/(\d{2,3})\s*lea\b/i);
     if (one) return one[1];
   }

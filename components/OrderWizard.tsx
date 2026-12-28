@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { MeasureDiagram } from "@/components/MeasureDiagram";
 import { ERP_URL, waLink } from "@/lib/site";
 import { COUNTRIES, OTHER, countryOf, e164, postalOk } from "@/lib/countries";
+import { amount, DEFAULT_LENGTHS, garmentsIn, lengthNote, oneLength, r1, type Lengths } from "@/lib/length";
+import { LengthInput } from "./LengthInput";
 import { convert, fieldsFor, fmt, inRange, type Field, type Garment, type HemShape, type PantModel, type PantStyle, type PocketChoice, DEFAULT_PANT_STYLE, type SleeveType, type Unit } from "@/lib/order";
 
-type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null; unit?: "metre" | "piece"; pieceMtr?: number | null };
+type Fabric = { code: string; name: string; colour: string | null; pattern: string | null; kind: "Shirting" | "Suiting"; rate: number; thumb: string | null; photo: string | null; unit?: "metre" | "piece"; pieceMtr?: number | null; available?: number; cut?: "shirt" | "trouser" | null };
 /** the price as the shop sells it: per metre, or per piece (with its length) */
 const perUnit = (f: Fabric) => (f.unit === "piece" ? (f.pieceMtr ? `for a ${f.pieceMtr} m piece` : "a piece") : "/ metre");
 type Step = "what" | "fabric" | "style" | "measure" | "contact" | "review" | "done";
@@ -26,6 +28,9 @@ type Draft = {
   pantQty: number;
   shirtFabric: string | null;
   pantFabric: string | null;
+  /** metres of cloth for all the shirts / pants together; null = the usual length for each */
+  shirtMtr: number | null;
+  pantMtr: number | null;
   sleeve: SleeveType;
   pocket: PocketChoice;
   hem: HemShape;
@@ -45,7 +50,7 @@ type Draft = {
   city: string;
   note: string;
 };
-const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", pantStyle: DEFAULT_PANT_STYLE, unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", country: "IN", otherDial: "", otherCountry: "", city: "", note: "" };
+const EMPTY: Draft = { shirt: true, pant: false, shirtQty: 1, pantQty: 1, shirtFabric: null, pantFabric: null, shirtMtr: null, pantMtr: null, sleeve: "full", pocket: "one", hem: "curved", model: "Regular", pantStyle: DEFAULT_PANT_STYLE, unit: "in", m: {}, name: "", phone: "", address: "", pincode: "", country: "IN", otherDial: "", otherCountry: "", city: "", note: "" };
 const DRAFT_KEY = "suxus_order_draft";
 
 const mk = (g: Garment, k: string) => `${g}.${k}`;
@@ -73,6 +78,7 @@ export function OrderWizard() {
   const [d, setD] = useState<Draft>(EMPTY);
   const [step, setStep] = useState<Step>("what");
   const [fabrics, setFabrics] = useState<Fabric[] | null>(null);
+  const [lengths, setLengths] = useState<Lengths>(DEFAULT_LENGTHS);
   const [fabErr, setFabErr] = useState(false);
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
@@ -115,10 +121,18 @@ export function OrderWizard() {
         const all: Fabric[] = [...(j.fabrics ?? []), ...(j.pieces ?? []).map((x: Fabric) => ({ ...x, unit: "piece" as const }))];
         setFabrics(all);
         // "Order this fabric" from the fabrics page: that cloth is already chosen for its garment
-        const want = new URLSearchParams(window.location.search).get("fabric");
+        const ask = new URLSearchParams(window.location.search);
+        const want = ask.get("fabric");
+        const l: Lengths = j.lengths ?? DEFAULT_LENGTHS;
+        setLengths(l);
         const f = all.find((x) => x.code === want);
         if (f) {
-          setD((x) => (f.kind === "Suiting" ? { ...x, shirt: false, pant: true, pantFabric: f.code } : { ...x, shirt: true, pant: false, shirtFabric: f.code }));
+          // the length chosen on the fabrics page comes along (enough for two = two garments)
+          const m = f.unit === "piece" ? 0 : r1(Number(ask.get("m")) || 0);
+          const one = oneLength(f, l);
+          const mtr = m > 0 ? Math.min(m, f.available ?? m) : null;
+          const n = mtr && one ? Math.min(5, Math.max(1, garmentsIn(mtr, one))) : 1;
+          setD((x) => (f.kind === "Suiting" ? { ...x, shirt: false, pant: true, pantFabric: f.code, pantMtr: mtr, pantQty: n } : { ...x, shirt: true, pant: false, shirtFabric: f.code, shirtMtr: mtr, shirtQty: n }));
           setStep("fabric");
         }
       })
@@ -134,6 +148,23 @@ export function OrderWizard() {
   const fields = garments.flatMap((g) => fieldsFor(g, d.sleeve));
   const fab = (code: string | null) => fabrics?.find((f) => f.code === code) ?? null;
 
+  const qtyOf = (g: Garment) => (g === "Shirt" ? d.shirtQty : d.pantQty);
+  /** Metres of cloth for this garment's order: as chosen, else the usual length × how many — never more than is left. Null = pieces, or still to be chosen. */
+  const metresOf = (g: Garment): number | null => {
+    const f = fab(g === "Shirt" ? d.shirtFabric : d.pantFabric);
+    if (!f || f.unit === "piece") return null;
+    const one = oneLength(f, lengths);
+    const m = (g === "Shirt" ? d.shirtMtr : d.pantMtr) ?? (one ? r1(one * qtyOf(g)) : null);
+    return m && Math.min(m, f.available ?? m);
+  };
+  /** "1.3 m – one trouser · ₹1,989", "1 piece · ₹450" */
+  const clothText = (g: Garment) => {
+    const f = fab(g === "Shirt" ? d.shirtFabric : d.pantFabric);
+    const n = f?.unit === "piece" ? qtyOf(g) : metresOf(g);
+    if (!f || !n) return "";
+    return `${amount(f, n)}${f.rate > 0 ? ` · ₹${(Math.round(n * f.rate * 100) / 100).toLocaleString("en-IN")}` : ""}`;
+  };
+
   const bad = (f: Field) => {
     const v = parse(d.m[mk(f.garment, f.key)]);
     if (v == null) return f.optional ? null : "missing";
@@ -141,7 +172,10 @@ export function OrderWizard() {
   };
   const okStep = (s: Step): boolean => {
     if (s === "what") return d.shirt || d.pant;
-    if (s === "fabric") return (!d.shirt || !!fab(d.shirtFabric)) && (!d.pant || !!fab(d.pantFabric));
+    if (s === "fabric") return garments.every((g) => {
+      const f = fab(g === "Shirt" ? d.shirtFabric : d.pantFabric);
+      return !!f && (f.unit === "piece" || !!metresOf(g));
+    });
     if (s === "style") return true;
     if (s === "measure") return fields.every((f) => !bad(f));
     if (s === "contact") return !contactProblem();
@@ -175,8 +209,8 @@ export function OrderWizard() {
     setSendErr(null);
     const nums = (g: Garment) => Object.fromEntries(fieldsFor(g, d.sleeve).flatMap((f) => (parse(d.m[mk(g, f.key)]) == null ? [] : [[f.key, parse(d.m[mk(g, f.key)])]])));
     const items = [
-      ...(d.shirt ? [{ garment: "Shirt", fabricCode: d.shirtFabric, qty: d.shirtQty, sleeve: d.sleeve, pocket: d.pocket, hem: d.hem, m: nums("Shirt") }] : []),
-      ...(d.pant ? [{ garment: "Pant", fabricCode: d.pantFabric, qty: d.pantQty, model: d.model, style: d.pantStyle, m: nums("Pant") }] : []),
+      ...(d.shirt ? [{ garment: "Shirt", fabricCode: d.shirtFabric, qty: d.shirtQty, metres: metresOf("Shirt") ?? undefined, sleeve: d.sleeve, pocket: d.pocket, hem: d.hem, m: nums("Shirt") }] : []),
+      ...(d.pant ? [{ garment: "Pant", fabricCode: d.pantFabric, qty: d.pantQty, metres: metresOf("Pant") ?? undefined, model: d.model, style: d.pantStyle, m: nums("Pant") }] : []),
     ];
     try {
       const r = await fetch(`${ERP_URL}/api/public/web-order`, {
@@ -189,11 +223,13 @@ export function OrderWizard() {
         setSendErr(
           j.error === "fabric"
             ? "One of the fabrics has just gone out of stock — please choose another. തിരഞ്ഞെടുത്ത തുണി ഇപ്പോൾ സ്റ്റോക്കിലില്ല."
+            : j.error === "stock"
+              ? `Only ${j.left} m of ${items[j.item]?.fabricCode ?? "this fabric"} left now — please change the length. ഇത്രയും തുണി ഇപ്പോൾ സ്റ്റോക്കിലില്ല.`
             : j.error === "limit"
               ? "Too many orders from this network today — please WhatsApp us. ദയവായി WhatsApp ചെയ്യുക."
               : "Please check your details and try again. വിവരങ്ങൾ ഒന്നുകൂടി പരിശോധിക്കുക.",
         );
-        if (j.error === "fabric") setStep("fabric");
+        if (j.error === "fabric" || j.error === "stock") setStep("fabric");
         return;
       }
       setOrderNo(j.id);
@@ -222,7 +258,7 @@ export function OrderWizard() {
           Your order number is <b>#{orderNo}</b>. We will call or WhatsApp you to confirm the price and your measurements, then send it by courier.
         </p>
         <div className="actions mt-m">
-          <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — my website order #${orderNo}`)} target="_blank" rel="noopener">
+          <a className="btn gold" href={waLink(`SUXUS | Heritage Tailor — my website order #${orderNo}: ${garments.map((g) => `${qtyOf(g)} ${g.toLowerCase()}${qtyOf(g) > 1 ? "s" : ""}, ${g === "Shirt" ? d.shirtFabric : d.pantFabric} ${clothText(g).split(" · ")[0]}`).join("; ")}`)} target="_blank" rel="noopener">
             WhatsApp us about order #{orderNo}
           </a>
         </div>
@@ -263,7 +299,7 @@ export function OrderWizard() {
                 {d[k] && (
                   <label className="ow-qty">
                     How many{" "}
-                    <select value={k === "shirt" ? d.shirtQty : d.pantQty} onChange={(e) => set(k === "shirt" ? "shirtQty" : "pantQty", Number(e.target.value))}>
+                    <select value={k === "shirt" ? d.shirtQty : d.pantQty} onChange={(e) => setD((x) => (k === "shirt" ? { ...x, shirtQty: Number(e.target.value), shirtMtr: null } : { ...x, pantQty: Number(e.target.value), pantMtr: null }))}>
                       {[1, 2, 3, 4, 5].map((n) => (
                         <option key={n}>{n}</option>
                       ))}
@@ -294,13 +330,31 @@ export function OrderWizard() {
                   <h3>
                     {g === "Shirt" ? "Shirt fabric" : "Pant fabric"} <span lang="ml">{g === "Shirt" ? "ഷർട്ട് തുണി" : "പാന്റ് തുണി"}</span>
                   </h3>
+                  {fab(chosen) && (
+                    <div className="ow-cloth" data-testid={`cloth-${g}`}>
+                      <b>{chosen}</b>
+                      {fab(chosen)!.unit === "piece" ? (
+                        <span>
+                          {clothText(g)}
+                          {qtyOf(g) > (fab(chosen)!.available ?? qtyOf(g)) ? ` — only ${fab(chosen)!.available} left` : ""}
+                        </span>
+                      ) : (
+                        <>
+                          <span>{metresOf(g) ? "Length" : "Choose length"}</span>
+                          <LengthInput value={metresOf(g)} max={fab(chosen)!.available ?? 100} label={`Metres for the ${g.toLowerCase()}`} onChange={(q) => set(g === "Shirt" ? "shirtMtr" : "pantMtr", q)} />
+                          <span className="muted">{lengthNote(fab(chosen)!, lengths, metresOf(g))}</span>
+                          {metresOf(g) && fab(chosen)!.rate > 0 ? <b>{clothText(g).split(" · ")[1]}</b> : null}
+                        </>
+                      )}
+                    </div>
+                  )}
                   {list.length === 0 ? (
                     <p className="muted">None in stock right now — please WhatsApp us.</p>
                   ) : (
                     <ul className="fab-grid">
                       {list.map((f) => (
                         <li key={f.code} className={`fab-card ow-fab${chosen === f.code ? " on" : ""}`}>
-                          <button type="button" className="fab-open" onClick={() => set(g === "Shirt" ? "shirtFabric" : "pantFabric", f.code)} aria-pressed={chosen === f.code} data-testid={`fab-${f.code}`}>
+                          <button type="button" className="fab-open" onClick={() => chosen !== f.code && setD((x) => (g === "Shirt" ? { ...x, shirtFabric: f.code, shirtMtr: null } : { ...x, pantFabric: f.code, pantMtr: null }))} aria-pressed={chosen === f.code} data-testid={`fab-${f.code}`}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img className="fab-img" src={f.thumb ?? f.photo ?? ""} alt={`${f.name} fabric`} loading="lazy" />
                             {chosen === f.code && <span className="fab-kind">✓ Chosen</span>}
@@ -317,7 +371,7 @@ export function OrderWizard() {
                 </div>
               );
             })}
-          {tried && !okStep("fabric") && <p className="ow-err">Choose a fabric for each garment.</p>}
+          {tried && !okStep("fabric") && <p className="ow-err">{garments.every((g) => fab(g === "Shirt" ? d.shirtFabric : d.pantFabric)) ? "Choose the length." : "Choose a fabric for each garment."}</p>}
         </section>
       )}
 
@@ -556,7 +610,7 @@ export function OrderWizard() {
                   </button>
                 </h3>
                 <p>
-                  Fabric: <b>{f?.code}</b> {f?.name} {f && f.rate > 0 ? `· ₹${f.rate} ${perUnit(f)}` : ""}{" "}
+                  Fabric: <b>{f?.code}</b> {f?.name} {f && f.rate > 0 ? `· ₹${f.rate} ${perUnit(f)}` : ""} · <b data-testid={`review-cloth-${g}`}>{clothText(g)}</b>{" "}
                   <button type="button" className="ow-link" onClick={() => setStep("fabric")}>
                     Change
                   </button>

@@ -104,6 +104,9 @@ export const DEFAULT_SHOP = {
   deliveryOther: 100,
   freeKerala: 999,
   freeOther: 1499,
+  /** Website: metres a fabric starts with — one shirt (Type Shirting) and one trouser (Type Suiting) */
+  webShirtMtr: 1.6,
+  webTrouserMtr: 1.3,
   /** UPI ID customers pay website orders to (shown in the confirm message) */
   upiId: "",
   /** who that UPI account belongs to: "Business Account" or a partner — paid website bills are recorded as received by them */

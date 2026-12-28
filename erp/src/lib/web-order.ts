@@ -103,8 +103,9 @@ export const RANGE: Record<ShirtKey | PantKey, [number, number]> = {
   seatBackW: [15, 32],
 };
 
-export type ShirtItem = { garment: "Shirt"; fabricCode: string; qty: number; sleeve: SleeveType; pocket: PocketChoice; hem?: HemShape; m: Partial<Record<ShirtKey, number>> };
-export type PantItem = { garment: "Pant"; fabricCode: string; qty: number; model: PantModel; style?: PantStyle; m: Partial<Record<PantKey, number>> };
+/** metres: cloth for the whole item, as the customer chose it (missing: cloth in pieces, and orders before 28 Dec 2026) */
+export type ShirtItem = { garment: "Shirt"; fabricCode: string; qty: number; metres?: number; sleeve: SleeveType; pocket: PocketChoice; hem?: HemShape; m: Partial<Record<ShirtKey, number>> };
+export type PantItem = { garment: "Pant"; fabricCode: string; qty: number; metres?: number; model: PantModel; style?: PantStyle; m: Partial<Record<PantKey, number>> };
 export type WebOrderItem = ShirtItem | PantItem;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

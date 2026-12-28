@@ -2,74 +2,81 @@
 
 import { useState } from "react";
 import { addToCart } from "@/lib/cart";
+import { amount, cutOf, lengthNote, oneLength, r1, type Lengths, type Sized } from "@/lib/length";
 import { waLink } from "@/lib/site";
+import { LengthInput } from "./LengthInput";
 
 /**
- * How much to add: cloth in pieces by the piece; cloth by the metre starts at 1.6 m (one shirt), 3.2 m (two) or any
- * length from 1 m, in 0.1 m steps — never more than is in stock. The quantity in stock is not shown (a small number
- * makes the shop look short of cloth); someone who asks for more is pointed to WhatsApp.
+ * Buy the cloth. The length starts at one shirt or one trouser by the ERP Type (pieces and gift boxes: 1 piece) and can
+ * be changed in 0.1 m steps, never above what is in stock. With no Type the customer chooses it first. On a card
+ * (compact) only the button and what the length is for; the length is changed in the details.
  */
-export function AddToCart({ code, unit, available, pieceMtr, compact }: { code: string; unit?: "metre" | "piece"; available: number; pieceMtr?: number | null; compact?: boolean }) {
-  const piece = unit === "piece";
-  const [qty, setQty] = useState<number>(piece ? 1 : Math.min(1.6, available));
+export function AddToCart({
+  f,
+  lengths,
+  qty,
+  onQty,
+  compact,
+  onChange,
+}: {
+  f: Sized & { code: string; available: number; rate?: number; pieceMtr?: number | null };
+  lengths: Lengths;
+  /** null = not chosen yet */
+  qty: number | null;
+  onQty: (qty: number) => void;
+  compact?: boolean;
+  /** card: open the details to change the length */
+  onChange?: () => void;
+}) {
+  const piece = f.unit === "piece";
   const [more, setMore] = useState(false);
-  const [added, setAdded] = useState(false);
-  if (!(available > 0) || (!piece && available < 1)) return null;
+  const [added, setAdded] = useState<"no" | "yes" | "all">("no");
+  const note = lengthNote(f, lengths, qty);
+  if (!(f.available > 0)) return null;
+  // the shop sells from 1 m
+  if (!piece && f.available < 1) return <span className="atc-note">{note ?? `Only ${f.available} m left`}</span>;
   const add = () => {
-    addToCart(code, qty, available);
-    setAdded(true);
-    setTimeout(() => setAdded(false), 2500);
+    if (qty == null) return onChange?.();
+    setAdded(addToCart(f.code, qty, f.available) ? "yes" : "all");
+    setTimeout(() => setAdded("no"), 2500);
   };
-  const presets = piece ? [] : [1.6, 3.2].filter((m) => m <= available);
+  const one = oneLength(f, lengths);
+  const presets = one ? [one, r1(one * 2)].filter((m) => m <= f.available) : [];
   return (
-    <div className={`atc${compact ? " compact" : ""}`} data-testid={`atc-${code}`}>
+    <div className={`atc${compact ? " compact" : ""}`} data-testid={`atc-${f.code}`}>
       {!compact && (
         <div className="atc-qty">
-          {piece ? (
-            <label>
-              Pieces{pieceMtr ? ` (${pieceMtr} m each)` : ""}
-              <input type="number" min={1} step={1} value={qty} onChange={(e) => {
-                const want = Math.round(Number(e.target.value) || 1);
-                setMore(want > available);
-                setQty(Math.max(1, Math.min(available, want)));
-              }} aria-label="Pieces" />
-            </label>
-          ) : (
-            <>
-              {presets.map((m) => (
-                <button key={m} type="button" className={qty === m ? "on" : undefined} onClick={() => (setQty(m), setMore(false))}>
-                  {m} m{m === 1.6 ? " · 1 shirt" : m === 3.2 ? " · 2 shirts" : ""}
-                </button>
-              ))}
-              <label>
-                or
-                <input
-                  type="number"
-                  min={1}
-                  step={0.1}
-                  value={qty}
-                  onChange={(e) => {
-                    const want = Math.round((Number(e.target.value) || 1) * 10) / 10;
-                    setMore(want > available);
-                    setQty(Math.max(1, Math.min(available, want)));
-                  }}
-                  aria-label="Metres"
-                />
-                m
-              </label>
-            </>
-          )}
+          {presets.map((m, i) => (
+            <button key={m} type="button" className={qty === m ? "pre on" : "pre"} onClick={() => (onQty(m), setMore(false))}>
+              {m} m · {i + 1} {cutOf(f)}
+              {i ? "s" : ""}
+            </button>
+          ))}
+          <span>
+            {piece ? `Pieces${f.pieceMtr ? ` (${f.pieceMtr} m each)` : ""}` : presets.length ? "or" : "Length"}{" "}
+            <LengthInput value={qty} max={f.available} piece={piece} label={piece ? "Pieces" : "Metres"} onChange={(q, over) => (onQty(q), setMore(over))} />
+          </span>
           {more && (
             <span className="atc-left" role="status">
-              {piece ? "Need more pieces?" : "Need a longer length?"} <a href={waLink(`SUXUS | Heritage Tailor — I need ${piece ? "more pieces" : "a longer length"} of ${code}.`)}>Ask us on WhatsApp</a>
+              {piece ? "Need more pieces?" : "Need a longer length?"} <a href={waLink(`SUXUS | Heritage Tailor — I need ${piece ? "more pieces" : "a longer length"} of ${f.code}.`)}>Ask us on WhatsApp</a>
             </span>
           )}
         </div>
       )}
-      <button type="button" className={`btn${compact ? " small" : " gold"}`} onClick={add} data-testid={`add-${code}`}>
-        {added ? "Added ✓" : compact ? (piece ? "Add to cart" : "Add 1.6 m") : "Add to cart"}
+      <button type="button" className={`btn${compact ? " small" : " gold"}`} onClick={add} disabled={qty == null && !compact} data-testid={`add-${f.code}`}>
+        {added === "yes" ? "Added ✓" : added === "all" ? "All we have is in your cart" : qty == null ? "Choose length" : `Add ${amount(f, qty)}${compact ? "" : ` to cart${f.rate ? ` · ₹${(Math.round(qty * f.rate * 100) / 100).toLocaleString("en-IN")}` : ""}`}`}
       </button>
-      {added && (
+      {note && (
+        <span className="atc-note" data-testid={`note-${f.code}`}>
+          {note}
+        </span>
+      )}
+      {compact && !piece && qty != null && f.available > 1 && (
+        <button type="button" className="atc-change" onClick={onChange}>
+          Change length
+        </button>
+      )}
+      {added !== "no" && (
         <a className="atc-go" href="/cart/">
           Go to cart →
         </a>

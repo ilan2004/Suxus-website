@@ -16,6 +16,13 @@ const band = z.object({
   half: z.coerce.number<number>().positive().max(20),
 });
 
+/** Website: the length one garment starts with (the website sells in 0.1 m steps, from 1 m) */
+const webLength = z.coerce
+  .number<number>()
+  .min(1, "Website length: at least 1 m")
+  .max(5, "Website length: at most 5 m")
+  .refine((m) => Math.abs(Math.round(m * 10) - m * 10) < 1e-6, "Website length: in 0.1 m steps, e.g. 1.6");
+
 const schemas = {
   lists: z.record(z.string(), z.array(z.string().trim().min(1))),
   shop: z.object({
@@ -40,6 +47,8 @@ const schemas = {
     deliveryOther: z.coerce.number<number>().min(0).max(5000).default(100),
     freeKerala: z.coerce.number<number>().min(0).max(1000000).default(999),
     freeOther: z.coerce.number<number>().min(0).max(1000000).default(1499),
+    webShirtMtr: webLength.default(1.6),
+    webTrouserMtr: webLength.default(1.3),
     upiId: z.string().trim().max(80).regex(/^$|^[\w.\-]{2,256}@[a-zA-Z]{2,64}$/, "UPI ID looks like name@bank").default(""),
     upiOwner: z.string().trim().max(80).default("Sahim KT"),
   }),

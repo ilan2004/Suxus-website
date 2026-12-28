@@ -40,6 +40,7 @@ export async function GET(req: Request) {
       collection: f.collection,
       description: f.description,
       lea: f.lea,
+      cut: f.cut,
       // real MRP only (supplier's / typed), above today's rate: shown crossed out
       mrp: f.mrp,
       // came in during the last 14 days: "New" on the website, shown first
@@ -55,7 +56,9 @@ export async function GET(req: Request) {
     // website cart: delivery charges (Kerala / outside) and when delivery is free
     const shop = await getSetting("shop");
     const delivery = { kerala: shop.deliveryKerala ?? 60, other: shop.deliveryOther ?? 100, freeKerala: shop.freeKerala ?? 999, freeOther: shop.freeOther ?? 1499 };
-    return NextResponse.json({ ok: true, fabrics, pieces, soldOut, delivery, tryon: origin + "/tryon" }, { headers: HEADERS });
+    // metres the website starts with for one shirt / one trouser (Settings → Shop & bills)
+    const lengths = { shirt: shop.webShirtMtr ?? 1.6, trouser: shop.webTrouserMtr ?? 1.3 };
+    return NextResponse.json({ ok: true, fabrics, pieces, soldOut, delivery, lengths, tryon: origin + "/tryon" }, { headers: HEADERS });
   } catch (e) {
     console.error("[public] fabrics", e);
     return NextResponse.json({ ok: false, error: "server" }, { status: 500, headers: { "Access-Control-Allow-Origin": "*" } });

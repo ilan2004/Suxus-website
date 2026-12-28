@@ -69,7 +69,7 @@ export default async function WebOrdersPage() {
               <span className="min-w-0 flex-1">
                 <b>{r.name}</b> <span className="tabular-nums text-muted-foreground">{formatPhone(r.phone)}</span>
                 <span className="block truncate text-sm">
-                  {r.items.map((i) => `${i.qty > 1 ? `${i.qty} × ` : ""}${i.garment}${i.garment === "Shirt" ? ` (${i.sleeve} sleeve)` : ` (${i.model})`} ${i.fabricCode}`).join(" · ")}
+                  {r.items.map((i) => `${i.qty > 1 ? `${i.qty} × ` : ""}${i.garment}${i.garment === "Shirt" ? ` (${i.sleeve} sleeve)` : ` (${i.model})`} ${i.fabricCode}${i.metres ? ` ${i.metres} m` : ""}`).join(" · ")}
                 </span>
               </span>
               <span className="text-xs text-muted-foreground">

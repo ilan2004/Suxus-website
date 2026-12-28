@@ -27,12 +27,13 @@ export function writeCart(lines: CartLine[]) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-/** Adds the quantity to a fabric already in the cart (never above what is in stock). */
-export function addToCart(code: string, qty: number, max: number) {
+/** Adds the quantity to a fabric already in the cart (never above what is in stock). False = all of it was in the cart already. */
+export function addToCart(code: string, qty: number, max: number): boolean {
   const lines = readCart();
   const cur = lines.find((l) => l.code === code);
   const next = Math.min(max, Math.round(((cur?.qty ?? 0) + qty) * 10) / 10);
   writeCart(cur ? lines.map((l) => (l.code === code ? { ...l, qty: next } : l)) : [...lines, { code, qty: Math.min(qty, max) }]);
+  return next > (cur?.qty ?? 0);
 }
 
 export function onCartChange(fn: () => void) {

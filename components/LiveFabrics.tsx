@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
 import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
 import { AddToCart } from "./AddToCart";
+import { amount, DEFAULT_LENGTHS, lengthNote, startQty, type Lengths } from "@/lib/length";
 
 type Fabric = {
   code: string;
@@ -33,8 +34,10 @@ type Fabric = {
   collection?: string | null;
   /** "Item description" from the ERP: the text of its quality, or its own */
   description?: string | null;
-  /** linen yarn count, e.g. "60" (older ERP: missing) */
+  /** linen yarn count, e.g. "60 × 60" (older ERP: missing) */
   lea?: string | null;
+  /** what the ERP Type says it is for; null = Type blank: the customer chooses the length */
+  cut?: "shirt" | "trouser" | null;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
@@ -57,7 +60,7 @@ function Price({ f }: { f: Fabric }) {
 }
 
 /** One request for all the fabric lists on a page (a collection, then the general list); asked again after a minute. */
-let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[] }> } | null = null;
+let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[]; lengths?: Lengths }> } | null = null;
 function loadFabrics() {
   if (!asked || Date.now() - asked.at > 60_000) {
     const mine = { at: Date.now(), answer: fetch(`${ERP_URL}/api/public/fabrics`).then((r) => r.json()) };
@@ -97,22 +100,40 @@ export function LiveFabrics({
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<(typeof FILTERS)[number]["v"]>("all");
   const [open, setOpen] = useState<Fabric | null>(null);
+  const [lengths, setLengths] = useState<Lengths>(DEFAULT_LENGTHS);
+  // the length (or pieces) chosen for a fabric: its card, the details, "Stitch it" and WhatsApp all use the same one
+  const [chosen, setChosen] = useState<Record<string, number>>({});
+  const qtyOf = (f: Fabric) => chosen[f.code] ?? startQty(f, lengths);
+  const pick = (f: Fabric) => (q: number) => setChosen((c) => ({ ...c, [f.code]: q }));
+  const stitchHref = (f: Fabric) => {
+    const q = qtyOf(f);
+    return `/order/?fabric=${encodeURIComponent(f.code)}${f.unit !== "piece" && q ? `&m=${q}` : ""}`;
+  };
+  /** ", 1.3 m – one trouser" / ", 1 piece" */
+  const howMuch = (f: Fabric) => {
+    const q = qtyOf(f);
+    if (!q) return "";
+    const note = lengthNote(f, lengths, q);
+    return `, ${note?.startsWith(amount(f, q)) ? note : amount(f, q)}`;
+  };
 
   useEffect(() => {
     let live = true;
     loadFabrics()
       // in stock first, then the sold-out ones (older ERP: no soldOut list)
       .then(
-        (j) =>
-          live &&
-          (j.ok
+        (j) => {
+          if (!live) return;
+          if (j.ok && j.lengths) setLengths(j.lengths);
+          return j.ok
             ? setList(
                 [...j.fabrics, ...((j.pieces ?? []) as Fabric[]).map((f) => ({ ...f, unit: "piece" as const })), ...((j.soldOut ?? []) as Fabric[]).map((f) => ({ ...f, soldOut: true }))]
                   .map((f, i) => ({ f, i }))
                   .sort((a, b) => rank(a.f) - rank(b.f) || (rank(a.f) === 0 ? (b.f.addedOn ?? "").localeCompare(a.f.addedOn ?? "") : 0) || a.i - b.i)
                   .map((x) => x.f),
               )
-            : setFailed(true)),
+            : setFailed(true);
+        },
       )
       .catch(() => live && setFailed(true));
     return () => {
@@ -211,9 +232,9 @@ export function LiveFabrics({
               ) : (
                 <div className="fab-buy">
                   {/* buy the cloth (cart, sent by courier); by the metre it can also be stitched */}
-                  {f.available ? <AddToCart code={f.code} unit={f.unit} available={f.available} pieceMtr={f.pieceMtr} compact /> : null}
+                  {f.available ? <AddToCart f={{ ...f, available: f.available }} lengths={lengths} qty={qtyOf(f)} onQty={pick(f)} onChange={() => setOpen(f)} compact /> : null}
                   {/* every fabric can also be stitched (the cloth, then the stitching) */}
-                  <a className="fab-order" href={`/order/?fabric=${encodeURIComponent(f.code)}`}>
+                  <a className="fab-order" href={stitchHref(f)}>
                     Stitch it →
                   </a>
                 </div>
@@ -263,16 +284,16 @@ export function LiveFabrics({
                 </p>
               )}
               {/* buy the cloth: how much, then the cart (sent by courier) */}
-              {!open.soldOut && open.available ? <AddToCart code={open.code} unit={open.unit} available={open.available} pieceMtr={open.pieceMtr} /> : null}
+              {!open.soldOut && open.available ? <AddToCart key={open.code} f={{ ...open, available: open.available }} lengths={lengths} qty={qtyOf(open)} onQty={pick(open)} /> : null}
               <div className="actions">
                 {!open.soldOut && (
-                  <a className="btn" href={`/order/?fabric=${encodeURIComponent(open.code)}`} data-testid="order-fabric">
+                  <a className="btn" href={stitchHref(open)} data-testid="order-fabric">
                     Get it stitched
                   </a>
                 )}
                 <a
                   className={`btn${open.soldOut ? " gold" : ""}`}
-                  href={waLink(open.soldOut ? `SUXUS | Heritage Tailor — fabric ${open.code} (${open.name}) is sold out. Do you have it again, or something similar?` : `SUXUS | Heritage Tailor — I'm interested in fabric ${open.code} (${open.name}).`)}
+                  href={waLink(open.soldOut ? `SUXUS | Heritage Tailor — fabric ${open.code} (${open.name}) is sold out. Do you have it again, or something similar?` : `SUXUS | Heritage Tailor — I'm interested in fabric ${open.code} (${open.name})${howMuch(open)}.`)}
                   target="_blank"
                   rel="noopener"
                 >

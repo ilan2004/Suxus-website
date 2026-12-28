@@ -175,6 +175,8 @@ function ShopForm({ shop }: { shop: AppSettings["shop"] }) {
         {f("freeKerala", "Free delivery in Kerala above (₹)", undefined, "0 = never free")}
         {f("deliveryOther", "Website orders: delivery outside Kerala (₹)", "പുറത്ത്")}
         {f("freeOther", "Free delivery outside Kerala above (₹)", undefined, "0 = never free")}
+        {f("webShirtMtr", "Website: length for one shirt (metres)", "ഷർട്ട്", "Fabrics with Type Shirting start with this length on suxus.shop")}
+        {f("webTrouserMtr", "Website: length for one trouser (metres)", "പാന്റ്", "Fabrics with Type Suiting. The website shows a change within about 5 minutes")}
         {f("upiId", "UPI ID for website orders", "UPI", "e.g. name@okaxis — sent to the customer to pay")}
         {f("upiOwner", "Whose UPI account is it?", undefined, "A partner's name (e.g. Sahim KT) or Business Account — paid bills are recorded as received by them")}
         {f("normalDays", "Normal delivery (days)", "സാധാരണ")}

@@ -91,7 +91,8 @@ export default async function WebOrderPage({ params }: { params: Promise<{ id: s
                       {it.garment === "Shirt" ? `Shirt — ${it.sleeve === "full" ? "full" : "half"} sleeve · pocket: ${it.pocket === "two" ? "two, flap + button" : it.pocket === "one" ? "one (left)" : "none"}${it.hem ? ` · bottom: ${it.hem}` : ""}` : `Pant — ${it.model === "Loose" ? "relaxed" : it.model.toLowerCase()} fit${it.style ? ` · ${pantStyleText(it.style)}` : ""}`}
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
-                      {it.fabricCode} {f ? `· ${f.name} · ₹${f.rate}/m` : "· (fabric not found)"}
+                      {it.fabricCode} {f ? `· ${f.name} · ₹${f.rate}${f.unit === "piece" ? " a piece" : "/m"}` : "· (fabric not found)"}
+                      {it.metres ? <b className="text-foreground"> · {it.metres} m</b> : null}
                     </p>
                   </div>
                 </div>

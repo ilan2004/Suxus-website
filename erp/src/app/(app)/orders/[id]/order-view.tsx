@@ -440,6 +440,19 @@ export function OrderView({
                 {rupees(order.balance, true)}
               </span>
             </div>
+            {order.status === "Delivered" && order.balance > 0 && (
+              <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm" data-testid="on-credit">
+                Given on credit · <span className="font-ml">കടം</span> — {rupees(order.balance, true)} to collect
+                {order.customerId ? (
+                  <>
+                    {" "}from{" "}
+                    <Link href={`/customers/${order.customerId}`} className="font-medium underline">
+                      {order.customerName}
+                    </Link>
+                  </>
+                ) : order.customerName ? ` from ${order.customerName}` : ""}
+              </p>
+            )}
             {order.companyOrder && (
               <Link href={`/corporate/${order.companyOrder.id}`} className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success hover:underline" data-testid="company-pays">
                 Company pays · കമ്പനി അക്കൗണ്ട് — {rupees(order.companyDue, true)} on {order.companyOrder.orderNo} {order.companyOrder.company}
@@ -537,6 +550,7 @@ export function OrderView({
         onClose={() => setPayOpen(false)}
         orderId={order.id}
         balance={order.balance}
+        customerName={order.customerName}
         paymentModes={paymentModes}
         onDone={() => router.refresh()}
       />
@@ -562,6 +576,7 @@ function PaymentDialog({
   onClose,
   orderId,
   balance,
+  customerName,
   paymentModes,
   onDone,
 }: {
@@ -569,6 +584,7 @@ function PaymentDialog({
   onClose: () => void;
   orderId: number;
   balance: number;
+  customerName: string | null;
   paymentModes: string[];
   onDone: () => void;
 }) {
@@ -576,11 +592,14 @@ function PaymentDialog({
   const [payMode, setPayMode] = React.useState(paymentModes[0] ?? "Cash");
   const [date, setDate] = React.useState(today());
   const [deliver, setDeliver] = React.useState(false);
+  // Handed over without any money: no payment is recorded, the balance stays due in the customer's name
+  const [credit, setCredit] = React.useState(false);
   const [pending, start] = React.useTransition();
   React.useEffect(() => {
     if (mode) {
       setAmount(balance > 0 ? String(balance) : "");
       setDeliver(mode === "deliver");
+      setCredit(false);
       setDate(today());
     }
   }, [mode, balance]);
@@ -588,6 +607,13 @@ function PaymentDialog({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
+      if (credit) {
+        const r = await setOrderStatus(orderId, "Delivered", date);
+        if (!r.ok) return void toast.error(r.error);
+        toast.success(`Delivered on credit · ${rupees(balance, true)} to collect`);
+        onDone();
+        return onClose();
+      }
       const r = await addOrderPayment({ orderId, date, amount: Number(amount), mode: payMode, markDelivered: deliver });
       if (!r.ok) return void toast.error(r.error);
       toast.success(deliver ? "Payment received · delivered" : "Payment received");
@@ -596,6 +622,7 @@ function PaymentDialog({
     });
   };
 
+  const left = credit ? balance : Math.round((balance - (Number(amount) || 0)) * 100) / 100;
   return (
     <Dialog open={!!mode} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
@@ -604,9 +631,11 @@ function PaymentDialog({
           <DialogDescription>Balance due {rupees(balance, true)}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <Field label="Amount" ml="തുക">
-            <Input type="number" min={1} step="1" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 text-right text-lg font-semibold" autoFocus required />
-          </Field>
+          {!credit && (
+            <Field label="Amount" ml="തുക">
+              <Input type="number" min={1} step="1" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 text-right text-lg font-semibold" autoFocus required />
+            </Field>
+          )}
           <div className="flex flex-wrap gap-1.5">
             {paymentModes
               .filter((m) => m !== "Credit (Due)")
@@ -614,18 +643,43 @@ function PaymentDialog({
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setPayMode(m)}
-                  className={cn("h-8 rounded-md border px-3 text-sm", payMode === m ? "border-primary bg-primary text-primary-foreground" : "bg-card")}
+                  onClick={() => {
+                    setPayMode(m);
+                    setCredit(false);
+                  }}
+                  className={cn("h-8 rounded-md border px-3 text-sm", payMode === m && !credit ? "border-primary bg-primary text-primary-foreground" : "bg-card")}
                 >
                   {m}
                 </button>
               ))}
+            {deliver && balance > 0 && (
+              <button
+                type="button"
+                onClick={() => setCredit(true)}
+                className={cn("h-8 rounded-md border px-3 text-sm", credit ? "border-primary bg-primary text-primary-foreground" : "bg-card")}
+              >
+                Credit · <span className="font-ml">കടം</span>
+              </button>
+            )}
           </div>
-          <Field label="Date">
+          {deliver && left > 0 && (
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm" data-testid="credit-note">
+              {credit ? "No money received. " : ""}
+              <b>{rupees(left, true)}</b> stays due from {customerName || "the customer"}. <span className="font-ml">ബാക്കി കടമായി നിൽക്കും</span>
+            </p>
+          )}
+          <Field label={credit ? "Delivered on" : "Date"}>
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Label>
-            <Switch checked={deliver} onCheckedChange={setDeliver} /> Mark as delivered
+            <Switch
+              checked={deliver}
+              onCheckedChange={(on) => {
+                setDeliver(on);
+                if (!on) setCredit(false);
+              }}
+            />{" "}
+            Mark as delivered
           </Label>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

@@ -228,8 +228,10 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
   }
 }
 
-export async function setOrderStatus(id: number, status: string): Promise<Result<{ from: string; to: string }>> {
+/** deliveredOn: the day it was handed over, when that is not today (e.g. entered the next day). */
+export async function setOrderStatus(id: number, status: string, deliveredOn?: string): Promise<Result<{ from: string; to: string }>> {
   const user = await requireUser();
+  if (deliveredOn !== undefined && !reqDate.safeParse(deliveredOn).success) return fail("Enter the date");
   const lists = await getSetting("lists");
   if (!lists.status.includes(status)) return fail(`Unknown stage: ${status}`);
   const db = await getDb();
@@ -239,7 +241,7 @@ export async function setOrderStatus(id: number, status: string): Promise<Result
   await db.transaction(async (tx) => {
     await tx
       .update(schema.orders)
-      .set({ status, deliveredOn: status === "Delivered" ? today() : null, updatedBy: user.name })
+      .set({ status, deliveredOn: status === "Delivered" ? (deliveredOn ?? today()) : null, updatedBy: user.name })
       .where(eq(schema.orders.id, id));
     await tx.insert(schema.orderStatusChanges).values({ orderId: id, fromStatus: o.status, toStatus: status, changedBy: user.name });
     await audit(tx, user, "update", "order", id, `status ${o.status} → ${status}`);

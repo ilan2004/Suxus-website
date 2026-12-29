@@ -201,6 +201,7 @@ export function PosForm({
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("[role=dialog]")) return; // a new customer is being typed: not the bill's shortcuts
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         save();
@@ -370,7 +371,7 @@ export function PosForm({
       <div className="grid content-start gap-4 lg:sticky lg:top-20">
         <div className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs">
           <Field label="Customer" ml="കസ്റ്റമർ">
-            <CustomerPicker customers={customers} types={customerTypes} value={customer?.id} onChange={setCustomer} />
+            <CustomerPicker customers={customers} types={customerTypes} value={customer?.id} onChange={setCustomer} draft={{ name: walkInName, phone: walkInPhone }} />
           </Field>
           {!customer && (
             <div className="grid grid-cols-2 gap-2">

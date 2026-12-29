@@ -20,7 +20,7 @@ export async function nextDocNo(db: DB | Tx, prefix: "FS" | "SO" | "BO" | "C", w
 }
 
 /** After a delete: point the counter at the highest number still in use, so trial numbers are reused (SO-0001 again). */
-export async function resetCounterToMax(db: DB | Tx, prefix: "FS" | "SO" | "BO", table: "sales" | "orders" | "bulk_orders", column: "bill_no" | "order_no") {
+export async function resetCounterToMax(db: DB | Tx, prefix: "FS" | "SO" | "BO" | "C", table: "sales" | "orders" | "bulk_orders" | "customers", column: "bill_no" | "order_no" | "code") {
   const res = await db.execute(
     sql`select coalesce(max(cast(substring(${sql.identifier(column)} from ${prefix.length + 2}::int) as integer)), 0) as n from ${sql.identifier(table)} where ${sql.identifier(column)} ~ ${"^" + prefix + "-[0-9]+$"}`,
   );
@@ -35,7 +35,7 @@ export async function resetCounterToMax(db: DB | Tx, prefix: "FS" | "SO" | "BO",
  * restored backup, an import, a reset), it is moved up to the highest number in use first — so a save never fails
  * on a duplicate SO-0001.
  */
-export async function nextFreeDocNo(db: DB | Tx, prefix: "FS" | "SO" | "BO", table: "sales" | "orders" | "bulk_orders", column: "bill_no" | "order_no") {
+export async function nextFreeDocNo(db: DB | Tx, prefix: "FS" | "SO" | "BO" | "C", table: "sales" | "orders" | "bulk_orders" | "customers", column: "bill_no" | "order_no" | "code") {
   for (let i = 0; i < 3; i++) {
     const no = await nextDocNo(db, prefix);
     const res = await db.execute(sql`select 1 from ${sql.identifier(table)} where ${sql.identifier(column)} = ${no} limit 1`);

@@ -100,8 +100,10 @@ export function SearchSelect({
               ))}
             </CommandGroup>
             {onCreate && (
-              <CommandGroup>
+              // Pinned: with a long list this row would otherwise sit far below the last match
+              <CommandGroup forceMount className="sticky bottom-0 z-10 border-t bg-popover">
                 <CommandItem
+                  forceMount
                   value={`__create__ ${query}`}
                   onSelect={() => {
                     onCreate(query);

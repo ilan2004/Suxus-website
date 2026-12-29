@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { nextDocNo } from "@/lib/numbering";
+import { nextFreeDocNo } from "@/lib/numbering";
 import { today } from "@/lib/utils";
 import { PHONE_HELP, formatPhone, toIntlPhone } from "@/lib/phone";
 import { fail, ok, optDate, optText, zodError, type Result } from "./util";
@@ -51,7 +51,7 @@ export async function saveCustomer(input: CustomerInput): Promise<Result<Saved>>
     [row] = await db.update(schema.customers).set(values).where(eq(schema.customers.id, d.id)).returning();
     await audit(db, user, "update", "customer", row.id, row.name);
   } else {
-    const code = await nextDocNo(db, "C");
+    const code = await nextFreeDocNo(db, "C", "customers", "code");
     [row] = await db.insert(schema.customers).values({ ...values, code }).returning();
     await audit(db, user, "create", "customer", row.id, row.name);
   }

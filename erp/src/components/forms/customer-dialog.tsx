@@ -37,6 +37,7 @@ export function CustomerDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation(); // opened from inside a sale or order form: save the customer only
     start(async () => {
       const r = await saveCustomer(v);
       if (!r.ok) return void toast.error(r.error);

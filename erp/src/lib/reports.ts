@@ -1,6 +1,7 @@
 import "server-only";
 import { SHORT_CREDIT } from "./bill-check";
 import { SUXUS } from "./business-account";
+import { countsAsSale } from "./sale-rules";
 import { openingClothValue } from "./db/ext";
 import { features } from "./db/features";
 import { and, eq, gte, isNull, lte, ne, notInArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
@@ -138,7 +139,7 @@ export async function summary(from: string, to: string) {
   const one = async (q: Promise<{ v: number }[]>) => (await q)[0]?.v ?? 0;
 
   const fabricSales = await one(
-    db.select({ v: num(sql`sum(${sales.net})`) }).from(sales).where(and(between(sales.date), eq(sales.cancelled, false), eq(sales.stitchingHere, false), eq(sales.account, SUXUS))),
+    db.select({ v: num(sql`sum(${sales.net})`) }).from(sales).where(and(between(sales.date), eq(sales.cancelled, false), countsAsSale(), eq(sales.account, SUXUS))),
   );
   const metres = await one(
     db

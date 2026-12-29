@@ -13,6 +13,7 @@ import { round2, today } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
 import { fail, money, ok, optDate, optId, optText, reqDate, zodError, type Result } from "./util";
 import { recalcOrder } from "@/lib/order-calc";
+import { chargeLinkedBill } from "@/lib/sale-rules";
 import { wearerFor } from "@/lib/wearer-db";
 import { col, orderItemsExt, orderItemsPrice, orderItemsVariant, ordersWebLink, webOrdersLink } from "@/lib/db/ext";
 import { listPriceFor, rateChanged } from "@/lib/stitching-prices";
@@ -125,7 +126,7 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
         const [prev] = await tx.select({ saleId: schema.orders.saleId }).from(schema.orders).where(eq(schema.orders.id, d.id));
         [order] = await tx.update(schema.orders).set({ ...values, updatedBy: user.name }).where(eq(schema.orders.id, d.id)).returning();
         if (prev?.saleId && prev.saleId !== d.saleId) {
-          await tx.update(schema.sales).set({ orderId: null }).where(eq(schema.sales.id, prev.saleId));
+          await tx.update(schema.sales).set({ orderId: null, partner: null }).where(eq(schema.sales.id, prev.saleId));
         }
       } else {
         const orderNo = await nextFreeDocNo(tx, "SO", "orders", "order_no");
@@ -194,6 +195,7 @@ export async function saveOrder(input: OrderInput): Promise<Result<{ id: number;
       if (d.saleId) {
         // Fabric is now billed through this order: link it and drop its separate cash entry.
         await tx.update(schema.sales).set({ orderId: order.id, stitchingHere: true }).where(eq(schema.sales.id, d.saleId));
+        await chargeLinkedBill(tx, order.id, d.saleId);
         await removeCash(tx, "sale", d.saleId);
       }
       await recalcOrder(tx, order.id);
@@ -337,7 +339,7 @@ export async function deleteOrder(id: number, opts?: { withFabricBill?: boolean 
       .where(eq(schema.sales.orderId, id))
       .returning();
     for (const s of linked) {
-      if (s.cancelled) continue;
+      if (s.cancelled || s.partner) continue; // from a partner's capital: no cash in the shop
       await postCash(tx, {
         source: "sale",
         sourceId: s.id,

@@ -19,6 +19,7 @@ import { StatusBadge } from "@/components/app/status-badge";
 import { MeasurementCard, MeasurementDialog, type MeasurementRow } from "@/components/forms/measurement-dialog";
 import { WhatsAppButtons } from "@/components/app/whatsapp-buttons";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SUXUS, accountLabel } from "@/lib/business-account";
 import { addOrderPayment, deleteOrder, deletePayment, setOrderStatus } from "@/lib/actions/orders";
 import type { OrderFull } from "@/lib/queries";
 import type { ShopInfo } from "@/lib/defaults";
@@ -133,6 +134,7 @@ export function OrderView({
           </Badge>
         )}
         {overdue && <Badge variant="destructive">Overdue</Badge>}
+        {order.account !== SUXUS && <Badge variant="outline">{accountLabel(order.account)}</Badge>}
         {(lastChange || order.createdBy || order.updatedBy) && (
           <span className="w-full text-xs text-muted-foreground sm:order-last">
             {order.createdBy && <>Booked by {order.createdBy}</>}

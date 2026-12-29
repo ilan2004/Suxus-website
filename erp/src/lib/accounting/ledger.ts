@@ -1,6 +1,7 @@
 import "server-only";
 import { SHORT_CREDIT } from "@/lib/bill-check";
 import { SUXUS } from "@/lib/business-account";
+import { countsAsSale } from "@/lib/sale-rules";
 import { cache } from "react";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -149,11 +150,11 @@ export const allEntries = cache(async (): Promise<JEntry[]> => {
   };
   const S = schema;
 
-  // Fabric bills (not for stitching here — those are inside the order total)
+  // Fabric bills (not for stitching here — those are inside the order total, unless a partner's capital pays)
   const sales = await db
     .select({ id: S.sales.id, billNo: S.sales.billNo, date: S.sales.date, customerName: S.sales.customerName, discount: S.sales.discount, net: S.sales.net, paymentMode: S.sales.paymentMode, partner: S.sales.partner })
     .from(S.sales)
-    .where(and(eq(S.sales.cancelled, false), eq(S.sales.stitchingHere, false), eq(S.sales.account, SUXUS)));
+    .where(and(eq(S.sales.cancelled, false), countsAsSale(), eq(S.sales.account, SUXUS)));
   for (const s of sales) {
     push({
       key: `sale:${s.id}`,

@@ -50,6 +50,7 @@ export async function otherAccounts() {
       (select coalesce(sum(net),0) from sales where account = ${k} and not cancelled and payment_mode = 'Credit (Due)') as sales_credit,
       (select count(*) from orders where account = ${k} and status <> 'Cancelled') as orders_n,
       (select coalesce(sum(total),0) from orders where account = ${k} and status <> 'Cancelled') as orders,
+      (select coalesce(sum(s.net),0) from sales s join orders o on o.id = s.order_id where o.account = ${k} and o.status <> 'Cancelled' and s.account = 'suxus' and s.partner is not null and not s.cancelled) as fabric_capital,
       (select count(*) from bulk_orders where account = ${k} and status <> 'Cancelled') as bulk_n,
       (select coalesce(sum(total),0) from bulk_orders where account = ${k} and status <> 'Cancelled') as bulk,
       (select count(*) from corporate_orders where account = ${k}) as corp_n,
@@ -79,7 +80,7 @@ export async function otherAccounts() {
       label: a.label,
       ml: a.ml,
       sales: { count: Number(r.sales_n), total: n(r.sales) },
-      orders: { count: Number(r.orders_n), total: n(r.orders) },
+      orders: { count: Number(r.orders_n), total: n(r.orders), fabricFromCapital: n(r.fabric_capital) },
       bulk: { count: Number(r.bulk_n), total: n(r.bulk) },
       corporate: Number(r.corp_n),
       received: n(n(r.received) + n(r.corp_received)),
@@ -100,7 +101,7 @@ export async function openingPreview(date: string) {
   // SUXUS entries dated before the opening date: they leave the default Summary / Dashboard / Reports
   const [b] = await rows<Record<string, unknown>>(sql`select
     (select count(*) from sales where account = 'suxus' and not cancelled and date < ${date}) as sales_n,
-    (select coalesce(sum(net),0) from sales where account = 'suxus' and not cancelled and not stitching_here and date < ${date}) as sales,
+    (select coalesce(sum(net),0) from sales where account = 'suxus' and not cancelled and (not stitching_here or partner is not null) and date < ${date}) as sales,
     (select count(*) from orders where account = 'suxus' and status <> 'Cancelled' and date < ${date}) as orders_n,
     (select coalesce(sum(total),0) from orders where account = 'suxus' and status <> 'Cancelled' and date < ${date}) as orders,
     (select count(*) from bulk_orders where account = 'suxus' and status <> 'Cancelled' and date < ${date}) as bulk_n,

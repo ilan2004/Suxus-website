@@ -11,4 +11,6 @@ export const BUSINESS_ACCOUNTS = [
 ] as const;
 export type BusinessAccount = (typeof BUSINESS_ACCOUNTS)[number]["key"];
 export const isBusinessAccount = (v: unknown): v is BusinessAccount => BUSINESS_ACCOUNTS.some((a) => a.key === v);
+/** The partner whose own business an account is — the name in Settings → Partners. */
+export const accountPartner = (k: string): string | null => (k === "krishnankutty" ? "Krishnankutty" : null);
 export const accountLabel = (k: string) => BUSINESS_ACCOUNTS.find((a) => a.key === k)?.label ?? k;

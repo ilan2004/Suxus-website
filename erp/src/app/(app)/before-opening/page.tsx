@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { BEFORE_FROM, openingDate, otherAccounts } from "@/lib/opening";
+import { getSetting } from "@/lib/settings";
 import { PageHeader } from "@/components/app/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { addDays, fmtDate, rupees } from "@/lib/utils";
@@ -10,7 +11,7 @@ export const metadata = { title: "Before opening" };
 
 export default async function BeforeOpeningPage() {
   await requireUser({ can: "money" });
-  const [opening, others] = await Promise.all([openingDate(), otherAccounts()]);
+  const [opening, others, lists] = await Promise.all([openingDate(), otherAccounts(), getSetting("lists")]);
   const lastDay = opening ? addDays(opening, -1) : null;
 
   return (
@@ -55,6 +56,7 @@ export default async function BeforeOpeningPage() {
             <CardContent className="space-y-1 text-sm">
               <Line label={`Fabric bills (${o.sales.count})`} value={o.sales.total} />
               <Line label={`Stitching orders (${o.orders.count})`} value={o.orders.total} />
+              {o.orders.fabricFromCapital > 0 && <Line label="– of which SUXUS fabric, taken from his capital" value={o.orders.fabricFromCapital} />}
               {o.bulk.count > 0 && <Line label={`Bulk orders (${o.bulk.count})`} value={o.bulk.total} />}
               {o.corporate > 0 && <Line label={`Company orders`} raw={String(o.corporate)} />}
               <Line label="Payments received" value={o.received} />
@@ -83,7 +85,7 @@ export default async function BeforeOpeningPage() {
         ))}
       </div>
 
-      <AssignTool opening={opening} />
+      <AssignTool opening={opening} partners={lists.partner.filter((p) => p !== "Business Account")} />
     </>
   );
 }

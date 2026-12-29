@@ -5,9 +5,10 @@ import { and, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { saveSetting } from "@/lib/settings";
+import { moveOrderBills } from "@/lib/sale-rules";
+import { getSetting, saveSetting } from "@/lib/settings";
 import { openingPreview, type OpeningPreview } from "@/lib/opening";
-import { accountLabel, isBusinessAccount } from "@/lib/business-account";
+import { accountLabel, accountPartner, isBusinessAccount } from "@/lib/business-account";
 import { fail, ok, type Result } from "./util";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,7 +45,7 @@ const TABLE = {
 } as const;
 const KINDS = Object.keys(TABLE) as AssignKind[];
 
-export type AssignRow = { id: number; date: string; no: string | null; name: string | null; amount: number; account: string; note: string | null };
+export type AssignRow = { id: number; date: string; no: string | null; name: string | null; amount: number; account: string; note: string | null; /** Shop fabric inside an order */ fabric: number };
 
 /** Entries of one kind for the "Change account" list (a date range and/or one account). */
 export async function listForAssign(kind: AssignKind, f: { from?: string; to?: string; account?: string }): Promise<Result<AssignRow[]>> {
@@ -59,7 +60,9 @@ export async function listForAssign(kind: AssignKind, f: { from?: string; to?: s
       case when t.cancelled then 'Cancelled' when t.payment_mode = 'Credit (Due)' then 'On credit' else null end as note
       from sales t where t.date between ${from} and ${to} ${accSql}`,
     orders: sql`select t.id, t.date::text as date, t.order_no as no, t.customer_name as name, t.total as amount, t.account,
-      t.status || ' · paid ' || coalesce((select sum(p.amount) from payments p where p.order_id = t.id), 0)::text as note
+      t.status || ' · paid ' || coalesce((select sum(p.amount) from payments p where p.order_id = t.id), 0)::text
+        || case when t.fabric_amount > 0 then ' · fabric ' || t.fabric_amount::float8::text || coalesce((select ' (from ' || s.partner || '''s capital)' from sales s where s.id = t.sale_id and s.partner is not null), '') || ' · stitching ' || t.stitching_amount::float8::text else '' end as note,
+      t.fabric_amount as fabric
       from orders t where t.date between ${from} and ${to} ${accSql}`,
     bulk: sql`select t.id, t.date::text as date, t.order_no as no, t.institution as name, t.total as amount, t.account,
       t.status || ' · paid ' || coalesce((select sum(p.amount) from payments p where p.bulk_order_id = t.id), 0)::text as note
@@ -91,24 +94,34 @@ export async function listForAssign(kind: AssignKind, f: { from?: string; to?: s
       amount: Math.round(Number(r.amount ?? 0) * 100) / 100,
       account: String(r.account),
       note: (r.note as string | null) ?? null,
+      fabric: Number(r.fabric ?? 0),
     })),
   );
 }
 
-/** Move one or many entries to an account. Their payments and cash-book rows follow (database triggers). */
-export async function changeAccount(kind: AssignKind, ids: number[], account: string): Promise<Result<{ changed: number }>> {
+/**
+ * Move one or many entries to an account. Their payments and cash-book rows follow (database triggers).
+ * fabricFrom (orders to Krishnankutty): the partner whose capital pays for the shop fabric in them — see moveOrderBills.
+ */
+export async function changeAccount(kind: AssignKind, ids: number[], account: string, fabricFrom?: string | null): Promise<Result<{ changed: number }>> {
   const user = await requireUser({ can: "money" });
   if (!KINDS.includes(kind)) return fail("Unknown kind");
   if (!isBusinessAccount(account)) return fail("Choose an account");
   const list = [...new Set(ids.filter((i) => Number.isInteger(i) && i > 0))];
   if (!list.length) return fail("Select at least one entry");
   if (list.length > 2000) return fail("Too many at once — 2000 at most");
+  if (fabricFrom) {
+    const { partner } = await getSetting("lists");
+    if (kind !== "orders" || !accountPartner(account)) return fail("Only stitching orders moved to a partner take the fabric from capital");
+    if (!partner.includes(fabricFrom) || fabricFrom === "Business Account") return fail("Choose a partner from the list");
+  }
   const db = await getDb();
   const t = TABLE[kind];
   const changed = await db.transaction(async (tx) => {
     const where = kind === "cash" ? and(inArray(t.id, list), isNull(schema.cashBook.source)) : inArray(t.id, list);
     const done = await tx.update(t).set({ account }).where(where).returning({ id: t.id });
-    await audit(tx, user, "update", kind, null, `${done.length} ${kind} moved to ${accountLabel(account)}: ${done.map((d) => d.id).slice(0, 50).join(", ")}${done.length > 50 ? " …" : ""}`);
+    if (kind === "orders" && done.length) await moveOrderBills(tx, done.map((x) => x.id), account, fabricFrom ?? null);
+    await audit(tx, user, "update", kind, null, `${done.length} ${kind} moved to ${accountLabel(account)}${fabricFrom ? ` (fabric from ${fabricFrom}'s capital)` : ""}: ${done.map((d) => d.id).slice(0, 50).join(", ")}${done.length > 50 ? " …" : ""}`);
     return done.length;
   });
   revalidatePath("/", "layout");

@@ -1,5 +1,6 @@
 import "server-only";
 import { SUXUS } from "@/lib/business-account";
+import { countsAsSale } from "@/lib/sale-rules";
 import { cache } from "react";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { c } from "@/lib/db/sql";
@@ -52,7 +53,7 @@ export const loadIncome = cache(async (t: string) => {
     db
       .select({ date: sales.date, amount: sql<number>`coalesce(sum(${c(sales.net)}),0)`.mapWith(Number) })
       .from(sales)
-      .where(and(gte(sales.date, from30), eq(sales.cancelled, false), eq(sales.stitchingHere, false), eq(sales.account, SUXUS)))
+      .where(and(gte(sales.date, from30), eq(sales.cancelled, false), countsAsSale(), eq(sales.account, SUXUS)))
       .groupBy(sales.date),
     db
       .select({ date: payments.date, amount: sql<number>`coalesce(sum(${c(payments.amount)}),0)`.mapWith(Number) })

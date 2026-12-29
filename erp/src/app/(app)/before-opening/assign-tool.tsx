@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { changeAccount, listForAssign, type AssignKind, type AssignRow } from "@/lib/actions/opening";
-import { BUSINESS_ACCOUNTS, accountLabel } from "@/lib/business-account";
+import { BUSINESS_ACCOUNTS, accountLabel, accountPartner } from "@/lib/business-account";
 import { addDays, cn, fmtDate, rupees } from "@/lib/utils";
 
 const KINDS: { key: AssignKind; label: string }[] = [
@@ -28,7 +28,7 @@ const TONE: Record<string, string> = {
 };
 
 /** Change the account of one or many entries. Payments and cash-book rows follow their entry. */
-export function AssignTool({ opening }: { opening: string | null }) {
+export function AssignTool({ opening, partners }: { opening: string | null; partners: string[] }) {
   const router = useRouter();
   const [kind, setKind] = useState<AssignKind>("orders");
   const [from, setFrom] = useState("");
@@ -37,6 +37,8 @@ export function AssignTool({ opening }: { opening: string | null }) {
   const [rows, setRows] = useState<AssignRow[] | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [target, setTarget] = useState("krishnankutty");
+  // Orders going to a partner's own account: whose capital pays for the shop fabric in them ("" = the fabric moves too)
+  const [fabricFrom, setFabricFrom] = useState(accountPartner("krishnankutty") ?? "");
   const [busy, start] = useTransition();
 
   const load = () =>
@@ -51,6 +53,9 @@ export function AssignTool({ opening }: { opening: string | null }) {
   const all = rows ?? [];
   const allPicked = all.length > 0 && all.every((r) => picked.has(r.id));
   const pickedTotal = useMemo(() => all.filter((r) => picked.has(r.id)).reduce((s, r) => s + r.amount, 0), [all, picked]);
+  const pickedFabric = useMemo(() => all.filter((r) => picked.has(r.id)).reduce((s, r) => s + r.fabric, 0), [all, picked]);
+  const own = accountPartner(target);
+  const askFabric = kind === "orders" && !!own && pickedFabric > 0;
   const toggle = (id: number) =>
     setPicked((p) => {
       const n = new Set(p);
@@ -59,16 +64,23 @@ export function AssignTool({ opening }: { opening: string | null }) {
       return n;
     });
 
+  const fabricNote = !fabricFrom
+    ? `The fabric ${rupees(pickedFabric)} moves too: it will no longer be a SUXUS sale, though the stock is gone.`
+    : fabricFrom === own
+      ? `Fabric ${rupees(pickedFabric)} stays a SUXUS sale and comes off ${fabricFrom}'s capital. ${own} collects the whole bill from the customer.`
+      : `Fabric ${rupees(pickedFabric)} stays a SUXUS sale and comes off ${fabricFrom}'s capital. The fabric bill is taken off the order: the customer owes ${own} only the stitching.`;
+
   const move = () =>
     start(async () => {
       const ids = [...picked];
-      if (!window.confirm(`Move ${ids.length} ${KINDS.find((k) => k.key === kind)?.label.toLowerCase()} to ${accountLabel(target)}?${kind !== "cash" ? " Their payments and cash-book rows move with them." : ""}`)) return;
-      const r = await changeAccount(kind, ids, target);
+      if (!window.confirm(`Move ${ids.length} ${KINDS.find((k) => k.key === kind)?.label.toLowerCase()} to ${accountLabel(target)}?${kind !== "cash" ? " Their payments and cash-book rows move with them." : ""}${askFabric ? `\n\n${fabricNote}` : ""}`)) return;
+      const r = await changeAccount(kind, ids, target, askFabric && fabricFrom ? fabricFrom : null);
       if (!r.ok) return void toast.error(r.error);
       toast.success(`${r.data.changed} moved to ${accountLabel(target)}`);
       const again = await listForAssign(kind, { from, to, account });
       if (again.ok) setRows(again.data);
       setPicked(new Set());
+      setFabricFrom(own ?? ""); // chosen anew for each move
       router.refresh();
     });
 
@@ -127,6 +139,24 @@ export function AssignTool({ opening }: { opening: string | null }) {
           <Button size="sm" variant="gold" onClick={move} disabled={busy || picked.size === 0}>
             <ArrowRightLeft /> Move
           </Button>
+          {askFabric && (
+            <div className="grid w-full gap-1 border-t pt-2" data-testid="fabric-from">
+              <label className="flex flex-wrap items-center gap-2">
+                <span>
+                  Shop fabric in them <b>{rupees(pickedFabric)}</b> · <span className="ml">തുണിയുടെ പണം</span>
+                </span>
+                <select value={fabricFrom} onChange={(e) => setFabricFrom(e.target.value)} className="h-8 rounded-md border bg-background px-2" aria-label="Fabric paid from">
+                  {partners.map((p) => (
+                    <option key={p} value={p}>
+                      From {p}&apos;s capital
+                    </option>
+                  ))}
+                  <option value="">Fabric moves too (not a SUXUS sale)</option>
+                </select>
+              </label>
+              <p className={cn("text-xs", fabricFrom ? "text-muted-foreground" : "text-warning")}>{fabricNote}</p>
+            </div>
+          )}
         </div>
 
         <div className="overflow-x-auto rounded-md border">

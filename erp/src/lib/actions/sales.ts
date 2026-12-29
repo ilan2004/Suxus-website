@@ -13,6 +13,7 @@ import { round2 } from "@/lib/utils";
 import { intlOrAsTyped } from "@/lib/phone";
 import { fail, money, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 import { recalcOrder } from "@/lib/order-calc";
+import { chargeLinkedBill } from "@/lib/sale-rules";
 import { getSetting, getSettings } from "@/lib/settings";
 import { WEB_SELLER } from "@/lib/web-shop";
 
@@ -135,6 +136,7 @@ export async function createSale(input: SaleInput): Promise<Result<{ id: number;
 
       if (d.orderId) {
         await tx.update(schema.orders).set({ saleId: sale.id }).where(eq(schema.orders.id, d.orderId));
+        await chargeLinkedBill(tx, d.orderId, sale.id);
         await recalcOrder(tx, d.orderId);
       }
       // Fabric bought for stitching here is paid through the order, so no cash entry for it; nor when a partner pays
@@ -213,7 +215,8 @@ export async function updateSale(id: number, input: SaleInput): Promise<Result<{
           soldById: d.soldById ?? null,
           stitchingHere,
           remarks: d.remarks,
-          partner: stitchingHere ? null : partner,
+          // On an order of a partner's own account the fabric stays charged to his capital
+          partner: old.orderId ? old.partner : stitchingHere ? null : partner,
         })
         .where(eq(schema.sales.id, id));
       await tx.delete(schema.saleItems).where(eq(schema.saleItems.saleId, id));

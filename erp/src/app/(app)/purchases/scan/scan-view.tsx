@@ -735,7 +735,7 @@ export function ScanBillView({
                 <div className="grid gap-2 rounded-lg bg-muted/40 p-3">
                   <p className="text-xs font-medium text-muted-foreground">Goes into stock · സ്റ്റോക്കിലേക്ക്</p>
                   {l.parts.map((p, pi) => {
-                    const sameUnit = fabrics.filter((f) => (f.unit === "piece" ? "piece" : "metre") === l.unit);
+                    const sameUnit = fabrics.filter((f) => (f.unit === "piece" ? "piece" : "metre") === l.unit || f.id === p.fabricId);
                     return (
                       <div key={p.key} className="grid gap-2 rounded-md border bg-card p-2" data-testid={`line-${l.lineNo}-part-${pi + 1}`}>
                         <div className="flex flex-wrap items-center gap-2">

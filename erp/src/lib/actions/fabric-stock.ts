@@ -9,6 +9,8 @@ import { features } from "@/lib/db/features";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { can } from "@/lib/permissions";
+import { getSetting } from "@/lib/settings";
+import { autoMrp } from "@/lib/mrp";
 import { round2 } from "@/lib/utils";
 import { fail, ok, optId, optText, reqDate, zodError, type Result } from "./util";
 import { lockFabric, openingSnapshot, receiveStock } from "@/lib/stock-core";
@@ -131,6 +133,65 @@ export async function adjustStock(input: AdjustInput): Promise<Result<StockMoveR
   if ("error" in res) return fail(String(res.error));
   done();
   return ok(can(user.role, "costs") ? res : { ...res, rateBefore: null, rateAfter: null });
+}
+
+/* ───── A piece to be cut: count it in metres ───── */
+
+const InMetres = z.object({
+  fabricId: z.number().int().positive(),
+  /** Metres in ONE piece */
+  metres: z.coerce.number<number>().positive("Enter the length of one piece").max(1000, "Too long"),
+  saleRate: z.coerce.number<number>().positive("Enter the rate per metre").max(1000000),
+});
+
+/**
+ * An item bought as pieces but sold by the metre (a 2.40 m corduroy piece cut for two shirts): 1 pc of ₹160 becomes
+ * 2.4 m of ₹66.67. The stock value stays the same; the supplier's bill keeps its piece. Only before its first bill or
+ * stock entry — those figures are in pieces.
+ */
+export async function countInMetres(input: z.input<typeof InMetres>): Promise<Result<{ code: string; metres: number }>> {
+  const user = await requireUser({ can: "delete" });
+  const parsed = InMetres.safeParse(input);
+  if (!parsed.success) return fail(zodError(parsed.error));
+  const d = parsed.data;
+  const each = round2(d.metres);
+  const pct = (await getSetting("shop")).mrpMarkupPct ?? 20;
+  const db = await getDb();
+  const res = await db.transaction(async (tx: Tx) => {
+    const F = schema.fabrics;
+    const [f] = await tx.select().from(F).where(eq(F.id, d.fabricId)).for("update");
+    if (!f) return { error: "Fabric not found" };
+    if (f.unit !== "piece") return { error: `${f.code} is already counted in metres` };
+    if (!(f.purchaseMtr > 0)) return { error: `${f.code} has no stock` };
+    const [{ n }] = await tx
+      .select({ n: sql<number>`(select count(*) from sale_items where fabric_id = ${f.id}) + (select count(*) from fabric_stock_moves where fabric_id = ${f.id})`.mapWith(Number) })
+      .from(F)
+      .where(eq(F.id, f.id));
+    if (n > 0) return { error: `${f.code} already has bills or stock entries — its unit cannot be changed now` };
+    const metres = round2(f.purchaseMtr * each);
+    const saleRate = round2(d.saleRate);
+    // the supplier's MRP is for the whole piece; an automatic (or missing) one follows the new rate
+    const printed = f.mrp && f.mrpSource && f.mrpSource !== "auto" ? round2(f.mrp / each) : null;
+    await tx
+      .update(F)
+      .set({
+        unit: "metre",
+        purchaseMtr: metres,
+        costPerMtr: round2(f.costPerMtr / each),
+        saleRate,
+        mrp: printed ?? autoMrp(saleRate, pct),
+        mrpSource: printed ? f.mrpSource : "auto",
+        familyPrice: f.familyPrice ? round2(f.familyPrice / each) : null,
+        pieceMtr: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(F.id, f.id));
+    await audit(tx, user, "update", "fabric", f.id, `${f.code}: ${f.purchaseMtr} pc × ${each} m now counted in metres — ${metres} m at ₹${saleRate} / m`);
+    return { code: f.code as string, metres };
+  });
+  if ("error" in res) return fail(String(res.error));
+  done();
+  return ok(res);
 }
 
 /* ───── Undo (the latest movement of a fabric only) ───── */

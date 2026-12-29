@@ -4,7 +4,7 @@ import { stockLevel } from "@/lib/stock-level";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArchiveRestore, Loader2, MessageCircle, Pencil, Plus, SlidersHorizontal, Tag, Undo2 } from "lucide-react";
+import { ArrowLeft, ArchiveRestore, Loader2, MessageCircle, Pencil, Plus, Ruler, SlidersHorizontal, Tag, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { PhotoGallery } from "@/components/app/photo-gallery";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { descriptionOf, qualityKey, type QualityTexts } from "@/lib/item-descrip
 import { cn, fmtDate, num, round2, rupees } from "@/lib/utils";
 import { isPiece, perUnit, qty } from "@/lib/units";
 import { StockDialog, mtr } from "@/components/forms/stock-dialogs";
+import { InMetresDialog } from "@/components/forms/in-metres-dialog";
 import { stockMoveToOpening, undoStockMove } from "@/lib/actions/fabric-stock";
 import { ComboRow, ShirtTiers } from "@/components/combo-row";
 import type { ComboCard } from "@/lib/combo-server";
@@ -286,6 +287,7 @@ function StockHistory({
   const firstMtr = f.openingMtr ?? round2(f.purchaseMtr - moves.reduce((s, m) => s + m.metres, 0));
   const firstRate = f.openingCostPerMtr ?? (moves.length ? (moves[0].rateBefore ?? null) : f.costPerMtr);
   const [busy, setBusy] = React.useState<number | null>(null);
+  const [cut, setCut] = React.useState(false);
 
   const undo = async (m: StockMove) => {
     if (!window.confirm(`Take back this entry of ${mtr(Math.abs(m.metres), f.unit)}?`)) return;
@@ -326,11 +328,19 @@ function StockHistory({
           <p className="text-sm font-medium">
             Stock received <span className="ml">വന്ന സ്റ്റോക്ക്</span>
           </p>
+          <div className="flex flex-wrap gap-1">
+          {canAdjust && isPiece(f.unit) && !moves.length && f.soldMtr === 0 && f.purchaseMtr > 0 && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={() => setCut(true)}>
+              <Ruler className="size-3.5" /> Sell by the metre <span className="ml">മീറ്ററിൽ വിൽക്കുക</span>
+            </Button>
+          )}
           {canAdjust && (
             <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={onAdjust}>
               <SlidersHorizontal className="size-3.5" /> Adjust stock <span className="ml">സ്റ്റോക്ക് തിരുത്തുക</span>
             </Button>
           )}
+          </div>
+          {cut && <InMetresDialog fabric={f} showCost={showCost} onClose={() => setCut(false)} onSaved={onChanged} />}
         </div>
         <Table>
           <TableHeader>

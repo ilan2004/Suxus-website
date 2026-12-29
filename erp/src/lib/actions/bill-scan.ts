@@ -304,11 +304,14 @@ async function checkBarcode(tx: Tx, barcode: string | null, fabricId: number | n
   if (owner && owner.id !== fabricId) throw new Error(`Barcode ${barcode} is already on ${owner.code}`);
 }
 
-/** An existing item for a bill line: same unit; its barcode is set when it has none. */
-async function existingItem(tx: Tx, t: BillTarget, l: BillLine) {
+/**
+ * An existing item for a bill line: same unit; its barcode is set when it has none.
+ * `unchanged`: its quantity on this bill stays — then a piece since counted in metres (countInMetres) may stay on it.
+ */
+async function existingItem(tx: Tx, t: BillTarget, l: BillLine, unchanged = false) {
   const [f] = await tx.select({ id: S.fabrics.id, unit: S.fabrics.unit, barcode: S.fabrics.barcode, code: S.fabrics.code }).from(S.fabrics).where(eq(S.fabrics.id, t.fabricId!));
   if (!f) throw new Error(`Line ${t.lineNo}: that item is no longer in stock`);
-  if (f.unit !== l.unit) throw new Error(`Line ${t.lineNo}: ${f.code} is counted in ${f.unit === "piece" ? "pieces" : "metres"}, the bill line in ${l.unit === "piece" ? "pieces" : "metres"}`);
+  if (f.unit !== l.unit && !unchanged) throw new Error(`Line ${t.lineNo}: ${f.code} is counted in ${f.unit === "piece" ? "pieces" : "metres"}, the bill line in ${l.unit === "piece" ? "pieces" : "metres"}. If it was already on this bill, keep its quantity as it was`);
   const barcode = t.barcode?.trim() || null;
   if (barcode && !f.barcode) await tx.update(S.fabrics).set({ barcode }).where(eq(S.fabrics.id, f.id));
   // the supplier's MRP replaces an automatic one (an MRP typed by hand stays)
@@ -532,19 +535,6 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
       if (dup) throw new Error(`Another purchase is already this bill (${dup.reason}, ${dup.date}, ₹${dup.total})`);
       const reason = `Bill ${d.billNo ?? p.invoiceNo ?? ""} corrected`.replace("  ", " ");
 
-      // New items first (their first entry is their quantity), then the difference per existing item
-      const newFabricIds: number[] = [];
-      const idOf = new Map<BillTarget, number>();
-      for (const t of d.targets) {
-        await checkBarcode(tx, t.barcode?.trim() || null, t.fabricId);
-        const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
-        if (t.fabricId) idOf.set(t, await existingItem(tx, t, l));
-        else {
-          const id = await createItem(tx, user, comps, d, t, l, supplierId, mrpPct);
-          idOf.set(t, id);
-          newFabricIds.push(id);
-        }
-      }
       const before = new Map<number, number>();
       for (const o of old) if (o.fabricId) before.set(o.fabricId, round2((before.get(o.fabricId) ?? 0) + o.qty));
       const after = new Map<number, { qty: number; rate: number }>();
@@ -554,10 +544,27 @@ export async function updateScannedBill(purchaseId: number, input: SaveScannedBi
         const a = after.get(t.fabricId) ?? { qty: 0, rate: l.rate };
         after.set(t.fabricId, { qty: round2(a.qty + t.qty), rate: a.rate });
       }
+      // New items first (their first entry is their quantity), then the difference per existing item
+      const newFabricIds: number[] = [];
+      const idOf = new Map<BillTarget, number>();
+      for (const t of d.targets) {
+        await checkBarcode(tx, t.barcode?.trim() || null, t.fabricId);
+        const l = d.lines.find((x) => x.lineNo === t.lineNo)!;
+        if (t.fabricId) idOf.set(t, await existingItem(tx, t, l, before.has(t.fabricId) && before.get(t.fabricId) === after.get(t.fabricId)?.qty));
+        else {
+          const id = await createItem(tx, user, comps, d, t, l, supplierId, mrpPct);
+          idOf.set(t, id);
+          newFabricIds.push(id);
+        }
+      }
       const moveOf = new Map<number, number>();
       for (const fid of new Set([...before.keys(), ...after.keys()])) {
         const delta = round2((after.get(fid)?.qty ?? 0) - (before.get(fid) ?? 0));
         if (!delta) continue;
+        // a piece since counted in metres: the bill's pieces must not change its metres
+        const was = old.find((o: { fabricId: number | null }) => o.fabricId === fid);
+        const [now] = await tx.select({ unit: S.fabrics.unit, code: S.fabrics.code }).from(S.fabrics).where(eq(S.fabrics.id, fid));
+        if (was && now && now.unit !== was.unit) throw new Error(`${now.code} is now counted in ${now.unit === "piece" ? "pieces" : "metres"} — keep its quantity on this bill as it was (${before.get(fid)}). Change its stock with Adjust stock`);
         const m =
           delta > 0
             ? await receiveStock(tx, user, { fabricId: fid, metres: delta, rate: after.get(fid)!.rate, date: d.date, supplierId, billNo: d.billNo ?? null, remarks: reason }, true)

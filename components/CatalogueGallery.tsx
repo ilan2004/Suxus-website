@@ -8,22 +8,50 @@ type Swatch = { ref: string; no: string | null; range: string; category: string;
 const CATEGORIES = [
   { v: "all", en: "All fabrics", ml: "എല്ലാം" },
   { v: "School uniforms", en: "School uniforms", ml: "സ്കൂൾ യൂണിഫോം" },
+  { v: "restaurant", en: "Restaurant uniforms", ml: "റെസ്റ്റോറന്റ് യൂണിഫോം" },
   { v: "Uniform colours", en: "Uniform colours", ml: "യൂണിഫോം നിറങ്ങൾ" },
   { v: "Shirting", en: "Shirting", ml: "ഷർട്ടിങ്" },
   { v: "Suiting", en: "Suiting", ml: "സ്യൂട്ടിങ്" },
 ] as const;
+type Tab = { v: string; en: string; ml: string };
 const PAGE = 48;
 const UNIFORMS = ["School uniforms", "Uniform colours"];
-/* A shared link can open the catalogue on one part of it: ?cat=uniforms (both uniform tabs), school, colours, shirting
-   or suiting. Only that part's tabs are shown, with a link back to everything. */
-const FOCUS: Record<string, { cats: string[]; first: string; label: string }> = {
-  uniforms: { cats: UNIFORMS, first: "uniforms", label: "Uniform fabrics" },
-  uniform: { cats: UNIFORMS, first: "uniforms", label: "Uniform fabrics" },
-  school: { cats: ["School uniforms"], first: "School uniforms", label: "School uniforms" },
-  colours: { cats: ["Uniform colours"], first: "Uniform colours", label: "Uniform colours" },
-  shirting: { cats: ["Shirting"], first: "Shirting", label: "Shirting" },
-  suiting: { cats: ["Suiting"], first: "Suiting", label: "Suiting" },
+
+/* Restaurant & hotel staff uniforms: hard-wearing, wash-fast ranges picked from the whole catalogue (a swatch can also
+   sit in its own category). Chef & kitchen: plain colours that take daily hot washes; service shirts: plain and check
+   P/V and P/C uniform shirting; trousers: plain suiting. */
+const CHEF = /^(Colour card|Colour palette|fade-resistant uniform fabric|Spun-Tex|Hotspun|Magnum Imported Spun)/i;
+const SERVICE = /^(Scottish|Scholar|Trump|Belinda|Feelz|Focus 40s|Baleno|INOX|Talent Checks|Checks Junction|Classic Checks|Premier Checks|British Checks|Superior Checks)/i;
+const TROUSER = /^(Leader suitings|Starline suitings|Vistara|Suitings|Big Boss Concorde)/i;
+const RESTAURANT: Record<string, RegExp> = { chef: CHEF, service: SERVICE, trousers: TROUSER };
+const RESTAURANT_TABS: Tab[] = [
+  { v: "restaurant", en: "All restaurant uniforms", ml: "എല്ലാം" },
+  { v: "chef", en: "Chef & kitchen", ml: "ഷെഫ് / കിച്ചൺ" },
+  { v: "service", en: "Service shirts", ml: "സർവീസ് ഷർട്ട്" },
+  { v: "trousers", en: "Trousers", ml: "പാന്റ്" },
+];
+
+/** Whether a swatch belongs on a tab: a category, or one of the picked groups above. */
+function inTab(v: string, s: Swatch) {
+  if (v === "all") return true;
+  if (v === "uniforms") return UNIFORMS.includes(s.category);
+  if (v === "restaurant") return CHEF.test(s.range) || SERVICE.test(s.range) || TROUSER.test(s.range);
+  if (RESTAURANT[v]) return RESTAURANT[v].test(s.range);
+  return s.category === v;
+}
+
+/* A shared link can open the catalogue on one part of it: ?cat=restaurant, uniforms (both uniform tabs), school,
+   colours, shirting or suiting. Only that part's tabs are shown, with a link back to everything. */
+const FOCUS: Record<string, { tabs: Tab[]; label: string }> = {
+  restaurant: { tabs: RESTAURANT_TABS, label: "Restaurant & hotel uniform fabrics" },
+  hotel: { tabs: RESTAURANT_TABS, label: "Restaurant & hotel uniform fabrics" },
+  uniforms: { tabs: [{ v: "uniforms", en: "All uniform fabrics", ml: "എല്ലാ യൂണിഫോം തുണികളും" }, ...CATEGORIES.filter((c) => UNIFORMS.includes(c.v))], label: "Uniform fabrics" },
+  school: { tabs: CATEGORIES.filter((c) => c.v === "School uniforms"), label: "School uniforms" },
+  colours: { tabs: CATEGORIES.filter((c) => c.v === "Uniform colours"), label: "Uniform colours" },
+  shirting: { tabs: CATEGORIES.filter((c) => c.v === "Shirting"), label: "Shirting" },
+  suiting: { tabs: CATEGORIES.filter((c) => c.v === "Suiting"), label: "Suiting" },
 };
+FOCUS.uniform = FOCUS.uniforms;
 
 const title = (s: Swatch) => (s.no ? `No. ${s.no}` : s.ref);
 const ask = (s: Swatch) =>
@@ -45,7 +73,7 @@ export function CatalogueGallery() {
     const f = FOCUS[(new URLSearchParams(window.location.search).get("cat") ?? "").toLowerCase()];
     if (!f) return;
     setFocus(f);
-    setCat(f.first);
+    setCat(f.tabs[0].v);
     document.getElementById("fabrics")?.scrollIntoView();
   }, []);
 
@@ -60,7 +88,7 @@ export function CatalogueGallery() {
     };
   }, []);
 
-  const inCat = useMemo(() => (list ?? []).filter((s) => cat === "all" || s.category === cat || (cat === "uniforms" && UNIFORMS.includes(s.category))), [list, cat]);
+  const inCat = useMemo(() => (list ?? []).filter((s) => inTab(cat, s)), [list, cat]);
   const ranges = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of inCat) m.set(s.range, (m.get(s.range) ?? 0) + 1);
@@ -103,15 +131,8 @@ export function CatalogueGallery() {
   return (
     <div className="cat">
       <div className="fab-filters" role="radiogroup" aria-label="Fabric category">
-        {(focus
-          ? [
-              ...(focus.cats.length > 1 ? [{ v: "uniforms", en: "All uniform fabrics", ml: "എല്ലാ യൂണിഫോം തുണികളും" }] : []),
-              ...CATEGORIES.filter((c) => focus.cats.includes(c.v)),
-            ]
-          : CATEGORIES
-        ).map((c) => {
-          const n =
-            c.v === "all" ? list?.length : c.v === "uniforms" ? list?.filter((s) => UNIFORMS.includes(s.category)).length : list?.filter((s) => s.category === c.v).length;
+        {(focus ? focus.tabs : (CATEGORIES as readonly Tab[])).map((c) => {
+          const n = list?.filter((s) => inTab(c.v, s)).length;
           if (list && !n) return null;
           return (
             <button key={c.v} type="button" role="radio" aria-checked={cat === c.v} onClick={() => setCat(c.v)}>

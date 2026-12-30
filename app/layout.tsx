@@ -21,6 +21,8 @@ export const metadata: Metadata = {
     siteName: "SUXUS | Heritage Tailor",
     locale: "en_IN",
     type: "website",
+    // the picture shown when the link is shared (WhatsApp, Facebook)
+    images: [{ url: "/og-suxus.jpg", width: 1200, height: 630, alt: "SUXUS shirting and suiting fabrics" }],
   },
 };
 

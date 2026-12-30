@@ -40,6 +40,7 @@ export async function GET(req: Request) {
       collection: f.collection,
       description: f.description,
       lea: f.lea,
+      composition: f.composition,
       cut: f.cut,
       // real MRP only (supplier's / typed), above today's rate: shown crossed out
       mrp: f.mrp,

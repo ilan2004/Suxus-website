@@ -191,6 +191,8 @@ export type TryonFabric = {
   description: string | null;
   /** linen yarn count ("60 × 60"), when the name or the composition says it */
   lea: string | null;
+  /** "Cotton", "100% Linen (60 × 60 Lea)" as typed in the ERP */
+  composition: string | null;
   /** what one length is for, by the Type field alone: Shirting → shirt, Suiting → trouser; null = blank or another Type (the website asks for the length) */
   cut: "shirt" | "trouser" | null;
   /** pant cloth (Type "Suiting" / "Uniform Suiting") — not offered for a shirt */
@@ -250,6 +252,7 @@ async function publicFabrics(inStock: boolean, unit: "metre" | "piece"): Promise
       collection: f.collection,
       description: descriptionOf(f, texts),
       lea: leaOf(f.brand, f.composition),
+      composition: f.composition?.trim() || null,
       cut: /suiting/i.test(f.type ?? "") ? ("trouser" as const) : /shirting/i.test(f.type ?? "") ? ("shirt" as const) : null,
       forPant: isPant(f),
     }));

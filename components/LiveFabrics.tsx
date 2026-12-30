@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
 import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
 import { AddToCart } from "./AddToCart";
+import { AlsoLike, FabricFacts } from "./FabricFacts";
 import { reachesBy, type Delivery } from "@/lib/cart";
 import { amount, DEFAULT_LENGTHS, lengthNote, startQty, widthOf, type Lengths } from "@/lib/length";
 
-type Fabric = {
+export type Fabric = {
   code: string;
   name: string;
   colour: string | null;
@@ -37,12 +38,14 @@ type Fabric = {
   description?: string | null;
   /** linen yarn count, e.g. "60 × 60" (older ERP: missing) */
   lea?: string | null;
+  /** what it is made of, as typed in the ERP (older ERP: missing) */
+  composition?: string | null;
   /** what the ERP Type says it is for; null = Type blank: the customer chooses the length */
   cut?: "shirt" | "trouser" | null;
 };
 
 /** Today's rate, with the MRP crossed out and the saving when there is a real MRP; a piece shows its length. */
-function Price({ f }: { f: Fabric }) {
+export function Price({ f }: { f: Fabric }) {
   if (!(f.rate > 0)) return <span>Ask for the rate</span>;
   const off = f.mrp && f.mrp > f.rate ? Math.round(((f.mrp - f.rate) / f.mrp) * 100) : 0;
   return (
@@ -263,7 +266,8 @@ export function LiveFabrics({
 
       {open && (
         <div className="fab-modal" role="dialog" aria-modal="true" aria-label={open.name} onClick={() => setOpen(null)}>
-          <div className="fab-sheet" onClick={(e) => e.stopPropagation()}>
+          {/* a new sheet for each fabric: it opens at the top, on its first photo */}
+          <div key={open.code} className="fab-sheet" onClick={(e) => e.stopPropagation()}>
             <FabricGallery photos={open.photos?.length ? open.photos : [{ photo: open.photo, thumb: open.thumb }]} name={open.name} />
             <div className="fab-sheet-body">
               <span className="fab-code">
@@ -325,6 +329,8 @@ export function LiveFabrics({
                   </a>
                 )}
               </div>
+              <FabricFacts f={open} lengths={lengths} delivery={delivery} />
+              <AlsoLike f={open} list={list ?? []} onOpen={setOpen} />
               <button type="button" className="fab-close" onClick={() => setOpen(null)}>
                 Close
               </button>

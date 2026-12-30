@@ -42,6 +42,10 @@ export default function Returns() {
               <td>Yes, within {RETURN_DAYS} days, unworn</td>
             </tr>
             <tr>
+              <th scope="row">Gift boxes</th>
+              <td>Yes, within {RETURN_DAYS} days, unopened</td>
+            </tr>
+            <tr>
               <th scope="row">Stitched to your measurements</th>
               <td>No, but we correct our mistakes free</td>
             </tr>
@@ -52,11 +56,12 @@ export default function Returns() {
           </tbody>
         </table>
       </PolicyPart>
-      <PolicyPart title="Fabric you changed your mind about">
+      <PolicyPart title="If you change your mind">
         <ul>
           <li>Tell us within {RETURN_DAYS} days of receiving it.</li>
           <li>Send it back in one piece as it came: not washed, not cut and not stitched.</li>
           <li>Each length must be enough for one garment: {RETURN_MIN.shirt} m for shirt fabric, {RETURN_MIN.trouser} m for trouser fabric. We cannot use shorter pieces again.</li>
+          <li>A gift box must come back unopened, with everything in it.</li>
           <li>Choose another fabric, or take a refund of the fabric price. You pay the courier for sending it back, and the first delivery charge is not refunded.</li>
         </ul>
       </PolicyPart>

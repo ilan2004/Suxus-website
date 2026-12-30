@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ERP_URL, waLink } from "@/lib/site";
-import { deliveryFor, onCartChange, readCart, writeCart, type CartLine, type Delivery } from "@/lib/cart";
+import { deliveryFor, onCartChange, reachesBy, readCart, writeCart, type CartLine, type Delivery } from "@/lib/cart";
 import { amount, DEFAULT_LENGTHS, lengthNote, type Lengths } from "@/lib/length";
 import { LengthInput } from "./LengthInput";
 
@@ -138,6 +138,11 @@ export function Cart() {
             <span>Delivery {pinOk ? (d.kerala ? "(Kerala)" : "(outside Kerala)") : ""}</span>
             <b>{pinOk ? (d.charge ? inr(d.charge) : "Free") : "Enter your PIN code"}</b>
           </div>
+          {pinOk && (
+            <p className="muted small" data-testid="reaches">
+              Pay today and it should reach you by <b>{reachesBy(d.kerala)}</b>.
+            </p>
+          )}
           {pinOk && d.charge > 0 && d.free > 0 && (
             <p className="muted small">
               Free delivery {d.kerala ? "in Kerala" : "outside Kerala"} on orders of {inr(d.free)} or more — add {inr(Math.max(0, d.free - subtotal))} more.

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { addToCart } from "@/lib/cart";
-import { amount, cutOf, lengthNote, oneLength, r1, type Lengths, type Sized } from "@/lib/length";
+import { amount, lengthNote, presetsFor, type Lengths, type Sized } from "@/lib/length";
 import { waLink } from "@/lib/site";
 import { LengthInput } from "./LengthInput";
 
@@ -40,16 +40,14 @@ export function AddToCart({
     setAdded(addToCart(f.code, qty, f.available) ? "yes" : "all");
     setTimeout(() => setAdded("no"), 2500);
   };
-  const one = oneLength(f, lengths);
-  const presets = one ? [one, r1(one * 2)].filter((m) => m <= f.available) : [];
+  const presets = piece ? [] : presetsFor(f, lengths);
   return (
     <div className={`atc${compact ? " compact" : ""}`} data-testid={`atc-${f.code}`}>
       {!compact && (
         <div className="atc-qty">
-          {presets.map((m, i) => (
+          {presets.map(({ m, label }) => (
             <button key={m} type="button" className={qty === m ? "pre on" : "pre"} onClick={() => (onQty(m), setMore(false))}>
-              {m} m · {i + 1} {cutOf(f)}
-              {i ? "s" : ""}
+              {label} · {m} m
             </button>
           ))}
           <span>
@@ -63,24 +61,27 @@ export function AddToCart({
           )}
         </div>
       )}
-      <button type="button" className={`btn${compact ? " small" : " gold"}`} onClick={add} disabled={qty == null && !compact} data-testid={`add-${f.code}`}>
-        {added === "yes" ? "Added ✓" : added === "all" ? "All we have is in your cart" : qty == null ? "Choose length" : `Add ${amount(f, qty)}${compact ? "" : ` to cart${f.rate ? ` · ₹${(Math.round(qty * f.rate * 100) / 100).toLocaleString("en-IN")}` : ""}`}`}
-      </button>
-      {note && (
-        <span className="atc-note" data-testid={`note-${f.code}`}>
-          {note}
-        </span>
-      )}
-      {compact && !piece && qty != null && f.available > 1 && (
-        <button type="button" className="atc-change" onClick={onChange}>
-          Change length
+      {/* in the details this bar stays at the bottom of the screen while the page is scrolled */}
+      <div className="atc-bar">
+        <button type="button" className={`btn${compact ? " small" : " gold"}`} onClick={add} disabled={qty == null && !compact} data-testid={`add-${f.code}`}>
+          {added === "yes" ? "Added ✓" : added === "all" ? "All we have is in your cart" : qty == null ? "Choose length" : `Add ${amount(f, qty)}${compact ? "" : ` to cart${f.rate ? ` · ₹${(Math.round(qty * f.rate * 100) / 100).toLocaleString("en-IN")}` : ""}`}`}
         </button>
-      )}
-      {added !== "no" && (
-        <a className="atc-go" href="/cart/">
-          Go to cart →
-        </a>
-      )}
+        {note && (
+          <span className="atc-note" data-testid={`note-${f.code}`}>
+            {note}
+          </span>
+        )}
+        {compact && !piece && qty != null && f.available > 1 && (
+          <button type="button" className="atc-change" onClick={onChange}>
+            Change length
+          </button>
+        )}
+        {added !== "no" && (
+          <a className="atc-go" href="/cart/">
+            Go to cart →
+          </a>
+        )}
+      </div>
     </div>
   );
 }

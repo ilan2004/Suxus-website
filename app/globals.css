@@ -874,3 +874,17 @@ body:has(.ow-nav) .wa-float { bottom: 92px; }
 .pay-paid input { padding: 9px 10px; border: 1px solid #cfc6b4; font: 400 .95rem var(--f-body); width: 200px; }
 .pay-told { margin: 0; padding: 10px 12px; background: #e8f3ea; color: #1d5b33; }
 .cart-done { scroll-margin-top: 90px; }
+
+/* fabric details: the Add to cart bar stays at the bottom while the sheet is scrolled */
+.fab-sheet { max-height: calc(100dvh - 24px); }
+.fab-spec { font-size: .9rem; font-weight: 500; }
+.fab-trust { display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid #ddd5c5; font-size: .85rem; line-height: 1.5; color: var(--muted); }
+.fab-trust b { color: var(--green); white-space: nowrap; }
+.atc.compact .atc-bar { display: contents; }
+.fab-sheet .atc:not(.compact) { display: contents; }
+.fab-sheet .atc-bar { order: 9; position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 8px -18px -18px; padding: 12px 18px; background: var(--cream); border-top: 1px solid #ddd5c5; }
+.fab-sheet .atc-bar .btn { flex: 1; justify-content: center; text-align: center; white-space: nowrap; }
+.fab-sheet .atc-bar .atc-note { order: -1; flex-basis: 100%; }
+.fab-trust p { margin: 0; }
+.cart-sum p b { white-space: nowrap; }
+.fab-sheet .atc-bar .atc-go { white-space: nowrap; }

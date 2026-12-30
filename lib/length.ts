@@ -6,6 +6,9 @@
 export type Lengths = { shirt: number; trouser: number };
 export const DEFAULT_LENGTHS: Lengths = { shirt: 1.6, trouser: 1.3 };
 
+/** Cloth for one shirt in a large size. */
+export const LARGE_SHIRT = 1.8;
+
 export type Sized = {
   unit?: "metre" | "piece";
   kind?: "Shirting" | "Suiting";
@@ -36,6 +39,19 @@ export const amount = (f: Sized, qty: number) => (f.unit === "piece" ? `${qty} $
 /** How many garments a length is enough for. */
 export const garmentsIn = (qty: number, one: number) => Math.floor(Math.round(qty * 10) / Math.round(one * 10));
 
+/** The lengths offered as buttons (never more than is left): a shirt, a large shirt, two shirts — or one trouser, two trousers. */
+export function presetsFor(f: Sized, l: Lengths): { m: number; label: string }[] {
+  const one = oneLength(f, l);
+  if (!one) return [];
+  const shirt = cutOf(f) === "shirt";
+  const list = [
+    { m: one, label: shirt ? "Shirt" : "Trouser" },
+    ...(shirt && LARGE_SHIRT > one ? [{ m: LARGE_SHIRT, label: "Shirt (L)" }] : []),
+    { m: r1(one * 2), label: shirt ? "2 shirts" : "2 trousers" },
+  ];
+  return list.filter((p) => p.m <= (f.available ?? p.m));
+}
+
 const COUNT = ["", "one", "two", "three", "four", "five"];
 /** "1.3 m – one trouser", "3.2 m – two shirts"; when less is left than one garment takes: "Only 1.2 m left". */
 export function lengthNote(f: Sized, l: Lengths, qty: number | null): string | null {
@@ -43,6 +59,7 @@ export function lengthNote(f: Sized, l: Lengths, qty: number | null): string | n
   const one = oneLength(f, l);
   if (one && f.available != null && f.available < one) return `Only ${f.available} m left`;
   if (qty == null) return null;
+  if (one && cutOf(f) === "shirt" && qty === LARGE_SHIRT && qty > one) return `${amount(f, qty)} – one large shirt`;
   const n = one ? garmentsIn(qty, one) : 0;
   return n ? `${amount(f, qty)} – ${COUNT[n] ?? n} ${cutOf(f)}${n > 1 ? "s" : ""}` : amount(f, qty);
 }

@@ -45,6 +45,15 @@ export function onCartChange(fn: () => void) {
   };
 }
 
+/** Days a parcel usually takes once it is paid for (a promise to the customer: keep them on the safe side). */
+export const DELIVERY_DAYS = { kerala: 4, other: 7 };
+/** "Sat, 2 Jan": the day a parcel paid for today should reach, by the shop's date in India; a Sunday becomes Monday. */
+export function reachesBy(kerala: boolean, now = new Date()): string {
+  const d = new Date(now.getTime() + (330 + DELIVERY_DAYS[kerala ? "kerala" : "other"] * 1440) * 60_000);
+  if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
 /** Delivery as the ERP charges it: Kerala = PIN 67xxxx–69xxxx; free at or above the limit (0 = never free). */
 export type Delivery = { kerala: number; other: number; freeKerala: number; freeOther: number };
 export function deliveryFor(pin: string, subtotal: number, d: Delivery) {

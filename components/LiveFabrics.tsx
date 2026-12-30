@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
 import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
 import { AddToCart } from "./AddToCart";
+import { reachesBy, type Delivery } from "@/lib/cart";
 import { amount, DEFAULT_LENGTHS, lengthNote, startQty, type Lengths } from "@/lib/length";
 
 type Fabric = {
@@ -60,7 +61,7 @@ function Price({ f }: { f: Fabric }) {
 }
 
 /** One request for all the fabric lists on a page (a collection, then the general list); asked again after a minute. */
-let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[]; lengths?: Lengths }> } | null = null;
+let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[]; lengths?: Lengths; delivery?: Delivery }> } | null = null;
 function loadFabrics() {
   if (!asked || Date.now() - asked.at > 60_000) {
     const mine = { at: Date.now(), answer: fetch(`${ERP_URL}/api/public/fabrics`).then((r) => r.json()) };
@@ -72,6 +73,9 @@ function loadFabrics() {
 
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
+
+/** Width of our linen, both 60 and 25 lea. */
+const LINEN_WIDTH = "58″ wide";
 
 const FILTERS = [
   { v: "all", en: "All", ml: "എല്ലാം" },
@@ -101,6 +105,7 @@ export function LiveFabrics({
   const [kind, setKind] = useState<(typeof FILTERS)[number]["v"]>("all");
   const [open, setOpen] = useState<Fabric | null>(null);
   const [lengths, setLengths] = useState<Lengths>(DEFAULT_LENGTHS);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
   // the length (or pieces) chosen for a fabric: its card, the details, "Stitch it" and WhatsApp all use the same one
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const qtyOf = (f: Fabric) => chosen[f.code] ?? startQty(f, lengths);
@@ -125,6 +130,7 @@ export function LiveFabrics({
         (j) => {
           if (!live) return;
           if (j.ok && j.lengths) setLengths(j.lengths);
+          if (j.ok && j.delivery) setDelivery(j.delivery);
           return j.ok
             ? setList(
                 [...j.fabrics, ...((j.pieces ?? []) as Fabric[]).map((f) => ({ ...f, unit: "piece" as const })), ...((j.soldOut ?? []) as Fabric[]).map((f) => ({ ...f, soldOut: true }))]
@@ -272,6 +278,11 @@ export function LiveFabrics({
               <p className="fab-rate">
                 <Price f={open} />
               </p>
+              {open.lea && open.unit !== "piece" && (
+                <p className="fab-spec" data-testid="spec">
+                  {open.lea} lea · {LINEN_WIDTH}
+                </p>
+              )}
               {open.description && (
                 <p className="fab-about" data-testid="item-description">
                   {open.description}
@@ -285,6 +296,18 @@ export function LiveFabrics({
               )}
               {/* buy the cloth: how much, then the cart (sent by courier) */}
               {!open.soldOut && open.available ? <AddToCart key={open.code} f={{ ...open, available: open.available }} lengths={lengths} qty={qtyOf(open)} onQty={pick(open)} /> : null}
+              {!open.soldOut && open.available ? (
+                <div className="fab-trust" data-testid="trust">
+                  <p>
+                    Pay today, reaches by <b>{reachesBy(true)}</b> in Kerala, <b>{reachesBy(false)}</b> in other states
+                  </p>
+                  <p>
+                    Pay by UPI
+                    {delivery && delivery.freeKerala > 0 ? ` · Free delivery in Kerala from ₹${delivery.freeKerala.toLocaleString("en-IN")}` : ""}
+                    {delivery && delivery.freeOther > 0 ? `, other states from ₹${delivery.freeOther.toLocaleString("en-IN")}` : ""}
+                  </p>
+                </div>
+              ) : null}
               <div className="actions">
                 {!open.soldOut && (
                   <a className="btn" href={stitchHref(open)} data-testid="order-fabric">

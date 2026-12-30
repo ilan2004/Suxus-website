@@ -65,7 +65,7 @@ export function Price({ f }: { f: Fabric }) {
 
 /** One request for all the fabric lists on a page (a collection, then the general list); asked again after a minute. */
 let asked: { at: number; answer: Promise<{ ok: boolean; fabrics: Fabric[]; pieces?: Fabric[]; soldOut?: Fabric[]; lengths?: Lengths; delivery?: Delivery }> } | null = null;
-function loadFabrics() {
+export function loadFabrics() {
   if (!asked || Date.now() - asked.at > 60_000) {
     const mine = { at: Date.now(), answer: fetch(`${ERP_URL}/api/public/fabrics`).then((r) => r.json()) };
     asked = mine;
@@ -121,6 +121,12 @@ export function LiveFabrics({
     const note = lengthNote(f, lengths, q);
     return `, ${note?.startsWith(amount(f, q)) ? note : amount(f, q)}`;
   };
+
+  // the footer's Shirting / Suiting links: ?kind=Suiting
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.search).get("kind");
+    if (filters && FILTERS.some((f) => f.v === k)) setKind(k as (typeof FILTERS)[number]["v"]);
+  }, [filters]);
 
   useEffect(() => {
     let live = true;

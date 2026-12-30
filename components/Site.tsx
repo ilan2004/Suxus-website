@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { policies } from "@/lib/policy";
 import { business, fullAddress, nav, offer, waLink } from "@/lib/site";
 import { ChatBubble, FabricBolt, Hanger, Parcel } from "./illustrations";
 import { PhoneIcon, WhatsAppIcon } from "./Icons";
@@ -75,46 +76,71 @@ export function CtaBand() {
   );
 }
 
+const shopLinks = [
+  { href: "/tailoring-fabrics/#stock", label: "New in" },
+  { href: "/tailoring-fabrics/?kind=Shirting#stock", label: "Shirting" },
+  { href: "/tailoring-fabrics/?kind=Suiting#stock", label: "Suiting" },
+  { href: "/#linen", label: "Pure linen" },
+  { href: "/order/", label: "Get it stitched" },
+  { href: "/#try-on", label: "AI try-on" },
+];
+
 export function Footer() {
   return (
     <footer className="site-footer">
       <div className="wrap">
-        <div className="grid">
-          <div className="c-4">
+        <div className="foot-grid">
+          <div className="c-4 foot-brand">
             <Brand />
             <p>{business.strip}</p>
             <p className="ml" lang="ml">
               {business.malayalamLine}
             </p>
+            <p className="foot-line">Courier across India · Pay by UPI · Stitched to your measure</p>
           </div>
-          <div className="c-3">
-            <h3>Pages</h3>
+          <div className="c-2">
+            <h3>Shop</h3>
             <ul>
-              {nav.map((n) => (
-                <li key={n.href}>
-                  {n.href.includes("#") ? <a href={n.href}>{n.label}</a> : <Link href={n.href}>{n.label}</Link>}
+              {shopLinks.map((l) => (
+                <li key={l.href}>
+                  <a href={l.href}>{l.label}</a>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="c-3">
-            <h3>Visit</h3>
-            <address style={{ fontStyle: "normal" }}>
-              Kadoor Complex
-              <br />
-              Pallikkal Bazar, Pallikkal
-              <br />
-              Malappuram, Kerala 673635
-            </address>
-            <p className="mt-s">
-              <a href={business.googleProfile} target="_blank" rel="noopener">
-                Google Maps →
-              </a>
-            </p>
+          <div className="c-2">
+            <h3>Help</h3>
+            <ul>
+              <li>
+                <a href="/shipping/#track">Track your order</a>
+              </li>
+              {policies.map((p) => (
+                <li key={p.href}>
+                  <Link href={p.href}>{p.label}</Link>
+                </li>
+              ))}
+            </ul>
           </div>
           <div className="c-2">
-            <h3>Contact</h3>
+            <h3>SUXUS</h3>
             <ul>
+              {nav
+                .filter((n) => ["/school-uniforms/", "/institutional-uniforms/", "/catalogues/", "/about-contact/"].includes(n.href))
+                .map((n) => (
+                  <li key={n.href}>
+                    <Link href={n.href}>{n.label}</Link>
+                  </li>
+                ))}
+            </ul>
+          </div>
+          <div className="c-2">
+            <h3>Talk to us</h3>
+            <ul>
+              <li>
+                <a href={waLink()} target="_blank" rel="noopener">
+                  WhatsApp
+                </a>
+              </li>
               {business.phones.map((p) => (
                 <li key={p.tel}>
                   <a href={`tel:${p.tel}`}>{p.display}</a>
@@ -131,6 +157,11 @@ export function Footer() {
               <li>
                 <a href={business.facebook} target="_blank" rel="noopener">
                   Facebook
+                </a>
+              </li>
+              <li>
+                <a href={business.googleProfile} target="_blank" rel="noopener">
+                  Google Maps →
                 </a>
               </li>
             </ul>

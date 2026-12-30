@@ -654,6 +654,9 @@ export function OrderWizard() {
             </p>
           </div>
           <p className="muted small">No payment now. We will call or WhatsApp you to confirm the price (fabric + stitching + courier) before we cut the cloth.</p>
+          <p className="muted small">
+            Clothes stitched to your measurements cannot be returned, but we correct our mistakes free. See <a href="/returns/">Returns &amp; refund</a>. <span lang="ml">നിങ്ങളുടെ അളവിൽ തയ്ച്ച വസ്ത്രം തിരിച്ചെടുക്കില്ല.</span>
+          </p>
           {sendErr && <p className="ow-err">{sendErr}</p>}
         </section>
       )}

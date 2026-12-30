@@ -187,6 +187,9 @@ export function Cart() {
           {sending ? "Placing the order…" : `Place order · ${inr(total)}`}
         </button>
         <p className="muted small">No payment now: we confirm on WhatsApp and send the UPI details. Stock is kept for you once you place the order.</p>
+        <p className="muted small">
+          By ordering you accept our <a href="/returns/">returns policy</a> and <a href="/terms/">terms</a>.
+        </p>
       </form>
     </div>
   );

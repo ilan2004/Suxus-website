@@ -83,6 +83,9 @@ export function FabricFacts({ f, lengths, delivery }: { f: Fabric; lengths: Leng
           )}
           <li>Sent by courier once your UPI payment is received</li>
           <li>
+            Changed your mind? See what can be sent back in <a href="/returns/">Returns &amp; refund</a>
+          </li>
+          <li>
             Colours can look a little different on a screen. Not sure, or something wrong with your parcel? <a href={waLink(`SUXUS | Heritage Tailor — about fabric ${f.code}: `)}>WhatsApp us</a>
           </li>
         </ul>

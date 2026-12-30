@@ -13,6 +13,17 @@ const CATEGORIES = [
   { v: "Suiting", en: "Suiting", ml: "സ്യൂട്ടിങ്" },
 ] as const;
 const PAGE = 48;
+const UNIFORMS = ["School uniforms", "Uniform colours"];
+/* A shared link can open the catalogue on one part of it: ?cat=uniforms (both uniform tabs), school, colours, shirting
+   or suiting. Only that part's tabs are shown, with a link back to everything. */
+const FOCUS: Record<string, { cats: string[]; first: string; label: string }> = {
+  uniforms: { cats: UNIFORMS, first: "uniforms", label: "Uniform fabrics" },
+  uniform: { cats: UNIFORMS, first: "uniforms", label: "Uniform fabrics" },
+  school: { cats: ["School uniforms"], first: "School uniforms", label: "School uniforms" },
+  colours: { cats: ["Uniform colours"], first: "Uniform colours", label: "Uniform colours" },
+  shirting: { cats: ["Shirting"], first: "Shirting", label: "Shirting" },
+  suiting: { cats: ["Suiting"], first: "Suiting", label: "Suiting" },
+};
 
 const title = (s: Swatch) => (s.no ? `No. ${s.no}` : s.ref);
 const ask = (s: Swatch) =>
@@ -28,6 +39,15 @@ export function CatalogueGallery() {
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<number | null>(null);
+  const [focus, setFocus] = useState<(typeof FOCUS)[string] | null>(null);
+
+  useEffect(() => {
+    const f = FOCUS[(new URLSearchParams(window.location.search).get("cat") ?? "").toLowerCase()];
+    if (!f) return;
+    setFocus(f);
+    setCat(f.first);
+    document.getElementById("fabrics")?.scrollIntoView();
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -40,7 +60,7 @@ export function CatalogueGallery() {
     };
   }, []);
 
-  const inCat = useMemo(() => (list ?? []).filter((s) => cat === "all" || s.category === cat), [list, cat]);
+  const inCat = useMemo(() => (list ?? []).filter((s) => cat === "all" || s.category === cat || (cat === "uniforms" && UNIFORMS.includes(s.category))), [list, cat]);
   const ranges = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of inCat) m.set(s.range, (m.get(s.range) ?? 0) + 1);
@@ -83,8 +103,15 @@ export function CatalogueGallery() {
   return (
     <div className="cat">
       <div className="fab-filters" role="radiogroup" aria-label="Fabric category">
-        {CATEGORIES.map((c) => {
-          const n = c.v === "all" ? list?.length : list?.filter((s) => s.category === c.v).length;
+        {(focus
+          ? [
+              ...(focus.cats.length > 1 ? [{ v: "uniforms", en: "All uniform fabrics", ml: "എല്ലാ യൂണിഫോം തുണികളും" }] : []),
+              ...CATEGORIES.filter((c) => focus.cats.includes(c.v)),
+            ]
+          : CATEGORIES
+        ).map((c) => {
+          const n =
+            c.v === "all" ? list?.length : c.v === "uniforms" ? list?.filter((s) => UNIFORMS.includes(s.category)).length : list?.filter((s) => s.category === c.v).length;
           if (list && !n) return null;
           return (
             <button key={c.v} type="button" role="radio" aria-checked={cat === c.v} onClick={() => setCat(c.v)}>
@@ -93,6 +120,22 @@ export function CatalogueGallery() {
           );
         })}
       </div>
+      {focus && (
+        <p className="muted mt-s">
+          Showing {focus.label.toLowerCase()} only.{" "}
+          <a
+            href="/catalogues/"
+            onClick={(e) => {
+              e.preventDefault();
+              setFocus(null);
+              setCat("all");
+              window.history.replaceState(null, "", "/catalogues/");
+            }}
+          >
+            See all fabrics
+          </a>
+        </p>
+      )}
 
       <div className="cat-tools">
         <label className="cat-field">

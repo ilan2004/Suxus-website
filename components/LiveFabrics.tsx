@@ -5,7 +5,7 @@ import { ERP_URL, TRYON_ON_SITE, TRYON_URL, waLink } from "@/lib/site";
 import { FabricGallery, type GalleryPhoto } from "./FabricGallery";
 import { AddToCart } from "./AddToCart";
 import { reachesBy, type Delivery } from "@/lib/cart";
-import { amount, DEFAULT_LENGTHS, lengthNote, startQty, type Lengths } from "@/lib/length";
+import { amount, DEFAULT_LENGTHS, lengthNote, startQty, widthOf, type Lengths } from "@/lib/length";
 
 type Fabric = {
   code: string;
@@ -73,9 +73,6 @@ function loadFabrics() {
 
 /** new arrivals first (newest first), then the rest, sold out last */
 const rank = (f: Fabric) => (f.soldOut ? 2 : f.isNew ? 0 : 1);
-
-/** Width of our linen, both 60 and 25 lea. */
-const LINEN_WIDTH = "58″ wide";
 
 const FILTERS = [
   { v: "all", en: "All", ml: "എല്ലാം" },
@@ -278,9 +275,9 @@ export function LiveFabrics({
               <p className="fab-rate">
                 <Price f={open} />
               </p>
-              {open.lea && open.unit !== "piece" && (
+              {(open.lea || widthOf(open)) && (
                 <p className="fab-spec" data-testid="spec">
-                  {open.lea} lea · {LINEN_WIDTH}
+                  {[open.lea && `${open.lea} lea`, widthOf(open) && `${widthOf(open)}″ wide`].filter(Boolean).join(" · ")}
                 </p>
               )}
               {open.description && (

@@ -6,6 +6,20 @@
 export type Lengths = { shirt: number; trouser: number };
 export const DEFAULT_LENGTHS: Lengths = { shirt: 1.6, trouser: 1.3 };
 
+/** Our cloth is 58 inches wide, unless the ERP name or description says another width. */
+export const USUAL_WIDTH = 58;
+const INCHES = /(?:\bwidth\s*:?\s*(\d{2})\b)|(?:\b(\d{2})\s*(?:inch(?:es)?\b|["″”]|''))/i;
+/** Width in inches ("width 42", "36” Fabric", "44 inches wide" in the ERP text); null for a gift box or set (a piece with no length). */
+export function widthOf(f: Sized & { name: string; description?: string | null; pieceMtr?: number | null }): number | null {
+  if (f.unit === "piece" && !f.pieceMtr) return null;
+  for (const text of [f.name, f.description ?? ""]) {
+    const m = INCHES.exec(text);
+    const n = m && Number(m[1] ?? m[2]);
+    if (n && n >= 27 && n <= 72) return n;
+  }
+  return USUAL_WIDTH;
+}
+
 /** Cloth for one shirt in a large size. */
 export const LARGE_SHIRT = 1.8;
 

@@ -31,13 +31,13 @@ const SetupInput = z.object({
 });
 export type SetupInput = z.input<typeof SetupInput>;
 
-export async function saveSetupExpense(input: SetupInput): Promise<Result<null>> {
+export async function saveSetupExpense(input: SetupInput): Promise<Result<{ id: number }>> {
   const user = await requireUser({ can: "money" });
   const parsed = SetupInput.safeParse(input);
   if (!parsed.success) return fail(zodError(parsed.error));
   const { id, ...d } = parsed.data;
   const db = await getDb();
-  await db.transaction(async (tx) => {
+  const savedId = await db.transaction(async (tx) => {
     let row;
     if (id) [row] = await tx.update(schema.setupExpenses).set(d).where(eq(schema.setupExpenses.id, id)).returning();
     else [row] = await tx.insert(schema.setupExpenses).values(d).returning();
@@ -55,11 +55,12 @@ export async function saveSetupExpense(input: SetupInput): Promise<Result<null>>
     } else await removeCash(tx, "setup", row.id);
     if (!d.supplierId && d.paidTo) await linkSetupExpenses(tx, [row.id]);
     await audit(tx, user, id ? "update" : "create", "setup_expense", row.id, `${d.category} ₹${d.amount}`);
+    return row.id;
   });
   revalidatePath("/setup-expenses");
   revalidatePath("/capital");
   revalidatePath("/suppliers");
-  return ok(null);
+  return ok({ id: savedId });
 }
 
 export async function deleteSetupExpense(id: number): Promise<Result<{ deleted: number }>> {

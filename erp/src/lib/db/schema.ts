@@ -1488,6 +1488,8 @@ export const mcpConnections = pgTable(
     refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** the owner lets this app prepare entry drafts (Connect Claude / ChatGPT); off = it can only read */
+    canDraft: boolean("can_draft").notNull().default(false),
     createdAt: created(),
   },
   (t) => [
@@ -1496,4 +1498,31 @@ export const mcpConnections = pgTable(
     uniqueIndex("mcp_connections_refresh_idx").on(t.refreshHash),
     index("mcp_connections_prev_idx").on(t.prevRefreshHash),
   ],
+);
+
+/** Entries an AI app prepared, waiting for the owner's Approve. In no total or account: see src/lib/entry-drafts.ts */
+export const entryDrafts = pgTable(
+  "entry_drafts",
+  {
+    id: serial("id").primaryKey(),
+    /** supplier, purchase, fabric_bill, supplier_payment, setup_expense */
+    kind: text("kind").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    /** pending → approving → approved; or discarded (by the owner), withdrawn (by the app) */
+    status: text("status").notNull().default("pending"),
+    /** why the last Approve did not save */
+    error: text("error"),
+    /** the entry it became */
+    recordId: integer("record_id"),
+    recordHref: text("record_href"),
+    /** whose connection made it, and through which app */
+    staffId: integer("staff_id").references(() => staff.id, { onDelete: "set null" }),
+    connectionId: integer("connection_id").references(() => mcpConnections.id, { onDelete: "set null" }),
+    appName: text("app_name").notNull(),
+    decidedBy: text("decided_by"),
+    createdAt: created(),
+    // milliseconds, so the value read back compares equal (Approve checks that the draft has not changed)
+    updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 }).defaultNow().notNull(),
+  },
+  (t) => [index("entry_drafts_status_idx").on(t.status)],
 );

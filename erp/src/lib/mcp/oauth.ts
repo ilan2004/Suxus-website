@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { displayNameOf, type Session } from "@/lib/auth";
-import { roleFromAccess, type Role } from "@/lib/permissions";
+import { can, roleFromAccess, type Role } from "@/lib/permissions";
 
 /**
  * Sign-in for AI apps (OAuth 2.1 with PKCE, as Claude and ChatGPT expect from an MCP server). A person signs in to the
@@ -200,7 +200,7 @@ async function holderOf(row: { staffId: number; sessionVersion: number }): Promi
   return u && role && u.status === "Active" && u.v === row.sessionVersion ? { id: u.id, name: displayNameOf(u), role } : null;
 }
 
-export type McpUser = { id: number; name: string; role: Role; connectionId: number; appName: string; clientId: string };
+export type McpUser = { id: number; name: string; role: Role; connectionId: number; appName: string; clientId: string; /** may prepare entry drafts: switched on by the owner for this connection */ canDraft: boolean };
 
 /** Who an access token speaks for, checked against the database on every call. */
 export async function userOfToken(token: string): Promise<McpUser | null> {
@@ -211,5 +211,5 @@ export async function userOfToken(token: string): Promise<McpUser | null> {
   const user = row && (await holderOf(row));
   if (!user) return null;
   if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 60_000) await db.update(T).set({ lastUsedAt: new Date() }).where(eq(T.id, row.id));
-  return { ...user, connectionId: row.id, appName: row.appName, clientId: row.clientId };
+  return { ...user, connectionId: row.id, appName: row.appName, clientId: row.clientId, canDraft: row.canDraft && can(user.role, "money") };
 }

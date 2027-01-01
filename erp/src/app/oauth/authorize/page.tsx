@@ -39,7 +39,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       </p>
       <ul className="mt-4 grid gap-2 text-sm">
         <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-success" /> It can read what you can see in the ERP{user.role === "owner" ? ", including accounts, costs and supplier balances" : ""}.</li>
-        <li className="flex gap-2"><X className="mt-0.5 size-4 shrink-0 text-destructive" /> It cannot add, change or delete anything.</li>
+        <li className="flex gap-2"><X className="mt-0.5 size-4 shrink-0 text-destructive" /> It cannot add, change or delete anything.{user.role === "owner" ? " Later you can let it prepare entries, which count only after you approve them." : ""}</li>
         <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> What it reads (customer names and phone numbers too) goes to that app. You can disconnect it any time in Connect Claude / ChatGPT.</li>
       </ul>
       {c.onComputer && <p className="mt-4 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">This app runs on this computer and gave its own name. Allow it only if you started connecting it yourself just now.</p>}

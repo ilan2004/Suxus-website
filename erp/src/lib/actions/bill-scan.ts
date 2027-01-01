@@ -134,6 +134,8 @@ const NewItem = z.object({
   saleRate: z.coerce.number<number>().min(0),
   /** cloth sold in pieces: the length of one piece (m) */
   pieceMtr: z.coerce.number<number>().positive().max(100).nullable().optional(),
+  /** kept on the item; without it: "Bill …" */
+  remarks: optText,
 });
 const Photo = z.object({ url: z.string(), thumb: z.string(), original: z.string().nullable().optional() });
 const Target = z.object({
@@ -329,7 +331,7 @@ async function createItem(tx: Tx, user: Session, comps: { name: string; prefix: 
   const code = `${prefix}-${pad(await nextNumber(tx, `fabric:${prefix}`), 3)}`;
   const [f] = await tx
     .insert(S.fabrics)
-    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), mrp, mrpSource, pieceMtr: l.unit === "piece" && n.pieceMtr ? round2(n.pieceMtr) : null, active: true, remarks: d.billNo ? `Bill ${d.billNo}` : null })
+    .values({ code, barcode: t.barcode?.trim() || null, unit: l.unit, brand: n.brand, shade: n.shade ?? null, type: n.type ?? null, composition: n.composition, supplierId, purchaseDate: d.date, purchaseMtr: round2(t.qty), costPerMtr: round2(l.rate), saleRate: round2(n.saleRate), mrp, mrpSource, pieceMtr: l.unit === "piece" && n.pieceMtr ? round2(n.pieceMtr) : null, active: true, remarks: n.remarks ?? (d.billNo ? `Bill ${d.billNo}` : null) })
     .returning({ id: S.fabrics.id });
   await audit(tx, user, "create", "fabric", f.id, `${code} ${n.brand} (scanned bill ${d.billNo ?? ""})`);
   return f.id as number;

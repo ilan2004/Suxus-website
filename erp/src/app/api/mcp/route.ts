@@ -5,7 +5,8 @@ import { erpServer } from "@/lib/mcp/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** The ERP for AI apps (Model Context Protocol): read-only, and only what the connected person's role may see. */
+/** The ERP for AI apps (Model Context Protocol): only what the connected person's role may see. It reads; a connection the
+ * owner switched on may also prepare entry drafts, which a person approves in the ERP. */
 const mcp = createMcpHandler(
   ({ authInfo }) => {
     const x = authInfo?.extra as { user: McpUser; base: string } | undefined;

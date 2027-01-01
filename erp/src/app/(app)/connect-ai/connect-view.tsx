@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { Copy, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { disconnectApp } from "@/lib/actions/mcp";
+import { Switch } from "@/components/ui/switch";
+import { disconnectApp, setDrafting } from "@/lib/actions/mcp";
 
-type Row = { id: number; app: string; who: string; createdAt: string; lastUsedAt: string | null };
+type Row = { id: number; canDraft: boolean | null; app: string; who: string; createdAt: string; lastUsedAt: string | null };
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
 
 export function ConnectView({ url, rows, everyone }: { url: string; rows: Row[]; /** the Owner sees every user's connections */ everyone: boolean }) {
@@ -65,6 +66,27 @@ export function ConnectView({ url, rows, everyone }: { url: string; rows: Row[];
               >
                 <Unplug /> Disconnect
               </Button>
+              {r.canDraft !== null && (
+                <label className="flex w-full items-center gap-3 border-t pt-3">
+                  <Switch
+                    checked={r.canDraft}
+                    disabled={busy}
+                    data-testid="drafting"
+                    onCheckedChange={(on) =>
+                      start(async () => {
+                        const res = await setDrafting(r.id, on);
+                        if (res.ok) toast.success(on ? "It can now prepare drafts" : "It can only read now");
+                        else toast.error(res.error);
+                        router.refresh();
+                      })
+                    }
+                  />
+                  <span className="min-w-0 flex-1">
+                    Can prepare entry drafts · <span className="font-ml">draft തയ്യാറാക്കാം</span>
+                    <span className="block text-xs text-muted-foreground">Nothing counts until you press Approve in Entries to approve. After switching on, reconnect or open a new chat so the app sees it.</span>
+                  </span>
+                </label>
+              )}
             </li>
           ))}
         </ul>

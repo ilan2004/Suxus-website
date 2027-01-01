@@ -89,6 +89,8 @@ const REQUIRED: [string, string][] = [
   ["embroidered_pieces", "qty_used"],
   ["corporate_payments", "amount"],
   ["mcp_connections", "refresh_hash"],
+  ["mcp_connections", "can_draft"],
+  ["entry_drafts", "record_href"],
   ["fabrics", "collection"],
 ];
 

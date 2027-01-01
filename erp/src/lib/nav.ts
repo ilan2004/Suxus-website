@@ -1,5 +1,6 @@
 import {
   Archive,
+  ClipboardCheck,
   Bot,
   CalendarCheck,
   Palette,
@@ -63,6 +64,7 @@ export const NAV: NavGroup[] = [
       { href: "/web-orders", en: "Website Orders", ml: "വെബ്സൈറ്റ് ഓർഡർ", icon: Globe },
       { href: "/procurement", en: "Supplier Orders", ml: "സപ്ലയർ ഓർഡർ", icon: PackageSearch },
       { href: "/cash-book", en: "Cash Book", ml: "ക്യാഷ് ബുക്ക്", icon: BookOpen },
+      { href: "/drafts", en: "Entries to approve", ml: "അംഗീകരിക്കാൻ", icon: ClipboardCheck, perm: "money" },
       // the customers' public try-on page — only a shortcut, opens in a new tab
       { href: "/tryon", en: "Try-on", ml: "ട്രൈ-ഓൺ", icon: Shirt, newTab: true },
     ],

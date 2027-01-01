@@ -18,15 +18,18 @@ export const COMBO_WORDS = {
 const two = (n: number) => n.toFixed(2);
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
-/** ഷർട്ട് തുണി 1.60 മീ + പാൻറ്റ് തുണി 1.30 മീ + സ്റ്റിച്ചിങ് = ആകെ ഏകദേശം ₹2,140 (stitching left out when not priced). */
+/** ഷർട്ട് തുണി 1.60 മീ + പാൻറ്റ് തുണി 1.30 മീ + സ്റ്റിച്ചിങ് = ആകെ ഏകദേശം ₹2,140 (stitching left out when not priced).
+ *  Cloth sold in whole pieces reads "ഷർട്ട് പീസ് 1 (1.90 മീ)": that is the length of the piece, not what a shirt needs. */
 export function estimateText(e: NonNullable<ComboCard["estimate"]>, lang: "ml" | "en") {
+  const shirtMl = e.shirtPiece ? `ഷർട്ട് പീസ് 1 (${two(e.shirtMtr)} മീ)` : `ഷർട്ട് തുണി ${two(e.shirtMtr)} മീ`;
+  const shirtEn = e.shirtPiece ? `1 shirt piece (${two(e.shirtMtr)} m)` : `Shirt fabric ${two(e.shirtMtr)} m`;
   if (lang === "ml")
     return e.stitch != null
-      ? `ഷർട്ട് തുണി ${two(e.shirtMtr)} മീ + പാൻറ്റ് തുണി ${two(e.pantMtr)} മീ + സ്റ്റിച്ചിങ് = ആകെ ഏകദേശം ${inr(e.total)}`
-      : `ഷർട്ട് തുണി ${two(e.shirtMtr)} മീ + പാൻറ്റ് തുണി ${two(e.pantMtr)} മീ = തുണിക്ക് ആകെ ഏകദേശം ${inr(e.total)}`;
+      ? `${shirtMl} + പാൻറ്റ് തുണി ${two(e.pantMtr)} മീ + സ്റ്റിച്ചിങ് = ആകെ ഏകദേശം ${inr(e.total)}`
+      : `${shirtMl} + പാൻറ്റ് തുണി ${two(e.pantMtr)} മീ = തുണിക്ക് ആകെ ഏകദേശം ${inr(e.total)}`;
   return e.stitch != null
-    ? `Shirt fabric ${two(e.shirtMtr)} m + trouser fabric ${two(e.pantMtr)} m + stitching = about ${inr(e.total)} in all`
-    : `Shirt fabric ${two(e.shirtMtr)} m + trouser fabric ${two(e.pantMtr)} m = about ${inr(e.total)} for the fabric`;
+    ? `${shirtEn} + trouser fabric ${two(e.pantMtr)} m + stitching = about ${inr(e.total)} in all`
+    : `${shirtEn} + trouser fabric ${two(e.pantMtr)} m = about ${inr(e.total)} for the fabric`;
 }
 
 export function ComboRow({

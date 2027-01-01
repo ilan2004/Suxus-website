@@ -417,5 +417,5 @@ export function setEstimate(o: {
   if (!(o.shirtRate > 0 && o.trouserRate > 0)) return null;
   const fabric = Math.round((o.shirtPiece ? o.shirtRate : o.shirtRate * o.shirtMtr) + o.trouserRate * o.pantMtr);
   const stitch = o.shirtStitch != null && o.pantStitch != null ? Math.round(o.shirtStitch + o.pantStitch) : null;
-  return { shirtMtr: o.shirtMtr, pantMtr: o.pantMtr, fabric, stitch, total: fabric + (stitch ?? 0) };
+  return { shirtMtr: o.shirtMtr, shirtPiece: !!o.shirtPiece, pantMtr: o.pantMtr, fabric, stitch, total: fabric + (stitch ?? 0) };
 }

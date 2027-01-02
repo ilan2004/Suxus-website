@@ -293,7 +293,7 @@ export function FabricsView({
             <Button
               variant="outline"
               disabled={!selected.size}
-              onClick={() => window.open(`/print/labels?ids=${[...selected].join(",")}`, "_blank")}
+              onClick={() => window.open(`/print/labels?per=stock&ids=${[...selected].join(",")}`, "_blank")}
             >
               <Tag /> Print labels {selected.size > 0 && `(${selected.size})`}
             </Button>

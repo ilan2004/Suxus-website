@@ -134,7 +134,7 @@ export function FabricDetail({
           <Button variant="outline" onClick={share} disabled={sharing}>
             {sharing ? <Loader2 className="animate-spin" /> : <MessageCircle className="text-success" />} Share on WhatsApp
           </Button>
-          <Button variant="outline" onClick={() => window.open(`/print/labels?ids=${f.id}`, "_blank")}>
+          <Button variant="outline" onClick={() => window.open(`/print/labels?per=stock&ids=${f.id}`, "_blank")}>
             <Tag /> Label
           </Button>
           <Button variant="outline" onClick={() => setEdit(fabricToInput(f))}>

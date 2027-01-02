@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
 import { AutoPrint } from "@/components/print/auto-print";
+import { fabricBalances } from "@/lib/queries";
+import { labelCount, MAX_LABELS } from "@/lib/label-count";
 import { Barcode } from "./barcode";
 
 export const metadata = { title: "Fabric labels" };
@@ -46,15 +48,23 @@ const CSS = `
 }
 `;
 
-export default async function Labels({ searchParams }: { searchParams: Promise<{ ids?: string; copies?: string }> }) {
+export default async function Labels({ searchParams }: { searchParams: Promise<{ ids?: string; copies?: string; per?: string }> }) {
   await requireUser();
   const sp = await searchParams;
   const ids = (sp.ids ?? "").split(",").map(Number).filter(Boolean);
   const copies = Math.min(50, Math.max(1, Number(sp.copies) || 1));
+  // per=stock: items sold in pieces get one label per piece in stock; otherwise one label each
+  const per = sp.per === "stock" ? "stock" : "one";
   const db = await getDb();
-  const fabrics = ids.length ? await db.select().from(schema.fabrics).where(inArray(schema.fabrics.id, ids)) : [];
+  const fabrics = ids.length
+    ? (await db.select().from(schema.fabrics).where(inArray(schema.fabrics.id, ids))).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }))
+    : [];
+  const balances = per === "stock" ? await fabricBalances(fabrics.map((f) => f.id)) : new Map<number, number>();
   const shop = await getSetting("shop");
-  const labels = fabrics.flatMap((f) => Array.from({ length: copies }, () => f));
+  const all = fabrics.flatMap((f) => Array.from({ length: labelCount(f, balances.get(f.id), per, copies) }, () => f));
+  const labels = all.slice(0, MAX_LABELS);
+  const hasPieces = fabrics.some((f) => f.unit === "piece");
+  const other = new URLSearchParams({ ids: ids.join(","), ...(copies > 1 ? { copies: String(copies) } : {}), ...(per === "stock" ? {} : { per: "stock" }) });
   // printer nudge from Settings (mm)
   const sx = Number(shop.labelShiftX) || 0, sy = Number(shop.labelShiftY) || 0;
   const shift = sx || sy ? { transform: `translate(${sx}mm, ${sy}mm)` } : undefined;
@@ -62,6 +72,20 @@ export default async function Labels({ searchParams }: { searchParams: Promise<{
     <>
       <style>{CSS}</style>
       <AutoPrint auto={false} paper="label" />
+      {fabrics.length > 0 && (
+        <div className="no-print flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 pt-3 text-sm">
+          <span>
+            {labels.length} label{labels.length === 1 ? "" : "s"} for {fabrics.length} fabric{fabrics.length === 1 ? "" : "s"}
+            {per === "stock" ? " · one per piece in stock" : " · one each"}
+          </span>
+          {hasPieces && (
+            <a href={`/print/labels?${other}`} className="underline">
+              {per === "stock" ? "Print one label each instead" : "One label per piece in stock"}
+            </a>
+          )}
+          {all.length > MAX_LABELS && <span className="font-semibold">Only the first {MAX_LABELS} of {all.length} are shown. Select fewer fabrics.</span>}
+        </div>
+      )}
       {labels.length ? (
         // Nothing may follow the last .label inside this container (it would print as an extra page).
         <div className="labels">

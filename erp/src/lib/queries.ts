@@ -102,6 +102,17 @@ export async function fabricsWithStock() {
   });
 }
 
+/** Stock balance of each fabric (in its own unit: metres, or pieces for unit "piece"), e.g. for "one label per piece". */
+export async function fabricBalances(ids: number[]): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
+  const db = await getDb();
+  const rows = await db
+    .select({ id: fabrics.id, purchaseMtr: fabrics.purchaseMtr, soldMtr: soldSubquery() })
+    .from(fabrics)
+    .where(inArray(fabrics.id, ids));
+  return new Map(rows.map((r) => [r.id, Math.round((r.purchaseMtr - r.soldMtr) * 100) / 100]));
+}
+
 /** The Item description of every Brand / Quality that has one. */
 export async function qualityTexts(): Promise<QualityTexts> {
   const rows = await (await getDb()).select().from(schema.fabricDescriptions);
